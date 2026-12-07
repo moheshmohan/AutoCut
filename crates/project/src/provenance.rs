@@ -113,7 +113,7 @@ impl Origin {
             Origin::Generated => "generated",
             Origin::Derived => "derived",
             Origin::Recorded => "recorded",
-            Origin::Other(s) => s,
+            Origin::Other(s) => s.as_str(),
         }
     }
 }

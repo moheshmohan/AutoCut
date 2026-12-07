@@ -148,9 +148,9 @@ pub fn params_of(p: &Value, keep: &[&str]) -> Map<String, Value> {
     keep.iter().filter_map(|k| p.get(*k).filter(|v| !v.is_null()).map(|v| (k.to_string(), v.clone()))).collect()
 }
 
-/// The entries of `p` except those named in `drop`.
-pub fn params_without(p: &Value, drop: &[&str]) -> Map<String, Value> {
-    p.as_object().map(|m| m.iter().filter(|(k, _)| !drop.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
+/// The entries of `p` except those named in `skip`.
+pub fn params_without(p: &Value, skip: &[&str]) -> Map<String, Value> {
+    p.as_object().map(|m| m.iter().filter(|(k, _)| !skip.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
 }
 
 /// What made by AutoCut records: the recipe, and the bytes' SHA-256 when they were in memory.

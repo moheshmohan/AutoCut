@@ -13,7 +13,7 @@ use crate::media_test_util::tmp_dir;
 /// A short mono WAV `name` in `dir`.
 fn wav(dir: &Path, name: &str) -> String {
     let p = dir.join(name);
-    std::fs::write(&p, filmcraft_media::wav::write_wav16(&vec![0.25; 4800], 1, 48_000)).unwrap();
+    std::fs::write(&p, filmcraft_media::wav::write_wav16(&[0.25f32; 4800], 1, 48_000)).unwrap();
     p.to_string_lossy().into_owned()
 }
 
