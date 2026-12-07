@@ -1669,6 +1669,14 @@ fn build() -> Vec<CommandSpec> {
                     && !as_sequence
                     && let Some(id) = already_imported(s, &path)
                 {
+                    // a Google Photos pick imported before this was recorded gains its media
+                    // item now (a step of its own only when the record changes)
+                    if let Some(g) = crate::provenance::picker_sidecar(&path) {
+                        let mut rec = filmcraft_project::provenance::Provenance::new(filmcraft_project::provenance::Origin::GooglePhotos);
+                        rec.google_photos = Some(g);
+                        let name = std::path::Path::new(&path).file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                        crate::provenance::record_step(s, &format!("Import {name}"), id, rec);
+                    }
                     // (a path given twice in one call is one item)
                     if !ids.contains(&id.0) {
                         ids.push(id.0);

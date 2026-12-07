@@ -219,6 +219,30 @@ fn a_picker_sidecar_makes_a_google_photos_pick_and_a_bad_one_is_ignored() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A pick imported before the picker's sidecar was read (or before records existed) gains its
+/// media item when it is picked again (`file.import` with `reuse`, as photos pick and add do):
+/// one step when the record changes, none after.
+#[test]
+fn a_reused_pick_gains_its_google_photos_item_once() {
+    let dir = tmp_dir("prov-reuse");
+    let mut s = Session::default();
+    let clip = wav(&dir, "clip.wav");
+    let item = import(&mut s, &clip);
+    assert!(pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record.google_photos.is_none());
+    std::fs::write(format!("{clip}.json"), json!({"googlePhotosId": "made-up-item-3", "mimeType": "video/mp4"}).to_string()).unwrap();
+    let steps = s.history.undo.len();
+    let r = s.execute("file.import", json!({"paths": [clip], "reuse": true})).unwrap();
+    assert_eq!(r["reused"], json!([item.0]));
+    assert_eq!(s.history.undo.len(), steps + 1);
+    let rec = pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record;
+    assert_eq!(rec.origin, Some(Origin::GooglePhotos));
+    assert_eq!(rec.google_photos.and_then(|g| g.media_item_id).as_deref(), Some("made-up-item-3"));
+    assert_eq!(rec.local.and_then(|l| l.imported_from).as_deref(), Some(clip.as_str()), "the first import's path stays");
+    s.execute("file.import", json!({"paths": [clip], "reuse": true})).unwrap();
+    assert_eq!(s.history.undo.len(), steps + 1, "nothing changed, no step");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The record of `item`, read.
 fn record_of(s: &Session, item: ItemId) -> Provenance {
     pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record

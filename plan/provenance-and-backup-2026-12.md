@@ -268,7 +268,8 @@ and tests run in the lane's second part, and the boxes are ticked once they pass
   Metadata panel field or a column, not settable with `metadata.set`, skipped by Find's "All"
   search (its own `metadata:autocut.provenance` column reads it).
 - AV252: every import through `import_source` records `local` (path, identity, capture date);
-  a picker sidecar adds `googlePhotos` (`pickerReencode` for video); Insta360 import and
+  a picker sidecar adds `googlePhotos` (`pickerReencode` for video), also to a pick the project
+  already holds when it is picked again (`file.import` with `reuse`); Insta360 import and
   download add `insta360`; `catalog.importEditPlan` adds `frameAtlas` per item. Origins rank
   local < frameAtlas < the rest in a merge.
 - AV253: recipes for `audio.generate` (sounds, music, stems; replayed bit-exact in a test),
