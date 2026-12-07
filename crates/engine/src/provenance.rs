@@ -53,7 +53,8 @@ pub fn commands() -> Vec<CommandSpec> {
 }
 
 /// Merge `rec` into `item`'s record in `p`: for an edit closure, so the record is part of that
-/// edit's undo step. Returns whether the record changed; a problem is logged, never returned.
+/// edit's undo step. Returns whether the stored record changed; a problem is logged, never
+/// returned.
 pub fn record_in(p: &mut Project, item: ItemId, rec: Provenance) -> bool {
     if rec.is_empty() {
         return false;
@@ -62,12 +63,13 @@ pub fn record_in(p: &mut Project, item: ItemId, rec: Provenance) -> bool {
         log::warn!("provenance: item {} is not in the project; nothing recorded", item.0);
         return false;
     };
+    let before = it.metadata.get(pv::METADATA_KEY).cloned();
     match pv::merge_into_item(it, rec) {
         Ok(issues) => {
             for i in issues {
                 log::warn!("provenance of item {}: {i}", item.0);
             }
-            true
+            it.metadata.get(pv::METADATA_KEY) != before.as_ref()
         }
         Err(e) => {
             log::warn!("provenance of item {} not recorded: {e}", item.0);
@@ -89,6 +91,20 @@ pub fn record(s: &mut Session, item: ItemId, rec: Provenance) {
     }
     if record_in(Arc::make_mut(&mut s.project), item, rec) {
         s.bump();
+    }
+}
+
+/// [`record_in`] as an edit labelled `label`, for a caller that folds its steps into one
+/// (`clip_ops::collapse_history`, `Session::edit_group`): the record joins that step, whatever
+/// the caller's other steps were (an item it reused, too). Nothing is recorded and no step made
+/// when the record cannot be written (logged).
+pub fn record_step(s: &mut Session, label: &str, item: ItemId, rec: Provenance) {
+    if rec.is_empty() {
+        return;
+    }
+    let r = s.edit(label, |p, _| if record_in(p, item, rec) { Ok(()) } else { Err(crate::EngineError::Other("nothing recorded".into())) });
+    if r.is_err() {
+        log::debug!("provenance of item {}: no step made", item.0);
     }
 }
 
@@ -213,6 +229,46 @@ pub fn picker_sidecar(path: &str) -> Option<pv::GooglePhotos> {
 #[cfg(target_arch = "wasm32")]
 pub fn picker_sidecar(_path: &str) -> Option<pv::GooglePhotos> {
     None
+}
+
+/// A text field of a hostile JSON value: trimmed, not empty, capped.
+fn text_of(v: Option<&Value>) -> Option<String> {
+    v.and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(pv::MAX_TEXT_CHARS).collect())
+}
+
+/// What a FrameAtlas handoff's `source` (`catalog.importEditPlan`) says of the media: its asset,
+/// provider, source and library ids, and the file's SHA-256 when the handoff pins it (checked
+/// before the import).
+pub fn from_frame_atlas(source: &Value) -> Provenance {
+    let locator = source.get("locator");
+    let fa = pv::FrameAtlas {
+        asset_id: text_of(source.get("asset_id")),
+        provider: text_of(source.get("provider")),
+        source_id: text_of(source.get("source_id")),
+        library_media_id: text_of(source.get("library_media_id").or_else(|| locator.and_then(|l| l.get("library_media_id")))),
+    };
+    let mut r = Provenance::new(Origin::FrameAtlas);
+    let sha = text_of(source.get("editing_sha256")).filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    if sha.is_some() {
+        r.file = Some(FileInfo { sha256: sha, ..Default::default() });
+    }
+    r.frame_atlas = Some(fa);
+    r
+}
+
+/// What an Insta360 recording records: its stem, when it was shot, the camera and the second
+/// lens's file, and whether Insta360 Studio fetched it from the user's cloud.
+pub fn from_insta360(rec: &crate::insta360::Recording, from_cloud: bool) -> Provenance {
+    let mut r = Provenance::new(Origin::Insta360);
+    let text = |s: &str| Some(s.trim().chars().take(pv::MAX_TEXT_CHARS).collect::<String>()).filter(|t| !t.is_empty());
+    r.insta360 = Some(pv::Insta360 {
+        recording: text(rec.stem.as_str()),
+        captured: text(rec.shot.as_str()),
+        lens: rec.second_lens.as_deref().and_then(text),
+        camera: rec.camera.as_deref().and_then(text),
+        from_cloud: from_cloud.then_some(true),
+    });
+    r
 }
 
 /// The model a narration's voice speaks with, the pin of its weights, and whether a replay gives

@@ -939,9 +939,11 @@ fn import_source(
         v.frame_rate = crate::settings::timebase_rate(&s.prefs.media.indeterminate_timebase);
     }
     let path_s = path.to_string();
+    // where it came from, kept with the item in the import's undo step (never fails the import)
+    let provenance = crate::provenance::imported(path, &name, Some(identity));
     s.media.allow(path);
     let id = s.edit(&format!("Import {name}"), |p, _| {
-        Ok(p.add_item(
+        let id = p.add_item(
             &name,
             label,
             ItemKind::Media(MediaClip {
@@ -957,7 +959,9 @@ fn import_source(
                 identity: Some(identity),
             }),
             bin,
-        ))
+        );
+        crate::provenance::record_in(p, id, provenance);
+        Ok(id)
     })?;
     s.media.insert_file(id, path, src);
     Ok(id)

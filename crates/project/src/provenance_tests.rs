@@ -223,9 +223,15 @@ fn merging_keeps_what_the_newer_record_does_not_say() {
     let f = r.file.clone().unwrap();
     assert_eq!((f.name.as_deref(), f.bytes, f.sha256.as_deref()), (Some("a.wav"), Some(1), Some("ff")));
     assert_eq!(r.local.clone().unwrap().imported_from.as_deref(), Some("/a.wav"));
-    // a later plain import never takes a specific origin away
+    // a later plain import or catalogue handoff never takes a more specific origin away
     r.merge(Provenance::new(Origin::Local));
+    r.merge(Provenance::new(Origin::FrameAtlas));
     assert_eq!(r.origin, Some(Origin::Generated));
+    let mut handed = Provenance::new(Origin::Local);
+    handed.merge(Provenance::new(Origin::FrameAtlas));
+    assert_eq!(handed.origin, Some(Origin::FrameAtlas));
+    handed.merge(Provenance::new(Origin::GooglePhotos));
+    assert_eq!(handed.origin, Some(Origin::GooglePhotos));
     // a copy replaces the copy of its kind; backups are added once
     let copy = |path: &str| DerivedCopy { kind: "upscaled".into(), path: Some(path.into()), ..Default::default() };
     let backup = BackupEntry { service: Some("googlePhotos".into()), media_item_id: Some("x".into()), ..Default::default() };

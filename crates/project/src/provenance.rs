@@ -93,6 +93,17 @@ pub enum Origin {
 }
 
 impl Origin {
+    /// How specific it is: a plain import (`local`) says least, a catalogue's handoff
+    /// (`frameAtlas`) more, the original's own service or AutoCut's making most. A merge never
+    /// replaces an origin with a less specific one.
+    pub fn rank(&self) -> u8 {
+        match self {
+            Origin::Local => 0,
+            Origin::FrameAtlas => 1,
+            _ => 2,
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         match self {
             Origin::GooglePhotos => "googlePhotos",
@@ -644,15 +655,15 @@ impl Provenance {
     }
 
     /// Merge a newer record into this one: what `new` says replaces what this one said, field by
-    /// field; what it does not say stays. A `local` origin never replaces a more specific one (a
-    /// file picked from Google Photos and imported again is still a Google Photos pick); a recipe
-    /// is replaced whole; a copy replaces the copy of its kind; a backup is added once.
+    /// field; what it does not say stays. An origin replaces one at most as specific ([`Origin::rank`]:
+    /// a file picked from Google Photos and imported again, or handed over by FrameAtlas, is still
+    /// a Google Photos pick); a recipe is replaced whole; a copy replaces the copy of its kind; a
+    /// backup is added once.
     pub fn merge(&mut self, new: Provenance) {
-        if let Some(o) = new.origin {
-            let keep = o == Origin::Local && self.origin.as_ref().is_some_and(|old| *old != Origin::Local);
-            if !keep {
-                self.origin = Some(o);
-            }
+        if let Some(o) = new.origin
+            && self.origin.as_ref().is_none_or(|old| o.rank() >= old.rank())
+        {
+            self.origin = Some(o);
         }
         merge_block(&mut self.file, new.file, FileInfo::merge);
         merge_block(&mut self.google_photos, new.google_photos, GooglePhotos::merge);

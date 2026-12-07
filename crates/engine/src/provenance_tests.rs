@@ -149,3 +149,72 @@ fn catalogue_pins_do_not_depend_on_order() {
     assert_eq!(rfc3339(0).as_deref(), Some("1970-01-01T00:00:00Z"));
     assert_eq!(rfc3339(i64::MAX), None);
 }
+
+#[test]
+fn an_import_records_the_file_and_where_it_was() {
+    let dir = tmp_dir("prov-import");
+    let path = wav(&dir, "a.wav");
+    let mut s = Session::default();
+    let undo0 = s.history.undo.len();
+    let item = import(&mut s, &path);
+    assert_eq!(s.history.undo.len(), undo0 + 1, "the record is part of the import's step");
+    let identity = s.project.item(item).unwrap().as_media().unwrap().identity.unwrap();
+    let rec = pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record;
+    assert_eq!(rec.origin, Some(Origin::Local));
+    let f = rec.file.unwrap();
+    assert_eq!(f.name.as_deref(), Some("a.wav"));
+    assert_eq!(f.identity(), Some(identity));
+    assert_eq!(f.sha256, None, "imports are not hashed again");
+    let local = rec.local.unwrap();
+    assert_eq!(local.imported_from.as_deref(), Some(path.as_str()));
+    assert!(local.imported_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).is_some());
+    assert!(rec.google_photos.is_none() && rec.recipe.is_none());
+    // undone, the item and its record go
+    s.undo();
+    assert!(s.project.item(item).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_picker_sidecar_makes_a_google_photos_pick_and_a_bad_one_is_ignored() {
+    let dir = tmp_dir("prov-picker");
+    let mut s = Session::default();
+    // a video: the picker's download is a re-encode
+    let clip = wav(&dir, "clip.wav");
+    let side = json!({"title": "clip.mp4", "created": "2024-05-17T09:30:00Z", "googlePhotosId": "made-up-item-1", "mimeType": "video/mp4"});
+    std::fs::write(format!("{clip}.json"), side.to_string()).unwrap();
+    let item = import(&mut s, &clip);
+    let rec = pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record;
+    assert_eq!(rec.origin, Some(Origin::GooglePhotos));
+    let g = rec.google_photos.unwrap();
+    assert_eq!(g.media_item_id.as_deref(), Some("made-up-item-1"));
+    assert_eq!(g.filename.as_deref(), Some("clip.mp4"));
+    assert_eq!(g.download.as_deref(), Some("pickerReencode"));
+    assert_eq!(rec.file.unwrap().captured.as_deref(), Some("2024-05-17T09:30:00Z"), "the capture date is the sidecar's");
+    // a photo: no claim about how it came
+    let photo = wav(&dir, "photo.wav");
+    std::fs::write(format!("{photo}.json"), json!({"googlePhotosId": "made-up-item-2", "mimeType": "image/jpeg"}).to_string()).unwrap();
+    let item = import(&mut s, &photo);
+    let g = pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record.google_photos.unwrap();
+    assert_eq!((g.media_item_id.as_deref(), g.download), (Some("made-up-item-2"), None));
+    // hostile sidecars: the import goes on as a plain one
+    let long_id = "x".repeat(600);
+    let big = format!("{{\"googlePhotosId\":\"id\",\"pad\":\"{}\"}}", "p".repeat(1 << 20));
+    let sidecars = [
+        "not json".to_string(),
+        json!({"googlePhotosId": ""}).to_string(),
+        json!({"googlePhotosId": 7}).to_string(),
+        json!({"googlePhotosId": long_id}).to_string(),
+        json!({"title": "no id"}).to_string(),
+        big,
+    ];
+    for (i, text) in sidecars.iter().enumerate() {
+        let f = wav(&dir, &format!("bad{i}.wav"));
+        std::fs::write(format!("{f}.json"), text).unwrap();
+        let item = import(&mut s, &f);
+        let rec = pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record;
+        assert_eq!(rec.origin, Some(Origin::Local), "sidecar {i}");
+        assert!(rec.google_photos.is_none(), "sidecar {i}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

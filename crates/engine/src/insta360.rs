@@ -230,6 +230,13 @@ fn import_recordings(s: &mut Session, recs: &[Recording], p: &Value, cmd: &str) 
             out.push(json!({"stem": r.stem, "imported": false, "why": why}));
             continue;
         };
+        // the recording it is, in the same undo step (a reused item gains it too)
+        crate::provenance::record_step(
+            s,
+            "Import Insta360 Recordings",
+            filmcraft_project::ItemId(item),
+            crate::provenance::from_insta360(r, cmd == "insta360.download"),
+        );
         let mut row = json!({"stem": r.stem, "imported": true, "item": item, "shot": r.shot, "camera": r.camera});
         if proxies && let Some(px) = &r.proxy {
             let attached = s.execute("media.attachProxies", json!({"item": item, "path": px}));
@@ -476,6 +483,33 @@ mod tests {
         assert!(s.execute("insta360.download", json!({})).is_err());
         assert!(s.execute("insta360.download", json!({"names": []})).is_err());
         assert!(s.execute("insta360.list", json!([1, 2, 3])).is_ok_and(|v| v["recordings"].as_array().is_some_and(|a| a.len() == 2)));
+    }
+
+    #[test]
+    fn an_imported_recording_records_what_it_is() {
+        let dir = crate::media_test_util::tmp_dir("insta360-provenance");
+        let path = dir.join("VID_20260913_114003_00_093.mp4");
+        crate::media_test_util::make_movie(&path, filmcraft_media::DemoScene::Plasma, 64, 32, 6);
+        let mut r = rec("VID_20260913_114003_00_093", "2026-09-13T11:40:03", true);
+        r.path = path.to_string_lossy().into_owned();
+        let mut s = Session { insta360: Some(std::sync::Arc::new(Fake { recs: vec![r] })), ..Default::default() };
+        let undo0 = s.history.undo.len();
+        let out = s.execute("insta360.import", json!({"names": ["VID_093"]})).unwrap();
+        let item = filmcraft_project::ItemId(out["recordings"][0]["item"].as_u64().unwrap());
+        assert_eq!(s.history.undo.len(), undo0 + 1, "one undo step");
+        let rec = filmcraft_project::provenance::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record;
+        assert_eq!(rec.origin, Some(filmcraft_project::provenance::Origin::Insta360));
+        let i = rec.insta360.unwrap();
+        assert_eq!(i.recording.as_deref(), Some("VID_20260913_114003_00_093"));
+        assert_eq!(i.captured.as_deref(), Some("2026-09-13T11:40:03"));
+        assert_eq!(i.camera.as_deref(), Some("Insta360 X5"));
+        assert_eq!(i.from_cloud, None);
+        assert!(rec.local.and_then(|l| l.imported_from).is_some_and(|p| p.ends_with("VID_20260913_114003_00_093.mp4")));
+        // imported again, the item is reused: the same record, and no step for nothing
+        let again = s.execute("insta360.import", json!({"names": ["VID_093"]})).unwrap();
+        assert_eq!(again["recordings"][0]["item"], item.0);
+        assert_eq!(s.history.undo.len(), undo0 + 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

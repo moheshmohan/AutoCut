@@ -131,6 +131,8 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
                 None => crate::commands::import_streamed(s, &path, None)?,
             };
             s.media.remove(item);
+            // the catalogue asset it is, in the plan's undo step (a reused item gains it too)
+            crate::provenance::record(s, item, crate::provenance::from_frame_atlas(&e.source));
             items.insert(path, item);
             if let Some(files)=e.source.get("related_files") {
                 let deps=files.as_array().filter(|a|a.len()<=1000).ok_or_else(||bad(CMD,"too many related source files"))?;
@@ -186,6 +188,13 @@ mod tests {
         assert_eq!(q.video_tracks[0].items.len(), 2);
         let seq = s.project.item(ItemId(r["sequence"].as_u64().unwrap())).unwrap();
         assert!(seq.metadata["frameatlas.provenance"].contains("portrait-source"));
+        // the media item says which catalogue asset it is
+        let media = s.active_sequence().unwrap().video_tracks[0].items[0].item;
+        let rec = filmcraft_project::provenance::of_item(s.project.item(media).unwrap()).unwrap().unwrap().record;
+        assert_eq!(rec.origin, Some(filmcraft_project::provenance::Origin::FrameAtlas));
+        let fa = rec.frame_atlas.unwrap();
+        assert_eq!((fa.asset_id.as_deref(), fa.provider.as_deref()), (Some("portrait-source"), Some("google_photos")));
+        assert!(rec.local.is_some_and(|l| l.imported_from.is_some()));
         s.execute("edit.undo", json!({})).unwrap();
         assert_eq!(&*s.project, &*before);
     }
