@@ -47,10 +47,12 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Finished jobs' outcomes (`jobs.list`).
+/// Finished jobs' outcomes (`jobs.list`), and the jobs whose voices are still to be recorded
+/// with their media ([`poll`]).
 #[derive(Default)]
 pub struct Separations {
     outcomes: Arc<Mutex<BTreeMap<u64, Value>>>,
+    unrecorded: Vec<u64>,
 }
 
 /// One media's sound to separate.
@@ -229,11 +231,72 @@ fn separate_voices(s: &mut Session, p: &Value) -> Result<Value> {
         };
         crate::narration::finish(&prog, &res, status, t0);
     })?;
+    // the voices of clips' media are recorded with that media once they are written
+    if planned.iter().any(|w| !w["item"].is_null()) {
+        s.separations.unrecorded.push(id);
+    }
+    if wait {
+        poll(s);
+    }
     let outcome = lock(&s.separations.outcomes).get(&id).cloned();
     if wait && let Some(e) = outcome.as_ref().and_then(|o| o.get("error")).and_then(Value::as_str) {
         return Err(EngineError::Other(format!("{CMD}: {e}")));
     }
     Ok(json!({"job": id, "media": planned, "skipped": skipped, "outcome": outcome}))
+}
+
+/// Records the voices finished jobs wrote with the media they came from: on each media item, a
+/// copy per voice (`voice1`, `voice2`) with how it was made (`audio.separateVoices` on the media's
+/// file with its band and echo setting, the model's pinned files, the item by fingerprint). One
+/// undo step a job. Called each UI frame, by `jobs.list` and after a `wait: true` run.
+pub fn poll(s: &mut Session) {
+    let mut i = 0;
+    while let Some(&job) = s.separations.unrecorded.get(i) {
+        let outcome = lock(&s.separations.outcomes).get(&job).cloned();
+        let finished = s.jobs.iter().find(|j| j.id == job).is_none_or(|j| j.progress.finished.load(Ordering::Relaxed));
+        match outcome {
+            Some(o) => {
+                s.separations.unrecorded.remove(i);
+                record(s, &o);
+            }
+            // a job that ended without an outcome made nothing
+            None if finished => {
+                s.separations.unrecorded.remove(i);
+            }
+            None => i += 1,
+        }
+    }
+}
+
+/// The records of one finished job's voices (see [`poll`]).
+fn record(s: &mut Session, outcome: &Value) {
+    let weights = model().map(|m| crate::provenance::catalog_pin(m.files.iter().map(|f| (f.name, f.sha256))));
+    let mut records: Vec<(ItemId, filmcraft_project::provenance::Provenance)> = Vec::new();
+    for m in outcome["made"].as_array().into_iter().flatten().take(MAX_ITEMS) {
+        let Some(item) = m["item"].as_u64().map(ItemId) else { continue };
+        let Some(filmcraft_project::MediaRef::File { path }) = s.project.item(item).and_then(|it| it.as_media()).map(|c| c.media.clone()) else { continue };
+        let voices = m["voices"].as_array().into_iter().flatten().filter_map(Value::as_str).take(2);
+        for (k, voice) in voices.enumerate() {
+            let params = json!({"path": path, "band": m["band"], "dereverb": m["dereverb"]});
+            let mut r = crate::provenance::recipe(CMD, params, None, false);
+            r.output = Some(format!("voice {}", k + 1));
+            r.model = Some(filmcraft_project::provenance::ModelRef { id: filmcraft_speech::models::SEPFORMER_MODEL.to_string(), weights: weights.clone() });
+            records.push((item, crate::provenance::copy_of(s, item, &format!("voice{}", k + 1), voice, r)));
+        }
+    }
+    if records.is_empty() {
+        return;
+    }
+    let r = s.edit("Separate Voices", |pr, _| {
+        let mut any = false;
+        for (item, rec) in records {
+            any |= crate::provenance::record_in(pr, item, rec);
+        }
+        if any { Ok(()) } else { Err(EngineError::Other("nothing recorded".into())) }
+    });
+    if r.is_err() {
+        log::debug!("{CMD}: the voices' records were not written");
+    }
 }
 
 /// Decode, separate and write one media's voices.

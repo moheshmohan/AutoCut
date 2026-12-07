@@ -258,6 +258,33 @@ are unused.
 - [ ] **AV254 Record derived copies** (upscale, interpolate, remove object, room echo, voice
   isolation, separate voices, reduce noise), with `inputs` by fingerprint.
 
+**Progress (6 December 2026, lane `prov`).** AV251–AV254 are written and committed; the build
+and tests run in the lane's second part, and the boxes are ticked once they pass.
+
+- AV251: `filmcraft_project::provenance` (typed record, bounded `parse`, `merge`,
+  `to_metadata`, `merge_into_item`) and the engine's `provenance` module (`record_in` inside
+  an edit, `record` into the caller's undo step, `record_step` for commands that fold their
+  steps; `provenance.show`, its label in the 12 catalogs). The key is internal metadata: not a
+  Metadata panel field or a column, not settable with `metadata.set`, skipped by Find's "All"
+  search (its own `metadata:autocut.provenance` column reads it).
+- AV252: every import through `import_source` records `local` (path, identity, capture date);
+  a picker sidecar adds `googlePhotos` (`pickerReencode` for video); Insta360 import and
+  download add `insta360`; `catalog.importEditPlan` adds `frameAtlas` per item. Origins rank
+  local < frameAtlas < the rest in a merge.
+- AV253: recipes for `audio.generate` (sounds, music, stems; replayed bit-exact in a test),
+  `music.generateNeural`, `generate.*` (with the tool runs; the tools have no version), narrations
+  (`tts.create`, `tts.edit`, script narration: settings and the voice's model pin; the script
+  stays in `Project.narrations`), `motion.render` and `effectcraft.renderTemplate`; voice-over
+  takes as `recorded`. SHA-256 only where the bytes were in memory. Video template frames import
+  nothing, so they record nothing.
+- AV254: derived copies are listed in the source item's record under `copies` (not as the
+  item's own recipe: the item keeps its origin), one per kind (`upscaled`, `interpolated`,
+  `cleaned`, `dereverbed`, `voice1`, `voice2`), each with the copy's file identity and a recipe
+  whose `inputs` name the item by fingerprint. Separate Voices records its two files on the
+  clips' media when the job finishes (its own undo step; a `path` run has no item). Voice
+  isolation and Reduce Noise write no copy (a live effect and a live interpretation setting),
+  so there is nothing to record.
+
 ### Phase 2: find and restore without the cloud
 
 - [ ] **AV255 `provenance.scan` and `provenance.atRisk`.** Backfill from cache paths, sidecars,

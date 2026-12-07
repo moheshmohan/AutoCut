@@ -221,6 +221,15 @@ fn essential_sound_reduce_reverb_by_wpe() {
     let n = clip(&s, c).effects.iter().filter(|e| e.effect == EFFECT).count();
     assert_eq!(n, 1);
     assert!(s.project.item(item).unwrap().as_media().unwrap().interpret.dereverbed.is_some());
+    // the copy is recorded with the item: how it was made, from the item by fingerprint
+    let copy_path = s.project.item(item).unwrap().as_media().unwrap().interpret.dereverbed.clone().unwrap().path;
+    let rec = filmcraft_project::provenance::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record;
+    let copy = rec.copies.iter().find(|c| c.kind == "dereverbed").expect("the copy is listed");
+    assert_eq!(copy.path.as_deref(), Some(copy_path.as_str()));
+    let r = copy.recipe.as_ref().unwrap();
+    assert_eq!(r.command, CMD);
+    assert!(r.params["method"].as_str().is_some_and(|m| m.starts_with("wpe")), "{}", r.params);
+    assert_eq!(r.inputs[0].item, Some(item.0));
     // off sets Reduce Reverb back to the live method
     s.execute("audio.dereverb", json!({"clips": [c.0], "off": true})).unwrap();
     let it = clip(&s, c);

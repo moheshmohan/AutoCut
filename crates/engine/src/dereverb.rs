@@ -508,11 +508,23 @@ pub fn poll(s: &mut Session) {
         let outcome = match lock(&pj.out).take() {
             Some(Ok(made)) if !made.is_empty() => {
                 let seq_id = s.state.active_sequence;
+                // each copy's record: how it was made from its item (by fingerprint)
+                let records: Vec<(ItemId, filmcraft_project::provenance::Provenance)> = made
+                    .iter()
+                    .map(|m| {
+                        let c = &m.copy;
+                        let params = json!({"amount": pj.amount, "method": c.method, "stream": c.stream, "start": c.start.0, "duration": c.duration.0});
+                        (m.item, crate::provenance::copy_of(s, m.item, "dereverbed", &c.path, crate::provenance::recipe(CMD, params, None, false)))
+                    })
+                    .collect();
                 let r = s.edit("Remove Room Echo", |pr, _| {
                     for m in &made {
                         if let Some(ItemKind::Media(c)) = pr.item_mut(m.item).map(|it| &mut it.kind) {
                             c.interpret.dereverbed = Some(m.copy.clone());
                         }
+                    }
+                    for (item, rec) in records {
+                        crate::provenance::record_in(pr, item, rec);
                     }
                     let n = match seq_id.and_then(|q| pr.sequence_mut(q)) {
                         Some(seq) => attach(seq, &pj.clips, pj.amount),

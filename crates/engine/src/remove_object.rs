@@ -982,10 +982,21 @@ pub fn poll(s: &mut Session) {
         let outcome = match lock(&pj.out).take() {
             Some(Ok(made)) => {
                 let (seq, clip, ei, mi) = (pj.seq, pj.clip, pj.effect, pj.mask);
+                // the copy's record: how it was made from its item (by fingerprint) and which mask
+                let record = {
+                    use filmcraft_vision::catalog as c;
+                    let format = if made.path.to_ascii_lowercase().ends_with(".mov") { "prores" } else { "h264" };
+                    let params = json!({"clip": clip.0, "effect": ei, "mask": mi, "format": format, "start": made.start.0, "duration": made.duration.0});
+                    let mut r = crate::provenance::recipe(CMD, params, None, false);
+                    r.model =
+                        Some(filmcraft_project::provenance::ModelRef { id: c::INPAINTER.name.to_string(), weights: Some(c::INPAINTER.sha256.to_string()) });
+                    crate::provenance::copy_of(s, made.item, "cleaned", &made.path, r)
+                };
                 let r = s.edit("Remove Object", |pr, _| {
                     if let Some(ItemKind::Media(c)) = pr.item_mut(made.item).map(|it| &mut it.kind) {
                         c.interpret.cleaned = Some(Cleaned { path: made.path.clone(), start: made.start, duration: made.duration });
                     }
+                    crate::provenance::record_in(pr, made.item, record);
                     // the mask did its work: the clip shows whole again
                     if let Some((_, it)) = pr.sequence_mut(seq).and_then(|q| q.find_item_mut(clip))
                         && let Some(m) = it.effects.get_mut(ei).and_then(|e| e.masks.get_mut(mi))

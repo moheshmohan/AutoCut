@@ -1965,6 +1965,7 @@ fn build() -> Vec<CommandSpec> {
             crate::upscale::poll(s);
             crate::dereverb::poll(s);
             crate::keep_speakers::poll(s);
+            crate::separate_voices::poll(s);
             crate::interpolate::poll(s);
             crate::remove_object::poll(s);
             crate::speech_understand::poll(s);

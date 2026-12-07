@@ -595,6 +595,17 @@ fn upscale(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"job": id, "items": planned, "skipped": skipped, "outcome": s.upscales.outcomes.get(&id)}))
 }
 
+/// The record of `item`'s upscaled copy at `path`: `media.upscale` on the item with its factor,
+/// strength and format, and the network's pinned weights.
+fn copy_record(s: &Session, item: ItemId, path: &str, factor: u32, strength: f32) -> filmcraft_project::provenance::Provenance {
+    use filmcraft_vision::catalog as c;
+    let format = if path.to_ascii_lowercase().ends_with(".mov") { "prores" } else { "h264" };
+    let params = json!({"items": [item.0], "factor": factor, "strength": strength, "format": format});
+    let mut r = crate::provenance::recipe(CMD, params, None, false);
+    r.model = Some(filmcraft_project::provenance::ModelRef { id: c::UPSCALER.name.to_string(), weights: Some(c::UPSCALER.sha256.to_string()) });
+    crate::provenance::copy_of(s, item, "upscaled", path, r)
+}
+
 /// Attaches finished copies (one undo step a job). Called each UI frame, by `jobs.list` and after
 /// a `wait: true` run.
 pub fn poll(s: &mut Session) {
@@ -609,11 +620,17 @@ pub fn poll(s: &mut Session) {
         let pj = s.upscales.pending.remove(i);
         let outcome = match lock(&pj.out).take() {
             Some(Ok(made)) if !made.is_empty() => {
+                // each copy's record: how it was made from its item (by fingerprint)
+                let records: Vec<(ItemId, filmcraft_project::provenance::Provenance)> =
+                    made.iter().map(|m| (m.item, copy_record(s, m.item, &m.path, m.factor, pj.strength))).collect();
                 let r = s.edit("Upscale and Restore", |pr, _| {
                     for m in &made {
                         if let Some(ItemKind::Media(c)) = pr.item_mut(m.item).map(|it| &mut it.kind) {
                             c.interpret.upscaled = Some(Upscaled { path: m.path.clone(), factor: m.factor.min(255) as u8, strength: pj.strength });
                         }
+                    }
+                    for (item, rec) in records {
+                        crate::provenance::record_in(pr, item, rec);
                     }
                     Ok(())
                 });

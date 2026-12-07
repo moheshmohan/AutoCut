@@ -1111,6 +1111,7 @@ impl Session {
         upscale::poll(self);
         dereverb::poll(self);
         keep_speakers::poll(self);
+        separate_voices::poll(self);
         interpolate::poll(self);
         remove_object::poll(self);
         speech_understand::poll(self);

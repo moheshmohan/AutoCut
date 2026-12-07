@@ -610,6 +610,17 @@ fn interpolate(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"job": id, "items": planned, "skipped": skipped, "outcome": s.interpolations.outcomes.get(&id)}))
 }
 
+/// The record of a finished copy: `media.interpolate` on its item with the factor, the media's
+/// range it covers (ticks) and the format, and the network's pinned weights.
+fn copy_record(s: &Session, m: &Made) -> filmcraft_project::provenance::Provenance {
+    use filmcraft_vision::catalog as c;
+    let format = if m.path.to_ascii_lowercase().ends_with(".mov") { "prores" } else { "h264" };
+    let params = json!({"items": [m.item.0], "factor": m.factor, "format": format, "start": m.start.0, "duration": m.duration.0});
+    let mut r = crate::provenance::recipe(CMD, params, None, false);
+    r.model = Some(filmcraft_project::provenance::ModelRef { id: c::INTERPOLATOR.name.to_string(), weights: Some(c::INTERPOLATOR.sha256.to_string()) });
+    crate::provenance::copy_of(s, m.item, "interpolated", &m.path, r)
+}
+
 /// Attaches finished copies (one undo step a job). Called each UI frame, by `jobs.list` and after
 /// a `wait: true` run.
 pub fn poll(s: &mut Session) {
@@ -624,12 +635,17 @@ pub fn poll(s: &mut Session) {
         let pj = s.interpolations.pending.remove(i);
         let outcome = match lock(&pj.out).take() {
             Some(Ok(made)) if !made.is_empty() => {
+                // each copy's record: how it was made from its item (by fingerprint)
+                let records: Vec<(ItemId, filmcraft_project::provenance::Provenance)> = made.iter().map(|m| (m.item, copy_record(s, m))).collect();
                 let r = s.edit("Smooth Slow Motion", |pr, _| {
                     for m in &made {
                         if let Some(ItemKind::Media(c)) = pr.item_mut(m.item).map(|it| &mut it.kind) {
                             c.interpret.interpolated =
                                 Some(Interpolated { path: m.path.clone(), factor: m.factor.min(255) as u8, start: m.start, duration: m.duration });
                         }
+                    }
+                    for (item, rec) in records {
+                        crate::provenance::record_in(pr, item, rec);
                     }
                     Ok(())
                 });

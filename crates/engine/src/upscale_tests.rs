@@ -126,6 +126,30 @@ fn a_photo_is_shown_from_its_sharper_copy_with_its_framing_kept() {
 }
 
 #[test]
+fn the_copy_is_recorded_with_its_recipe_and_the_items_fingerprint() {
+    use filmcraft_project::provenance::{Origin, of_item};
+    let (mut s, item, _, dir) = photo_session("upscale-provenance");
+    s.execute(CMD, json!({"wait": true})).unwrap();
+    let u = upscaled(&s, item).expect("the copy is attached");
+    let media = s.project.item(item).unwrap();
+    let identity = media.as_media().unwrap().identity.unwrap();
+    let rec = of_item(media).unwrap().unwrap().record;
+    assert_eq!(rec.origin, Some(Origin::Local), "the item is still the file it was");
+    let copy = rec.copies.iter().find(|c| c.kind == "upscaled").expect("the copy is listed");
+    assert_eq!(copy.path.as_deref(), Some(u.path.as_str()));
+    assert_eq!(copy.file.as_ref().and_then(|f| f.bytes), std::fs::metadata(&u.path).ok().map(|m| m.len()));
+    let r = copy.recipe.as_ref().unwrap();
+    assert_eq!((r.command.as_str(), r.deterministic), (CMD, false));
+    assert_eq!((r.params["factor"].as_u64(), r.params["items"][0].as_u64()), (Some(4), Some(item.0)));
+    assert_eq!(r.inputs[0].fingerprint.as_deref(), Some(filmcraft_project::provenance::fingerprint_hex(&identity).as_str()));
+    assert!(r.model.as_ref().is_some_and(|m| m.weights.as_ref().is_some_and(|w| w.len() == 64)));
+    // undo takes the copy and its record away together
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(of_item(s.project.item(item).unwrap()).unwrap().unwrap().record.copies.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn factors_follow_the_frame_and_stay_within_the_limits() {
     assert_eq!(auto_factor(320, 180, 1920), Some(4));
     assert_eq!(auto_factor(1000, 800, 1920), Some(2));
