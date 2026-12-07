@@ -126,10 +126,14 @@ fn unwrap_time(epoch: &mut Unwrap, stream: &mut Option<Unwrap>, raw: i64) -> i64
 /// Length of the packet (pack header, system header, PES…) starting at `b` (which begins with a
 /// start code), `None` if it is not one.
 fn packet_len(b: &[u8]) -> Option<usize> {
-    if b.len() < 6 || b[0] != 0 || b[1] != 0 || b[2] != 1 {
+    if b.len() < 4 || b[0] != 0 || b[1] != 0 || b[2] != 1 {
         return None;
     }
     match b[3] {
+        // MPEG_program_end_code: four bytes, also when they end the file exactly
+        0xB9 => Some(4),
+        // every other packet has at least a 2-byte length (or pack header fields) after its code
+        _ if b.len() < 6 => None,
         0xBA => {
             if b[4] >> 6 == 1 {
                 let stuff = (*b.get(13)? & 7) as usize;
@@ -143,7 +147,6 @@ fn packet_len(b: &[u8]) -> Option<usize> {
                 None
             }
         }
-        0xB9 => Some(4),
         0xBB..=0xFF => Some(6 + u16::from_be_bytes([b[4], b[5]]) as usize),
         _ => None,
     }
