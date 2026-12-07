@@ -352,7 +352,15 @@ fn render_template(s: &mut Session, p: &Value) -> Result<Value> {
     let job_id = job.id;
     let planned = work.output.join(work.asset_name());
     // a template renders over a transparent background: it goes above V1
-    s.motion_renders.push(motion_graphics::Pending::render(job_id, out.clone(), place, format!("Rendered by EffectCraft from {name}"), import, true));
+    let version = format!("{} ({})", filmcraft_effectcraft::EFFECTCRAFT_VERSION, filmcraft_effectcraft::PIN);
+    s.motion_renders.push(
+        motion_graphics::Pending::render(job_id, out.clone(), place, format!("Rendered by EffectCraft from {name}"), import, true).with_recipe(
+            RENDER,
+            p,
+            "effectcraft",
+            Some(version),
+        ),
+    );
     let (output, created) = (work.output.clone(), work.created);
     let spawned = crate::narration::spawn(s, job, wait, "filmcraft-effectcraft", move || {
         let t0 = web_time::Instant::now();

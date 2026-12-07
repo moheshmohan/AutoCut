@@ -34,12 +34,16 @@
 //! `Generated Audio` folder next to the project (or in the data or temporary dir).
 //!
 //! **Reproducible.** The same parameters and `seed` always give the same audio; without a
-//! seed, each new cue of a kind gets the next one, so two whooshes differ.
+//! seed, each new cue of a kind gets the next one, so two whooshes differ. Each item records its
+//! recipe (`provenance.show`): the parameters that made it with the seed made concrete, the
+//! instruments that played music (the SoundFont's key), the bytes' SHA-256 and the app's build;
+//! `audio.generate` with the recipe's parameters, in a fresh folder, writes the same file.
 
 use serde_json::{Value, json};
 
 use filmcraft_audio_dsp::music;
 use filmcraft_audio_dsp::synth;
+use filmcraft_project::provenance::{ModelRef, Recipe};
 use filmcraft_project::{ClipId, ItemId, TrackId, TrackKind};
 use filmcraft_time::{Tick, TimeRange};
 
@@ -310,18 +314,44 @@ fn place_item(s: &mut Session, item: ItemId, at: Tick, dur: Tick, track: Option<
     Ok((clip, track))
 }
 
-/// Write `bytes` to `path` and import it, with `meta` as the item's metadata.
-fn write_and_import(s: &mut Session, path: &str, bytes: Vec<u8>, meta: &[(String, String)]) -> Result<ItemId> {
+/// Write `bytes` to `path` and import it, with `meta` as the item's metadata and `recipe` (how it
+/// was made) as its provenance, with the bytes' SHA-256.
+fn write_and_import(s: &mut Session, path: &str, bytes: Vec<u8>, meta: &[(String, String)], recipe: Recipe) -> Result<ItemId> {
     s.services.write_file(path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    let made = crate::provenance::generated(Some(recipe), Some(crate::provenance::sha256_hex(&bytes)));
     let item: ItemId = crate::commands::import_bytes(s, path, bytes.into(), None)?;
-    if !meta.is_empty() {
-        s.edit("Generate Audio", |pr, _| {
-            let it = pr.item_mut(item).ok_or_else(|| EngineError::Other("the generated audio was not imported".into()))?;
-            it.metadata.extend(meta.iter().cloned());
-            Ok(())
-        })?;
-    }
+    s.edit("Generate Audio", |pr, _| {
+        let it = pr.item_mut(item).ok_or_else(|| EngineError::Other("the generated audio was not imported".into()))?;
+        it.metadata.extend(meta.iter().cloned());
+        crate::provenance::record_in(pr, item, made);
+        Ok(())
+    })?;
     Ok(item)
+}
+
+/// The parameters of `audio.generate` that make the sound (not where it goes).
+const MADE_BY: [&str; 12] = ["kind", "duration", "durationTicks", "intensity", "bpm", "key", "mood", "genre", "energy", "stems", "levels", "mute"];
+
+/// How a cue was made: `p`'s parameters that make it, with the seed made concrete and the
+/// instruments that played it (`soundfont`); a replay through `audio.generate` gives the same file.
+fn recipe_of(p: &Value, kind: synth::Kind, seed: u64, soundfont: Option<&crate::soundfonts::Instruments>) -> Recipe {
+    let mut params = crate::provenance::params_of(p, &MADE_BY);
+    params.insert("kind".into(), json!(kind.id()));
+    params.insert("seed".into(), json!(seed));
+    let mut r = crate::provenance::recipe("audio.generate", Value::Object(params), Some(seed), true);
+    if let Some(inst) = soundfont {
+        let (name, choice) = match inst {
+            crate::soundfonts::Instruments::Oscillators => ("oscillators".to_string(), "oscillators".to_string()),
+            crate::soundfonts::Instruments::Font { path, .. } => {
+                (format!("soundfont:{}", inst.to_json()["name"].as_str().unwrap_or("font")), path.to_string_lossy().into_owned())
+            }
+        };
+        if let Value::Object(m) = &mut r.params {
+            m.insert("soundfont".into(), json!(choice));
+        }
+        r.model = Some(ModelRef { id: name, weights: Some(inst.key()) });
+    }
+    r
 }
 
 /// Undo whatever a failed generation left, and collapse a successful one into one step.
@@ -362,7 +392,7 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
         if !cfg!(target_arch = "wasm32") {
             std::fs::create_dir_all(&dir).map_err(|e| EngineError::Other(format!("{dir}: {e}")))?;
         }
-        let item = write_and_import(s, &path, write_wav_f32_stereo(&audio.left, &audio.right, RATE), &[])?;
+        let item = write_and_import(s, &path, write_wav_f32_stereo(&audio.left, &audio.right, RATE), &[], recipe_of(p, q.kind, q.seed, None))?;
         let mut out = json!({
             "item": item.0, "path": path, "kind": q.kind.id(), "seconds": audio.seconds(), "seed": q.seed,
             "sampleRate": RATE, "clip": Value::Null, "track": Value::Null,
@@ -432,7 +462,8 @@ fn generate_music(s: &mut Session, p: &Value) -> Result<Value> {
         let mut meta = crate::music::metadata(&plan);
         meta.push((INSTRUMENTS_KEY.into(), track.instruments.clone()));
         let bytes = write_wav_f32_stereo_tagged(&track.mix.left, &track.mix.right, RATE, &tags(&title, &plan));
-        let item = write_and_import(s, &path, bytes, &meta)?;
+        let recipe = recipe_of(p, synth::Kind::Music, req.seed, Some(&inst));
+        let item = write_and_import(s, &path, bytes, &meta, recipe.clone())?;
         let mut out = json!({
             "item": item.0, "path": path, "kind": "music", "seconds": track.mix.seconds(), "seed": req.seed,
             "sampleRate": RATE, "clip": Value::Null, "track": Value::Null, "instruments": track.instruments,
@@ -448,7 +479,8 @@ fn generate_music(s: &mut Session, p: &Value) -> Result<Value> {
             let mut smeta = meta.clone();
             smeta.push((STEM_KEY.into(), stem.id().into()));
             let bytes = write_wav_f32_stereo_tagged(&audio.left, &audio.right, RATE, &tags(&format!("{title} {}", stem.id()), &plan));
-            let sitem = write_and_import(s, &spath, bytes, &smeta)?;
+            let srecipe = Recipe { output: Some(stem.id().to_string()), ..recipe.clone() };
+            let sitem = write_and_import(s, &spath, bytes, &smeta, srecipe)?;
             stems.push((*stem, sitem, spath));
         }
         let mut stems_json: Vec<Value> =

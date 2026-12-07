@@ -218,3 +218,96 @@ fn a_picker_sidecar_makes_a_google_photos_pick_and_a_bad_one_is_ignored() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The record of `item`, read.
+fn record_of(s: &Session, item: ItemId) -> Provenance {
+    pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record
+}
+
+/// The file identity of `item`.
+fn identity(s: &Session, item: ItemId) -> filmcraft_project::MediaIdentity {
+    s.project.item(item).unwrap().as_media().unwrap().identity.unwrap()
+}
+
+/// Generated audio replayed from its recorded recipe, in a fresh session and folder (as a restore
+/// would), is the same file: a sound without a seed (the seed made concrete) and a short piece of
+/// music with its stems.
+#[test]
+fn generated_audio_replayed_from_its_recipe_is_the_same_file() {
+    for ask in [
+        json!({"kind": "whoosh", "duration": 0.5, "intensity": 0.4, "place": false}),
+        json!({"kind": "music", "duration": 3.0, "mood": "calm", "genre": "piano", "bpm": 96, "soundfont": "oscillators", "stems": true, "place": false}),
+    ] {
+        let (dir_a, dir_b) = (tmp_dir("prov-gen-a"), tmp_dir("prov-gen-b"));
+        let mut a = Session::default();
+        let mut p = ask.clone();
+        p["dir"] = json!(dir_a.to_string_lossy());
+        let r = a.execute("audio.generate", p).unwrap();
+        let item = ItemId(r["item"].as_u64().unwrap());
+        let rec = record_of(&a, item);
+        assert_eq!(rec.origin, Some(Origin::Generated));
+        let recipe = rec.recipe.clone().unwrap();
+        assert_eq!(recipe.command, "audio.generate");
+        assert!(recipe.deterministic);
+        assert_eq!(recipe.seed, r["seed"].as_u64(), "the seed is concrete");
+        assert_eq!(recipe.params["seed"], r["seed"]);
+        for placement in ["place", "dir", "time", "seconds", "track"] {
+            assert!(recipe.params.get(placement).is_none(), "{placement}: {}", recipe.params);
+        }
+        let bytes = std::fs::read(r["path"].as_str().unwrap()).unwrap();
+        assert_eq!(rec.file.and_then(|f| f.sha256), Some(sha256_hex(&bytes)));
+        if ask["kind"] == "music" {
+            assert_eq!(recipe.params["soundfont"], "oscillators");
+            assert_eq!(recipe.model.as_ref().map(|m| m.id.as_str()), Some("oscillators"));
+            let stems = r["stems"].as_array().unwrap();
+            assert!(!stems.is_empty());
+            for st in stems {
+                let srec = record_of(&a, ItemId(st["item"].as_u64().unwrap())).recipe.unwrap();
+                assert_eq!(srec.output.as_deref(), st["stem"].as_str());
+                assert_eq!(Recipe { output: None, ..srec }, recipe, "a stem is the same recipe");
+            }
+        }
+        // the replay
+        let mut b = Session::default();
+        let mut q = recipe.params.clone();
+        q["place"] = json!(false);
+        q["dir"] = json!(dir_b.to_string_lossy());
+        let again = b.execute(&recipe.command, q).unwrap();
+        let replayed = ItemId(again["item"].as_u64().unwrap());
+        assert_eq!(identity(&b, replayed), identity(&a, item), "{ask}");
+        assert_eq!(std::fs::read(again["path"].as_str().unwrap()).unwrap(), bytes, "{ask}");
+        if let (Some(x), Some(y)) = (r["stems"].as_array(), again["stems"].as_array()) {
+            for (x, y) in x.iter().zip(y) {
+                assert_eq!(identity(&b, ItemId(y["item"].as_u64().unwrap())), identity(&a, ItemId(x["item"].as_u64().unwrap())));
+            }
+        }
+        let _ = (std::fs::remove_dir_all(&dir_a), std::fs::remove_dir_all(&dir_b));
+    }
+}
+
+#[test]
+fn a_narration_records_its_settings_model_and_hash() {
+    let dir = tmp_dir("prov-tts");
+    let mut s = Session::default();
+    s.execute("file.openDemoProject", json!({})).unwrap();
+    let r = s.execute("tts.create", json!({"text": "Hello from the record.", "voice": "basic-male", "time": 0, "dir": dir.to_string_lossy()})).unwrap();
+    let item = ItemId(r["item"].as_u64().unwrap());
+    assert!(s.project.narrations.contains_key(&item), "the script is the project's narration");
+    let rec = record_of(&s, item);
+    assert_eq!(rec.origin, Some(Origin::Generated));
+    let bytes = std::fs::read(r["path"].as_str().unwrap()).unwrap();
+    assert_eq!(rec.file.and_then(|f| f.sha256), Some(sha256_hex(&bytes)));
+    let recipe = rec.recipe.unwrap();
+    assert_eq!(recipe.command, "tts.create");
+    assert_eq!(recipe.params["voice"], "basic-male");
+    assert!(recipe.params.get("text").is_none(), "the script stays in the narration: {}", recipe.params);
+    assert_eq!(recipe.model.map(|m| m.id).as_deref(), Some("formant"));
+    assert!(recipe.deterministic, "the built-in voices are plain DSP");
+    // an edit's new take names the take it replaced
+    let clip = r["clip"].as_u64().unwrap();
+    let e = s.execute("tts.edit", json!({"clip": clip, "text": "Hello again from the record.", "dir": dir.to_string_lossy()})).unwrap();
+    let edited = record_of(&s, ItemId(e["item"].as_u64().unwrap())).recipe.unwrap();
+    assert_eq!(edited.command, "tts.edit");
+    assert_eq!(edited.inputs.first().and_then(|i| i.item), Some(item.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}

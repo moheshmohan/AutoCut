@@ -1210,9 +1210,11 @@ fn place_timeline(
                 made.push((item, at + sh.start, dur, n));
             }
             let seq_rate = s.project.sequence(seq_id).map(|q| q.settings.frame_rate).unwrap_or_default();
+            let recipes: Vec<filmcraft_project::provenance::Provenance> =
+                made.iter().map(|(_, _, _, n)| crate::provenance::generated(Some(crate::provenance::narration_recipe(CMD, n)), None)).collect();
             let clips = s.edit("Script Narration", |pr, st| {
                 let mut ids = Vec::new();
-                for (item, start, dur, n) in &made {
+                for ((item, start, dur, n), rec) in made.iter().zip(recipes) {
                     let mut it = pr
                         .make_track_item(*item, TrackKind::Audio, *start, TimeRange::new(Tick::ZERO, *dur), seq_rate)
                         .ok_or(EngineError::Other("a narration file is not importable".into()))?;
@@ -1223,6 +1225,7 @@ fn place_timeline(
                     let pos = t.items.partition_point(|x| x.start <= *start);
                     t.items.insert(pos, it);
                     pr.narrations.insert(*item, n.clone());
+                    crate::provenance::record_in(pr, *item, rec);
                 }
                 pr.sequence(seq_id).ok_or(EngineError::NoSequence)?.check().map_err(EngineError::Other)?;
                 st.selection.clear();

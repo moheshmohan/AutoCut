@@ -9,7 +9,8 @@
 //!
 //! **Reproducible.** The same description, settings and `seed` give the same music on a device;
 //! without a seed each new clip takes the next one. The model, seed and settings are kept in the
-//! item's metadata (Description, Log Note).
+//! item's metadata (Description, Log Note), and the full request with the model's pin in its
+//! provenance record (`provenance.show`).
 //!
 //! **When it lands.** The job writes nothing to the project: its WAV is imported and placed when
 //! the session next looks at its jobs (each UI frame through [`Session::poll_persistence`],
@@ -311,6 +312,7 @@ fn land(s: &mut Session, q: &PendingMusic, bytes: Vec<u8>) -> Result<Value> {
             std::fs::create_dir_all(dir).map_err(|e| EngineError::Other(format!("{}: {e}", dir.display())))?;
         }
         s.services.write_file(&q.path, &bytes).map_err(|e| EngineError::Other(format!("{}: {e}", q.path)))?;
+        let made = crate::provenance::generated(Some(recipe_of(q)), Some(crate::provenance::sha256_hex(&bytes)));
         let item: ItemId = crate::commands::import_bytes(s, &q.path, bytes.into(), None)?;
         let description = request::clean_prompt(&q.req.prompt);
         let note = format!(
@@ -328,6 +330,7 @@ fn land(s: &mut Session, q: &PendingMusic, bytes: Vec<u8>) -> Result<Value> {
                 it.metadata.insert("Description".into(), description);
                 it.metadata.insert("Log Note".into(), note);
             }
+            crate::provenance::record_in(pr, item, made);
             Ok(())
         })?;
         let mut out = json!({
@@ -382,6 +385,31 @@ fn land(s: &mut Session, q: &PendingMusic, bytes: Vec<u8>) -> Result<Value> {
         s.history.redo.clear();
     }
     result
+}
+
+/// How a generation was made: the full request as `music.generateNeural` takes it (the seed
+/// concrete), the model and the pin of its files. Not bit-exact on a replay: the model runs on
+/// the GPU.
+fn recipe_of(q: &PendingMusic) -> filmcraft_project::provenance::Recipe {
+    let mut params = serde_json::Map::new();
+    params.insert("prompt".into(), json!(q.req.prompt));
+    params.insert("seconds".into(), json!(q.req.seconds));
+    params.insert("seed".into(), json!(q.req.seed));
+    params.insert("shift".into(), json!(q.req.shift));
+    params.insert("model".into(), json!(q.model));
+    if let Some(b) = q.req.bpm {
+        params.insert("bpm".into(), json!(b));
+    }
+    if let Some(k) = &q.req.key {
+        params.insert("key".into(), json!(k));
+    }
+    if let Some(t) = q.req.time_signature {
+        params.insert("timeSignature".into(), json!(t));
+    }
+    let mut r = crate::provenance::recipe(CMD, Value::Object(params), Some(q.req.seed), false);
+    let weights = catalog::model(q.model).map(|pkg| crate::provenance::catalog_pin(pkg.files.iter().map(|f| (f.name, f.sha256))));
+    r.model = Some(filmcraft_project::provenance::ModelRef { id: q.model.to_string(), weights });
+    r
 }
 
 /// Interleaved stereo 32-bit float WAV.

@@ -118,6 +118,8 @@ struct Land {
     variation_of: Option<String>,
     /// The first frame of an image sequence at this rate (a rendered scene), not a single file.
     sequence_fps: Option<f64>,
+    /// How it was made (set when the job starts, [`recipe_of`]): recorded with the item.
+    recipe: Option<filmcraft_project::provenance::Recipe>,
 }
 
 /// A generation in flight.
@@ -470,7 +472,7 @@ fn render3d(s: &mut Session, p: &Value) -> Result<Value> {
     );
     let mut land = land_of(&prov, &frame(first), &description, seed, &note, true, place);
     land.sequence_fps = (count > 1).then_some(fps);
-    let mut v = start(s, cmd, format!("Rendering a 3D scene: {}", short(&description)), vec![step], vec![land], bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, format!("Rendering a 3D scene: {}", short(&description)), vec![step], vec![land], p)?;
     v["provider"] = json!(prov.id);
     v["frames"] = json!(count);
     v["frameStart"] = json!(first);
@@ -700,11 +702,30 @@ fn land_of(p: &Provider, path: &str, description: &str, seed: u64, extra: &str, 
         place,
         variation_of: None,
         sequence_fps: None,
+        recipe: None,
     }
 }
 
+/// How a result was made: the command and its parameters (without `wait` and `variations`,
+/// with this result's seed), the tool, and the runs that wrote its file (the one whose output it
+/// is, and those whose output that one read) with their arguments. Not bit-exact on a replay.
+fn recipe_of(cmd: &str, p: &Value, l: &Land, steps: &[Step]) -> filmcraft_project::provenance::Recipe {
+    use filmcraft_project::provenance::{MAX_LIST, ProviderRef, ToolStep};
+    let mut params = crate::provenance::params_without(p, &["wait", "variations"]);
+    params.insert("seed".into(), json!(l.seed));
+    let mut r = crate::provenance::recipe(cmd, Value::Object(params), Some(l.seed), false);
+    // (the tools carry no version of their own in generate.providers)
+    r.provider = Some(ProviderRef { id: l.generator.clone(), name: None, version: None });
+    let own: Vec<&Step> = steps.iter().filter(|st| st.out == l.path).collect();
+    let feeds = |st: &Step| !st.out.is_empty() && st.out != l.path && own.iter().any(|o| o.args.iter().any(|a| a.contains(st.out.as_str())));
+    let runs: Vec<&Step> = if own.is_empty() { steps.iter().collect() } else { steps.iter().filter(|st| feeds(*st) || st.out == l.path).collect() };
+    r.steps = runs.into_iter().take(MAX_LIST).map(|st| ToolStep { provider: st.provider.id.clone(), args: st.args.clone() }).collect();
+    r
+}
+
 /// Starts the steps as one job; their results land when it finishes.
-fn start(s: &mut Session, cmd: &'static str, label: String, steps: Vec<Step>, lands: Vec<Land>, wait: bool) -> Result<Value> {
+fn start(s: &mut Session, cmd: &'static str, label: String, steps: Vec<Step>, mut lands: Vec<Land>, p: &Value) -> Result<Value> {
+    let wait = bool_p(p, "wait").unwrap_or(false);
     if cfg!(target_arch = "wasm32") {
         return Err(bad(cmd, "generation tools run on the desktop app, not in the browser"));
     }
@@ -715,6 +736,9 @@ fn start(s: &mut Session, cmd: &'static str, label: String, steps: Vec<Step>, la
         if !run::installed(&st.provider) {
             return Err(bad(cmd, format!("{} is not installed: {}", st.provider.name, run::missing(&st.provider))));
         }
+    }
+    for l in &mut lands {
+        l.recipe = Some(recipe_of(cmd, p, l, &steps));
     }
     let job = crate::narration::new_job(s, label);
     job.progress.total.store(1000, std::sync::atomic::Ordering::Relaxed);
@@ -915,6 +939,8 @@ fn land_one(s: &mut Session, l: &Land) -> Result<Value> {
         .ok_or_else(|| EngineError::Other(format!("{} could not be imported", l.path)))?;
     let (description, log, generator, attribution) = (l.description.clone(), l.note.clone(), l.generator.clone(), l.attribution.clone());
     let variation = l.variation_of.clone();
+    // (the tool wrote the file: it is not read again to hash it)
+    let made = crate::provenance::generated(l.recipe.clone(), None);
     s.edit("Generate", |pr, _| {
         if let Some(it) = pr.item_mut(ItemId(item)) {
             it.metadata.insert("Description".into(), description);
@@ -927,6 +953,7 @@ fn land_one(s: &mut Session, l: &Land) -> Result<Value> {
                 it.metadata.insert(VARIATION.into(), v);
             }
         }
+        crate::provenance::record_in(pr, ItemId(item), made);
         Ok(())
     })?;
     out["item"] = json!(item);
@@ -1138,7 +1165,7 @@ fn image(s: &mut Session, p: &Value) -> Result<Value> {
         lands.push(land);
     }
     let label = format!("Generating a picture: {}", short(&prompt));
-    let mut v = start(s, cmd, label, run_steps, lands, bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, label, run_steps, lands, p)?;
     v["provider"] = json!(prov.id);
     v["seed"] = json!(seed);
     v["width"] = json!(w);
@@ -1238,7 +1265,7 @@ fn video(s: &mut Session, p: &Value) -> Result<Value> {
         lands.push(land);
         steps.push(step);
     }
-    let mut v = start(s, cmd, format!("Generating a clip: {}", short(&prompt)), steps, lands, bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, format!("Generating a clip: {}", short(&prompt)), steps, lands, p)?;
     v["provider"] = json!(prov.id);
     v["seed"] = json!(seed);
     v["seconds"] = json!(length);
@@ -1283,7 +1310,7 @@ fn sound(s: &mut Session, p: &Value) -> Result<Value> {
         lands.push(land);
         steps.push(step);
     }
-    let mut v = start(s, cmd, format!("Generating sound: {}", short(&prompt)), steps, lands, bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, format!("Generating sound: {}", short(&prompt)), steps, lands, p)?;
     v["provider"] = json!(prov.id);
     v["seed"] = json!(seed);
     v["seconds"] = json!(seconds);
@@ -1389,7 +1416,7 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
     });
     let (w, h) = c.size;
     let lands = vec![land_of(&prov, &c.step.out, &prompt, seed, &format!("{:.1} s · {w}×{h} · carries a shot on", c.made), true, place)];
-    let mut v = start(s, cmd, "Carrying the shot on".to_string(), vec![c.step], lands, bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, "Carrying the shot on".to_string(), vec![c.step], lands, p)?;
     v["provider"] = json!(prov.id);
     v["seed"] = json!(seed);
     v["seconds"] = json!(c.made);
@@ -1555,7 +1582,7 @@ fn restyle(s: &mut Session, p: &Value) -> Result<Value> {
         ..Place::at(at)
     });
     lands.push(land_of(&prov, &out, &prompt, seed, &format!("{:.1} s · {w}×{h} · a clip made again ({how})", st.covered), true, place));
-    let mut v = start(s, cmd, format!("Making a clip again: {}", short(&prompt)), steps, lands, bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, format!("Making a clip again: {}", short(&prompt)), steps, lands, p)?;
     v["provider"] = json!(prov.id);
     v["how"] = json!(how);
     v["seed"] = json!(seed);
@@ -1774,7 +1801,7 @@ fn assets(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({"assets": rows, "making": making, "dir": dir, "dryRun": dry, "job": null}));
     }
     let label = format!("Generating {making} asset{} for {}", if making == 1 { "" } else { "s" }, file_name(&dir));
-    let mut v = start(s, cmd, label, steps, lands, bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, label, steps, lands, p)?;
     v["assets"] = json!(rows);
     v["making"] = json!(making);
     v["dir"] = json!(dir);
@@ -1935,7 +1962,7 @@ fn fill_gap(s: &mut Session, p: &Value) -> Result<Value> {
         steps.push(step);
     }
     let n = steps.len();
-    let mut v = start(s, cmd, format!("Filling {n} gap{} on {label}", if n == 1 { "" } else { "s" }), steps, lands, bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, format!("Filling {n} gap{} on {label}", if n == 1 { "" } else { "s" }), steps, lands, p)?;
     v["gaps"] = json!(about);
     v["provider"] = json!(prov.id);
     Ok(v)
@@ -2013,7 +2040,7 @@ fn augment(s: &mut Session, p: &Value) -> Result<Value> {
             steps.push(step);
         }
     }
-    let mut v = start(s, cmd, format!("Augmenting the scene: {}", short(&instruction)), steps, lands, bool_p(p, "wait").unwrap_or(false))?;
+    let mut v = start(s, cmd, format!("Augmenting the scene: {}", short(&instruction)), steps, lands, p)?;
     v["provider"] = json!(prov.id);
     v["seed"] = json!(seed);
     v["at"] = json!(at.0);

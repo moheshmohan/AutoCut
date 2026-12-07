@@ -131,6 +131,15 @@ fn a_picture_is_generated_imported_and_placed_as_one_undo_step() {
     assert_eq!(it.metadata.get("Generator").map(String::as_str), Some("img"));
     assert_eq!(it.metadata.get("Credit").map(String::as_str), Some("Stand-in model"));
     assert!(it.metadata.get("Log Note").is_some_and(|n| n.contains("seed 41") && n.contains("1024×576")), "{:?}", it.metadata);
+    // its recipe: the command and its parameters with the seed, the tool and the run that wrote it
+    let rec = filmcraft_project::provenance::of_item(it).unwrap().unwrap().record;
+    assert_eq!(rec.origin, Some(filmcraft_project::provenance::Origin::Generated));
+    let r = rec.recipe.unwrap();
+    assert_eq!((r.command.as_str(), r.seed, r.deterministic), ("generate.image", Some(41), false));
+    assert_eq!(r.params["prompt"], prompt);
+    assert!(r.params.get("wait").is_none(), "{}", r.params);
+    assert!(r.steps.iter().any(|st| st.provider == "img" && st.args.iter().any(|a| a == "41")), "{:?}", r.steps);
+    assert_eq!(r.provider.map(|p| p.id).as_deref(), Some("img"));
     assert_eq!(g["start"].as_i64(), Some(at.0));
     assert_eq!(g["duration"].as_i64(), Some(sec(&b.s, 2.0).0));
     // the tool's small picture fills the frame, not a corner of it

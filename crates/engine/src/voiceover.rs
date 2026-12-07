@@ -503,7 +503,9 @@ fn stop(s: &mut Session, p: &Value) -> Result<Value> {
     let samples = s.voiceover.captured.get(skip..).ok_or_else(|| bad("audio.voiceover.stop", "invalid recording trim range"))?;
     let bytes = write_wav_f32(samples, sr as u32);
     s.services.write_file(&path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
-    // import + place as one undo step
+    // import + place as one undo step; the take is the user's own recording: no recipe makes it
+    // again, so its record says so (and its bytes' SHA-256)
+    let made = crate::provenance::recorded(Some(crate::provenance::sha256_hex(&bytes)));
     let n0 = s.history.undo.len();
     let item = crate::commands::import_bytes(s, &path, bytes.into(), None)?;
     let dur = Tick::from_units(sample_count as i64, sr);
@@ -527,6 +529,7 @@ fn stop(s: &mut Session, p: &Value) -> Result<Value> {
         filmcraft_edit::overwrite(seq, vec![(track, it)], &mut ctx)?;
         seq.check().map_err(EngineError::Other)?;
         pr.next_id = next;
+        crate::provenance::record_in(pr, item, made);
         Ok(id)
     });
     crate::clip_ops::collapse_history(s, n0, "Record Voice-over");

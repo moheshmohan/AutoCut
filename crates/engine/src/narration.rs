@@ -1150,7 +1150,11 @@ pub(crate) fn write_and_import(s: &mut Session, p: &Value, samples: &[f32], rate
     }
     let bytes = crate::voiceover::write_wav_f32(samples, rate);
     s.services.write_file(&path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    let sha = crate::provenance::sha256_hex(&bytes);
     let item = crate::commands::import_bytes(s, &path, bytes.into(), None)?;
+    // made by AutoCut; the caller adds how ([`crate::provenance::narration_recipe`]) with the
+    // narration it keeps for the item
+    crate::provenance::record(s, item, crate::provenance::generated(None, Some(sha)));
     Ok((item, path))
 }
 
@@ -1206,6 +1210,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         let (item, path) = write_and_import(s, p, &audio.samples, rate, None)?;
         let seq_rate = s.project.sequence(seq_id).map(|q| q.settings.frame_rate).unwrap_or_default();
         let narration = n.clone();
+        let made = crate::provenance::generated(Some(crate::provenance::narration_recipe(cmd, &n)), None);
         let clip = s.edit("New Narration", |pr, st| {
             let mut it = pr
                 .make_track_item(item, TrackKind::Audio, at, TimeRange::new(Tick::ZERO, dur), seq_rate)
@@ -1218,6 +1223,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
             t.items.insert(pos, it);
             seq.check().map_err(EngineError::Other)?;
             pr.narrations.insert(item, narration);
+            crate::provenance::record_in(pr, item, made);
             st.selection = vec![id];
             Ok(id)
         })?;
@@ -1294,6 +1300,9 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
         let (item, path) = write_and_import(s, p, &samples, rate, Some(old_item))?;
         let name = s.project.items.get(&item).map(|i| i.name.clone()).unwrap_or_default();
         let narration = n.clone();
+        let mut recipe = crate::provenance::narration_recipe(cmd, &n);
+        recipe.inputs.push(crate::provenance::input_of(&s.project, old_item, "previous take"));
+        let made = crate::provenance::generated(Some(recipe), None);
         s.edit("Edit Narration", |pr, _| {
             let seq = pr.sequence_mut(seq_id).ok_or(EngineError::NoSequence)?;
             let (_, it) = seq.find_item_mut(clip).ok_or_else(|| bad(cmd, "the clip was deleted"))?;
@@ -1302,6 +1311,7 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
             it.source_in = Tick::ZERO;
             seq.check().map_err(EngineError::Other)?;
             pr.narrations.insert(item, narration);
+            crate::provenance::record_in(pr, item, made);
             Ok(())
         })?;
         Ok(json!({

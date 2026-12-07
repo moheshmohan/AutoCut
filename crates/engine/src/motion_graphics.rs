@@ -757,6 +757,8 @@ pub(crate) struct Pending {
     place: Option<PlaceAt>,
     note: String,
     landing: Landing,
+    /// How a render is made, recorded with its item when it lands ([`Pending::with_recipe`]).
+    recipe: Option<filmcraft_project::provenance::Recipe>,
 }
 
 /// What a finished job brings in.
@@ -771,11 +773,21 @@ impl Pending {
     /// A render's job: imported when it finishes (unless `import` is off) and placed on request,
     /// above V1 when it is transparent (`alpha`).
     pub(crate) fn render(job: u64, out: Outcome, place: Option<PlaceAt>, note: String, import: bool, alpha: bool) -> Pending {
-        Pending { job, out, place, note, landing: Landing::Render { import, alpha } }
+        Pending { job, out, place, note, landing: Landing::Render { import, alpha }, recipe: None }
     }
 
     pub(crate) fn layers(job: u64, out: Outcome, place: Option<PlaceAt>, plan: Arc<Mutex<Option<crate::composition_import::Plan>>>, note: String) -> Pending {
-        Pending { job, out, place, note, landing: Landing::Layers(plan) }
+        Pending { job, out, place, note, landing: Landing::Layers(plan), recipe: None }
+    }
+
+    /// The render's recipe: the command and its parameters (without `wait`) and the tool. Its
+    /// version, when the tool reports one, is added when the render lands.
+    pub(crate) fn with_recipe(mut self, cmd: &str, p: &Value, tool: &str, version: Option<String>) -> Pending {
+        let params = crate::provenance::params_without(p, &["wait"]);
+        let mut r = crate::provenance::recipe(cmd, Value::Object(params), None, false);
+        r.provider = Some(filmcraft_project::provenance::ProviderRef { id: tool.to_string(), name: None, version });
+        self.recipe = Some(r);
+        self
     }
 }
 
@@ -897,7 +909,9 @@ fn render(s: &mut Session, p: &Value) -> Result<Value> {
     let out: Outcome = Default::default();
     let job_id = job.id;
     let planned = work.output.join(work.asset_name());
-    s.motion_renders.pending.push(Pending::render(job_id, out.clone(), place, format!("Rendered by RAEA from {what}"), import, alpha));
+    s.motion_renders
+        .pending
+        .push(Pending::render(job_id, out.clone(), place, format!("Rendered by RAEA from {what}"), import, alpha).with_recipe(RENDER, p, "raea", None));
     let (output, staging_created) = (work.output.clone(), work.created);
     let spawned = crate::narration::spawn(s, job, wait, "filmcraft-motion", move || {
         let t0 = web_time::Instant::now();
@@ -1349,10 +1363,19 @@ fn land_render(s: &mut Session, q: &Pending, alpha: bool, v: &Value) -> Result<V
         .and_then(Value::as_u64)
         .ok_or_else(|| EngineError::Other("the render could not be imported".into()))?;
     let note = q.note.clone();
+    // how it was made: the render's recipe, with the version the tool reported
+    let mut recipe = q.recipe.clone();
+    if let Some(prov) = recipe.as_mut().and_then(|r| r.provider.as_mut())
+        && prov.version.is_none()
+    {
+        prov.version = v["tool"]["version"].as_str().or_else(|| v["import"]["tool"]["version"].as_str()).map(|x| x.chars().take(200).collect());
+    }
+    let made = crate::provenance::generated(recipe, None);
     s.edit("Motion Graphics", |pr, _| {
         if let Some(it) = pr.item_mut(ItemId(item)) {
             it.metadata.insert("Log Note".into(), note);
         }
+        crate::provenance::record_in(pr, ItemId(item), made);
         Ok(())
     })?;
     out["item"] = json!(item);

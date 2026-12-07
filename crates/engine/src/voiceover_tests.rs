@@ -137,6 +137,11 @@ fn recording_lands_sample_accurately_after_the_preroll() {
     let clips = track_clips(&s, ti);
     let c = clips.iter().find(|c| c.id.0 == v["clip"].as_u64().unwrap()).unwrap();
     assert_eq!((c.start, c.duration, c.source_in), (Tick(sec(2.0)), Tick(sec(1.5)), Tick::ZERO));
+    // the user's own recording: no recipe makes it again, so its record says so, with its bytes' hash
+    let rec = filmcraft_project::provenance::of_item(s.project.item(c.item).unwrap()).unwrap().unwrap().record;
+    assert_eq!(rec.origin, Some(filmcraft_project::provenance::Origin::Recorded));
+    assert!(rec.recipe.is_none());
+    assert_eq!(rec.file.and_then(|f| f.sha256), Some(crate::provenance::sha256_hex(&std::fs::read(path).unwrap())));
     // clicks every 12 000 capture samples from the capture start (1 s = sample 48 000): in the mix
     // at 96 000 + k·12 000, nothing in between
     let m = mix(&s, 90_000, 84_000);
