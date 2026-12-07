@@ -258,8 +258,10 @@ pub const BUILTIN_COLUMNS: [&str; 37] = [
     "Camera Angle",
 ];
 
-/// Metadata keys FilmCraft uses for its own bookkeeping (not offered as columns).
-pub const INTERNAL_KEYS: [&str; 3] = [FREEFORM_POS, FREEFORM_STACK, crate::keyboard::POSTER_FRAME_KEY];
+/// Metadata keys FilmCraft uses for its own bookkeeping (not offered as columns, not shown or set
+/// as metadata fields). The provenance record is written by its entry points only and read with
+/// `provenance.show`.
+pub const INTERNAL_KEYS: [&str; 4] = [FREEFORM_POS, FREEFORM_STACK, crate::keyboard::POSTER_FRAME_KEY, filmcraft_project::provenance::METADATA_KEY];
 
 /// Freeform position, stack and arrangement keys (hidden from the Metadata panel).
 pub fn is_freeform_key(k: &str) -> bool {

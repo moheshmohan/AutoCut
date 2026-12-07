@@ -4653,3 +4653,5 @@
 	Separate Voices	声を分離
 	Speech Separation Model Status	話者分離モデルの状態
 	Download Speech Separation Model	話者分離モデルをダウンロード
+# Clip provenance (provenance.show)
+	Clip Provenance	クリップの出所

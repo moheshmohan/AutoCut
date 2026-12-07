@@ -180,7 +180,8 @@ impl FindQuery {
     fn row_matches(&self, p: &Project, it: &ProjectItem, r: &FindRow) -> bool {
         if r.column.is_empty() || r.column.eq_ignore_ascii_case("all") {
             let mut texts: Vec<String> = COLUMNS[1..].iter().map(|c| column_text(p, it, c)).collect();
-            texts.extend(it.metadata.values().cloned());
+            // (the provenance record is JSON for tools, not text to find: `metadata:autocut.provenance` reads it)
+            texts.extend(it.metadata.iter().filter(|(k, _)| k.as_str() != crate::provenance::METADATA_KEY).map(|(_, v)| v.clone()));
             // "does not contain": no column contains the text; otherwise one column is enough
             return if r.op == FindOp::DoesNotContain {
                 texts.iter().all(|t| self.row_matches_text(r, t))

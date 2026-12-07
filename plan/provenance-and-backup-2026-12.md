@@ -1,0 +1,335 @@
+# Clip provenance and Google Photos backup: plan
+
+Requested 5 December 2026 and written 6 December 2026; not started. Five older videos had to be
+restored for dubbing after their project folders were removed. Only the project JSON was left,
+and the music and sounds AutoCut had made for them could not be made again: nothing recorded
+their seeds or settings, and regenerating a sound with the same name and a guessed seed gave a
+different file. The camera footage could only be picked from Google Photos again, and it came
+back re-encoded.
+
+The user decided two things:
+
+1. **Every clip records where it came from.** That means pointers to the cloud original (the
+   Google Photos media item, the FrameAtlas asset, the Insta360 recording) and, for media AutoCut
+   made, the full recipe. They are recorded on every import and every generation.
+2. **Generated media is backed up to a Google Photos album per project when a video is final**
+   (the 4K final exported or published). Uploads don't happen per generation, and not only on
+   demand. Sounds, graphics, music and narration all go up.
+
+Rules that stay in force:
+- Never crash (`AGENTS.md` §0). Provenance comes from project files, sidecars, FrameAtlas and
+  Google, so every field is hostile input. Values are bounded, parsed with checks, and never
+  indexed blindly.
+- Uploads count against the user's Google storage and show up in their library, so the job says
+  how much will go up before it starts.
+- Test uploads to the user's real account need the user's OK first.
+- Chrome-driving restores (picker, Photos web) take the Chrome lock.
+- File downloads need the user's OK (source, size).
+- Every action is an engine command, reachable from the UI, the CLI, the control channel and MCP.
+- No real media item ids, file names or paths in tests, fixtures or docs (the repository is
+  public).
+
+## What exists today (read from the code, 6 December 2026)
+
+| Area | What it records now | Gap |
+|---|---|---|
+| `ProjectItem.metadata` (`crates/project/src/lib.rs`) | `BTreeMap<String, String>`, serde default, shown in the Metadata panel and searchable by Find (`metadata:<key>`) | no provenance keys |
+| `MediaClip.identity` (`relink.rs`) | size + 64-bit fingerprint of the first and last MiB, used by Link Media to refuse a different file | not a full hash; enough to match, not to prove bit-exact |
+| Google Photos picks (`crates/gphotos/src/cache.rs`) | the download lands at `<data>/google-photos/cache/<media item id>/<file>` with a `<file>.json` sidecar (`title`, `created`, `googlePhotosId`, `mimeType`) | the project item does not keep the id; once the file is copied or the cache is cleared, the link is gone |
+| Picker downloads | video comes back **re-encoded** (one test file: 15.7 MB H.264/AAC 44.1 kHz from a 37.4 MB original, same length) | a re-pick never restores the original bytes |
+| FrameAtlas catalogue | `assets` (provider `google_photos` / `insta360` / `local`, `source_id`, `locator` with `library_media_id`, `picker_id`, `session_id`, `filename`; `captured`, `bytes`, `duration`, `local_path`), `videos` and `footage_use` (which assets a video used) | AutoCut only writes `frameatlas.provenance` on the sequence and `frameatlas.dependencies` on the item, and only through `catalog.importEditPlan` |
+| `audio.generate` sounds | nothing (`write_and_import(.., &[])`) | seed and settings lost: this is what broke the old restore |
+| `audio.generate` music | mood, genre, tempo, key, energy, use case, beat map; stems carry the stem id | no seed, no SoundFont key, no request |
+| `music.generateNeural` | prompt as Description; Log Note text with model, seed, seconds, shift, BPM, key, metre | readable text, not a replayable request; no weights hash, no lyrics or steps |
+| `generate.*` (image, video, sound, fill gap, extend, augment, restyle, 3D scene) | Description, Log Note, `Generator`, `Credit`, variation of | provider id only; no provider version, arguments or seed as data |
+| Narrations (`Project.narrations`) | script, language, voice, pitch, pace, delivery, take, number style, sampler settings | no model or weights version; cloned voices vary between readings, so a replay is close but not identical |
+| Voice-over recordings, the user's own takes | the file only | can't be made again: the most important thing to back up |
+| Derived copies (upscale, smooth slow motion, remove object, room echo, voice isolation, separate voices, reduce noise) | the interpretation records the copy and some settings | can be made again from the source and settings; low backup priority |
+| Upload (`crates/gphotos/src/upload.rs`) | resumable upload, `batchCreate` with album, returns `mediaItemId` and `productUrl`; description up to 1000 characters; photos and video types only | no audio type; nothing reads app uploads back |
+| Albums (`crates/gphotos/src/albums.rs`) | create, list and add to albums the app made (`photoslibrary.appendonly` + `photoslibrary.readonly.appcreateddata`, from `photos auth --albums`) | no `mediaItems:search` or download of the app's own items |
+| Encoders | H.264 (`h264enc`), AAC (`aac/encoder`), FLAC, MP4 mux with a FLAC sample entry (`isobmff/mux.rs`) | enough to package audio as a video without new codecs |
+
+## Design
+
+### 1. The provenance record
+
+One versioned JSON value per project item, stored under the item metadata key
+`autocut.provenance`. A typed struct lives in `filmcraft-project` (`provenance.rs`) with
+`parse`, which is bounded and checked, and `to_metadata`.
+
+Why item metadata and not a new project field:
+- It needs no schema step, and older builds keep it as they read it.
+- It travels with the item through project import, copy and paste, and the Project Manager.
+- Find and the Metadata panel already show it.
+
+The cost is a string-typed value. The typed parser makes up for that, and a value over 64 KiB or
+unparsable is reported and ignored, never a panic.
+
+```json
+{
+  "format": "autocut.provenance", "version": 1,
+  "origin": "googlePhotos | insta360 | frameAtlas | local | generated | derived | recorded",
+  "file": {"name": "…", "bytes": 0, "fingerprint": "…", "sha256": "… (generated and recorded media only)", "captured": "RFC 3339"},
+  "googlePhotos": {"mediaItemId": "…", "filename": "…", "created": "…", "mimeType": "…", "download": "pickerReencode | original"},
+  "frameAtlas": {"assetId": "…", "provider": "…", "sourceId": "…", "libraryMediaId": "…"},
+  "insta360": {"recording": "…", "captured": "…", "lens": "…"},
+  "local": {"importedFrom": "<path at import>", "importedAt": "…"},
+  "recipe": {"command": "audio.generate", "params": {"…": "the validated params, seed made concrete"},
+             "seed": 0, "model": {"id": "…", "weights": "sha256 or catalogue pin"},
+             "provider": {"id": "…", "version": "…"}, "app": {"version": "0.16.0", "commit": "…"},
+             "inputs": [{"item": 0, "fingerprint": "…"}], "deterministic": true},
+  "backup": [{"service": "googlePhotos", "mediaItemId": "…", "albumId": "…", "packaged": "asIs | videoCard | png",
+              "uploadedAt": "…", "uploadedFingerprint": "…"}]
+}
+```
+
+- `recipe.deterministic` is true only where a replay is bit-exact. Procedural audio is: same
+  seed, same request, same build. Neural models are not, and the restore says so.
+- `recipe.inputs` records the items a derived or conditioned generation used, by fingerprint,
+  for example a voice reference or the source clip of an upscale.
+- A random seed is always made concrete before the run and recorded.
+- No absolute path is required anywhere except `local.importedFrom`, which is the user's own
+  path inside their own project file. Tests and docs use made-up values.
+
+### 2. Recording at every entry point
+
+One engine helper, `provenance::record(s, item, record)`, writes the record in the same undo
+step as the import or generation. Each entry point calls it:
+
+- **Import (all paths):** `file.import`, `import_bytes`, `import_streamed`, paste media and media
+  browser all record `local`, with the path at import, the identity and the capture date
+  (`media_date`). If a picker sidecar sits beside the file, the record also gets `googlePhotos`
+  from it, so the id survives a later copy.
+- **Google Photos:** `photos pick`, `photos add`, `googlephotos_pick` and `googlephotos_add`
+  record `googlePhotos`, with `download: pickerReencode` for video.
+- **FrameAtlas:** `catalog.importEditPlan` records `frameAtlas` per item, from the handoff's
+  source, in addition to the sequence-level provenance it keeps today.
+- **Insta360:** `insta360_import` and `insta360_download` record the recording name and capture
+  time.
+- **Generation:**
+  - `audio.generate`: sounds, music and each stem, with the full request and SoundFont key.
+  - `music.generateNeural`: the full request and the weights pin.
+  - every `generate.*`: provider id and version, arguments, seed.
+  - `tts.create` and narration takes: model ids and weights pins next to the existing
+    `Narration`.
+  - EffectCraft renders, motion graphics and video template frames.
+- **Recorded:** voice-over recording records `origin: recorded`. It has no recipe, which is
+  exactly why the backup must include it.
+- **Derived:** `media.upscale`, `media.interpolate`, `clip.removeObject`, `audio.dereverb`,
+  voice isolation copies, `audio.separateVoices` and `media.denoise` record a `recipe` whose
+  `inputs` name the source.
+
+### 3. Backfill and "at risk"
+
+- `provenance.scan {items?, write?}` infers records for existing projects:
+  - Google Photos ids from cache paths (`google-photos/cache/<id>/…`) and sidecars.
+  - FrameAtlas assets by file name + capture time + duration, through FrameAtlas's loopback MCP
+    (decided 2026-11-22). AutoCut does not open FrameAtlas's database itself.
+  - Narrations from `Project.narrations`.
+  - Neural music seeds parsed from the existing Log Note.
+  - Generated folders (`Generated Audio/…`) marked `generated` without a recipe.
+
+  It reports per item what it found and how sure it is. It writes only with `write: true`, as
+  one undo step.
+- `provenance.atRisk {sequence?}` lists items used by a sequence that have a missing file, no
+  replayable recipe, no source pointer and no backup. These are the ones a cleanup would lose
+  for good.
+- `delivery.preflight` gets a `provenance` check at the Reflex tier: a warning, not a block
+  (decision D7). A final sequence that uses at-risk items is named in the report.
+- The storage-cleanup runbook in `docs/autocut-agent-guide.md` runs `provenance.atRisk` on
+  every project before a folder is removed.
+
+### 4. Restore
+
+`provenance.restore {items? | all, dryRun?, allowLossy?, allowChrome?}` is a job. For each
+missing item it tries these in order and stops at the first success:
+
+1. **Find the file locally.** Look in the Google Photos cache by id, then FrameAtlas's
+   `local_path`, then a Link Media search by identity in the project's folders and the user's
+   media folders. The result is bit-exact.
+2. **Replay the recipe**, when it is deterministic. The identity must match, or the item is
+   reported as "regenerated, differs".
+3. **Download the app's own backup** from the project's album. The record's `mediaItemId`
+   comes first; failing that, a description match on fingerprint. Unpack where needed:
+   decode the audio of a video card to WAV, PNG as is. The result is marked lossy when it is.
+4. **Replay a non-deterministic recipe** (neural music, TTS, `generate.*`), seeded the same.
+   It is close but not identical, and only runs with `allowLossy`.
+5. **Pick the Google Photos source again** through the picker agent (`items: [{captured,
+   kind}]`). This needs Chrome and the user at the desk (`allowChrome`) and returns a
+   re-encode. Optionally, the Photos web page's own Download returns the original bytes: each
+   such download needs the user's OK, under the Chrome lock.
+
+Each restored item is relinked. A forced relink after a fingerprint mismatch is written into
+the record (`restored: {method, exact}`). The report lists per item the method used, whether
+it is exact, and what is still missing. These are the steps that were done by hand for the
+five old videos on 5 December 2026.
+
+### 5. Backup album per project when a video is final
+
+- **Trigger.** Two ways:
+  - Automatically after a successful `publish.run` to YouTube (any privacy), for that
+    sequence.
+  - Explicitly with `backup.run {sequence}`, which the agent guide's 4K-final step calls after
+    the final export.
+
+  Decision B2 below settles whether exporting a 4K final alone triggers it.
+- **What goes up.** Items used by the final sequence (nests followed) whose origin is
+  `generated`, `recorded`, or `derived` without a replayable source. Narration takes in use go
+  too. Camera footage already in Google Photos does not; its pointer is the backup. Anything
+  with a matching `backup` entry is skipped. The same fingerprint is uploaded once across all
+  projects and added to each project's album.
+- **Packaging.** The Library API takes photos and videos only:
+  - Stills and graphics go as PNG.
+  - Generated video goes as is (at most 10 GB).
+  - Audio goes as a short MP4: an H.264 still title card with the item name, project, kind,
+    length and seed, plus the audio. Phase 0 decides FLAC-in-MP4 (lossless if Google keeps it)
+    or AAC 256 kb/s (known to work, lossy).
+  - The title card's creation time is the project's date, so backups don't pile up at the top
+    of the library's recent view.
+- **Description.** Every uploaded item (up to 1000 characters) carries `AutoCut backup ·
+  <project> · <item name> · <kind> · fp <size>/<fingerprint> · recipe <hash>`. Restore can then
+  match items from the album alone.
+- **Album.** It is named `AutoCut backup · <project name>`, created by the app, and its
+  enrichment text names the project file. A local manifest `<project>.backup.json` beside the
+  project, and the `backup` entries in each item's record, hold the full mapping.
+- **Job.** The job:
+  - reports the total size before it starts and asks for confirmation above a threshold
+    (default 2 GB, set in Settings);
+  - can be cancelled, and resumes, writing each item's `backup` entry as it lands;
+  - stays within the Library API quotas (`batchCreate` at most 50 per call, retries capped);
+  - needs no GPU.
+
+  `backup.status {sequence?}` shows what is backed up, what is pending and what failed.
+- **Consent.** It uses the existing `photos auth --albums` grant (both scopes). Without it the
+  job stops with `ALBUMS_CONSENT`.
+
+### 6. Surfaces
+
+- **Commands:** `provenance.show`, `provenance.scan`, `provenance.atRisk`,
+  `provenance.restore`, `backup.run`, `backup.status`.
+- **CLI:** `filmcraft-cli provenance show|scan|at-risk|restore` and
+  `filmcraft-cli backup run|status`.
+- **MCP:** `provenance_restore` and `backup_project` (long jobs with progress).
+- **UI:**
+  - Project panel gets a "Source" column (origin + short pointer) and a "Backed up" column.
+  - Metadata panel gets a read-only Provenance section.
+  - File ▸ Back Up to Google Photos…
+  - The Link Media dialog gets "Restore from source…", which runs `provenance.restore` for the
+    missing items.
+  - Every control gets an automation id.
+- **Docs:**
+  - new `docs/provenance-and-backup.md`;
+  - `crates/gphotos/README.md` (reading the app's own uploads);
+  - agent guide: restore steps, the backup step in the final checklist, and at-risk before a
+    cleanup;
+  - `docs/autocut-features.md`.
+
+## Tasks
+
+Free ids: AV251–AV259, then AV290 and up. AV260–AV289 are taken, except AV271–AV274, which
+are unused.
+
+### Phase 0: check what Google gives back (needs the user's OK; no code merged)
+
+- [ ] **Round trip of the app's own uploads.** Create a test album named `AutoCut backup test`
+  and upload a PNG, a 10-second MP4 with AAC audio, and the same with FLAC audio. Read them
+  back through `appcreateddata` (`mediaItems:search` by album, `=d` / `=dv`), then compare
+  bytes, codecs and length. Record what Google keeps and whether FLAC-in-MP4 is accepted and
+  played. The user deletes the test items in Photos afterwards: the API can't.
+
+### Phase 1: record (no network)
+
+- [ ] **AV251 Provenance record.** `filmcraft-project` `provenance.rs`: the typed record,
+  bounded parse (64 KiB, depth and array caps), `to_metadata`. Engine helper
+  `provenance::record`, plus `provenance.show`. Tests: hostile values, round trip, project
+  import keeps it.
+- [ ] **AV252 Record imports.** Local import (path, identity, capture date), picker sidecar →
+  `googlePhotos`, `photos pick|add`, Insta360 import and download, `catalog.importEditPlan`
+  per item.
+- [ ] **AV253 Record generation recipes.**
+  - `audio.generate`: sounds, music and stems (request + seed + SoundFont key; deterministic).
+  - `music.generateNeural`: full request + weights pin.
+  - `generate.*`: provider id/version + arguments + seed.
+  - TTS and narration model pins.
+  - EffectCraft, motion graphics, video template frames.
+  - Voice-over recording as `recorded`.
+
+  Test: `audio.generate` replayed from its recorded recipe gives the same identity.
+- [ ] **AV254 Record derived copies** (upscale, interpolate, remove object, room echo, voice
+  isolation, separate voices, reduce noise), with `inputs` by fingerprint.
+
+### Phase 2: find and restore without the cloud
+
+- [ ] **AV255 `provenance.scan` and `provenance.atRisk`.** Backfill from cache paths, sidecars,
+  narrations, Log Notes, generated folders and the FrameAtlas loopback MCP. Add the
+  `delivery.preflight` provenance warning.
+- [ ] **AV256 `provenance.restore`, local steps.** Cache, FrameAtlas `local_path`, identity
+  search, deterministic replay, non-deterministic replay with `allowLossy`, picker re-pick with
+  `allowChrome`. Relink and record how. Tests with fake services; the picker path uses a fake
+  agent.
+
+### Phase 3: back up
+
+- [ ] **AV257 Read the app's own uploads** (`crates/gphotos`): `mediaItems:search` by album,
+  `mediaItems.get` by id, download `=d` / `=dv` into a fresh folder under the data dir. Hostile
+  answers are bounded, as upload is. Tests through `Transport` fakes.
+- [ ] **AV258 Backup packaging.** Audio → MP4 title card (Phase 0 picks the audio codec), stills
+  → PNG, video as is. Descriptions and the local manifest. Tests: the card decodes back to the
+  same length and, for FLAC, the same samples.
+- [ ] **AV259 `backup.run` and `backup.status`.** Album per project, dedupe by fingerprint
+  across projects, size estimate and threshold, resume and cancel, a `backup` entry per item;
+  the trigger after `publish.run`.
+- [ ] **AV290 Restore from the backup album.** Step 3 of `provenance.restore`: unpack the
+  cards, mark lossy results.
+
+### Phase 4: surfaces and docs
+
+- [ ] **AV291 UI.** Project panel columns, the Metadata panel section, File ▸ Back Up to Google
+  Photos…, Link Media "Restore from source…", automation ids.
+- [ ] **AV292 CLI and MCP** (`provenance …`, `backup …`, `provenance_restore`,
+  `backup_project`).
+- [ ] **AV293 Docs.** `docs/provenance-and-backup.md`, gphotos README, the agent guide (final
+  checklist, cleanup rule, restore runbook), features list.
+
+### How to run it
+
+- Phase 1 (AV251–AV254) and AV257 touch different crates (`project`/`engine` vs `gphotos`) and
+  can run as two lanes: at most two at once, `CARGO_BUILD_JOBS=2`, fmt + own tests only.
+  Phases 2–4 follow on main.
+- One full `cargo xtask ci` on main at the end, then ask before pushing.
+- Live checks on a copy of the data dir and copies of project files, never on the user's media.
+- One real backup of a finished project only with the user's OK, after showing the size.
+
+## Decisions for the user (to ask before the phase that needs each)
+
+- **B1 Audio format in Google Photos** (after Phase 0): FLAC-in-MP4 if Google keeps it, else
+  AAC 256 kb/s.
+
+  The bigger choice is whether to add a Google Drive app folder (`drive.file`: the app sees
+  only its own files; a new consent) for exact WAV/FLAC copies and the project file itself.
+  Photos can't hold a project file, and video comes back re-encoded.
+
+  Recommendation: Photos as decided, plus Drive if Phase 0 shows Photos re-encodes the audio.
+- **B2 What "final" means for the automatic trigger.** Recommendation: a successful YouTube
+  publish, or `backup.run` called by the 4K-final step of the agent guide. Exporting alone
+  doesn't trigger it.
+- **B3 Scope.** Recommendation: only media the final sequence uses, not every generated item
+  in the project; unused takes stay local.
+- **B4 The user's own recordings** (voice-over takes, recorded on this Mac): recommendation:
+  include them. They are the one thing no recipe can make again.
+- **B5 Backfill for videos already published** whose projects are on disk: recommendation: run
+  `backup.run` on each after Phase 3, one project at a time, with the size shown first.
+
+## Risks
+
+Accepted by the user on 6 December 2026.
+
+- **Library clutter.** App uploads appear in the user's Photos library, not only in the
+  album, and the API can't archive them. Dedupe keeps the count down, and the title cards and
+  project dates make them easy to recognise.
+- **API change.** Google retired Library scopes once already (31 March 2025). Recipes and local
+  pointers are the primary record; the album is a fallback.
+- **Re-encodes.** Camera footage restored through the picker is never bit-exact. The Photos
+  web download is the exact path and needs the user's OK each time.
+- **Storage and quotas.** Uploads count against the user's Google storage, and the Library API
+  has a daily request quota. The job estimates both before it starts.

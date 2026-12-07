@@ -33,6 +33,7 @@ pub mod mixer;
 pub mod motion_track;
 pub mod multicam;
 pub mod narration;
+pub mod provenance;
 pub mod safe_zones;
 pub mod scenes;
 pub mod script;
