@@ -40,7 +40,10 @@ let packet = ogg.read_packet(&bytes, s, k)?;
   `OpusTiming::bound_gaps`) then keeps a forward jump (lost pages) as silence while the gaps hold
   at most one longest packet's samples per byte of the file; a larger jump is damage and the
   packets from it on follow the packet before (the end trimming behind it kept), so a damaged
-  granule cannot make a small file months long. A first page whose granule
+  granule cannot make a small file months long; a packet placed before the end of the one before
+  moves forward to it. `OpusTiming::of_with_durations` takes each packet's duration from the
+  reader (`OggSource` gives a packet with no TOC duration the previous packet's, the length it is
+  concealed at). A first page whose granule
   ends after the second page starts (or, before a last page, after the stream's end) was raised
   by damage: it is placed to end where the second page starts (from 0 before a last page) instead
   of anchoring the stream.

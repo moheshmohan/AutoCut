@@ -612,7 +612,14 @@ impl OpusTiming {
     /// end where the next page starts (before a last page: from 0), instead of putting every later
     /// packet before the start and leaving a stream of zero length.
     pub fn of(stream: &Stream, pre_skip: u32) -> OpusTiming {
-        let durations: Vec<u32> = stream.packets.iter().map(|p| opus_packet_samples(p.prefix, p.size).unwrap_or(0)).collect();
+        Self::of_with_durations(stream, pre_skip, |packet| opus_packet_samples(packet.prefix, packet.size).unwrap_or(0))
+    }
+
+    /// [`Self::of`] with each packet's duration in 48 kHz samples from `duration`, called once per
+    /// packet in stream order: a reader that conceals an unreadable packet gives the duration it
+    /// conceals it at (the previous packet's), so the packets around it keep their places.
+    pub fn of_with_durations(stream: &Stream, pre_skip: u32, duration: impl FnMut(&Packet) -> u32) -> OpusTiming {
+        let durations: Vec<u32> = stream.packets.iter().map(duration).collect();
         let n = durations.len();
         let mut ends: Vec<Option<i64>> = vec![None; n];
         let mut i = 0;
@@ -708,9 +715,9 @@ impl OpusTiming {
 /// of audio. A gap that does not fit in what is left is a damaged granule position: the packets
 /// from it on move back by the gap to follow the packet before it, and the packet after it is
 /// marked in the result. A later packet placed before the end of the one before it (the granule
-/// positions come back down after one damaged page) moves forward again by up to what was taken
-/// off. A `total` past the last packet's end shrinks by what stays taken off at the end, so end
-/// trimming behind a jump is kept.
+/// positions come back down after one damaged page) moves forward to that end, so no two packets
+/// overlap. A `total` past the last packet's end shrinks by what stays taken off at the end, so
+/// end trimming behind a jump is kept.
 pub fn bound_gaps(starts: &mut [i64], durations: &[u64], total: &mut i64, file_bytes: u64) -> Vec<bool> {
     let n = starts.len().min(durations.len());
     let dur = |k: usize| durations.get(k).map_or(0, |&d| i64::try_from(d).unwrap_or(i64::MAX));
@@ -723,10 +730,10 @@ pub fn bound_gaps(starts: &mut [i64], durations: &[u64], total: &mut i64, file_b
         let (Some(&prev), Some(&here)) = (starts.get(k - 1), starts.get(k)) else { break };
         let expected = prev.saturating_add(dur(k - 1));
         let mut start = here.saturating_sub(shift);
-        if start < expected && shift > 0 {
-            let back = expected.saturating_sub(start).min(shift);
-            shift = shift.saturating_sub(back);
-            start = start.saturating_add(back);
+        if start < expected {
+            let back = expected.saturating_sub(start);
+            shift = shift.saturating_sub(back).max(0);
+            start = expected;
         }
         if let Some(frames) = u64::try_from(start.saturating_sub(expected)).ok().filter(|&f| f > 0) {
             if frames <= budget {

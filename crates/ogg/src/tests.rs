@@ -621,6 +621,54 @@ fn a_gap_within_the_budget_is_still_silence() {
     assert!(!jumps.contains(&true));
 }
 
+/// A packet placed before the end of the one before it (granule positions that come back down)
+/// moves forward to that end, without a jump before it; real gaps and the end trimming stay
+/// (craft-libs bdf0d5a9c). Before, it kept its overlapping place when nothing had been taken off.
+#[test]
+fn backward_packet_starts_are_clamped_without_removing_real_gaps_or_end_trimming() {
+    let durations = [0, 128, 128, 128, 128];
+    for last in [384, 512] {
+        let mut starts = [0, 0, 128, 0, last];
+        let mut total = last + 64;
+        let jumps = bound_gaps(&mut starts, &durations, &mut total, 1024);
+        assert!(starts.windows(2).zip(durations).all(|(pair, duration)| pair[1] >= pair[0] + duration as i64), "{starts:?}");
+        assert_eq!(starts[4], last);
+        assert_eq!(total, last + 64);
+        assert!(jumps.iter().all(|jump| !jump));
+    }
+}
+
+/// A packet whose TOC gives no duration (code 3 with no frames) is concealed at the previous
+/// packet's length, so with that duration the packets before it on its page keep their places
+/// (craft-libs bdf0d5a9c). With none, they moved 20 ms late, leaving a gap before them.
+#[test]
+fn a_packet_without_a_toc_duration_takes_the_previous_packets_length() {
+    let mut f = Vec::new();
+    let (l, b) = lace(&[&opus_head(0)], false);
+    page(&mut f, 0x02, 0, 9, 0, &l, &b);
+    let (l, b) = lace(&[b"OpusTags\x00\x00\x00\x00\x00\x00\x00\x00"], false);
+    page(&mut f, 0, 0, 9, 1, &l, &b);
+    let (l, b) = lace(&[&pkt(0, 40), &pkt(1, 40), &pkt(2, 40)], false);
+    page(&mut f, 0, 2880, 9, 2, &l, &b);
+    let unreadable = [0xFB, 0x00, 0x11, 0x22];
+    let (l, b) = lace(&[&pkt(3, 40), &unreadable, &pkt(5, 40)], false);
+    page(&mut f, 0x04, 5760, 9, 3, &l, &b);
+    let o = open(&f).unwrap();
+    let st = &o.streams[0];
+    assert_eq!(st.packets.len(), 6);
+    assert_eq!(opus_packet_samples(st.packets[4].prefix, st.packets[4].size), None);
+    assert_eq!(OpusTiming::of(st, 0).starts[3], 3840, "a zero duration moves the packet before it late");
+    let mut last = 960;
+    let t = OpusTiming::of_with_durations(st, 0, |p| {
+        if let Some(d) = opus_packet_samples(p.prefix, p.size) {
+            last = d;
+        }
+        last
+    });
+    assert_eq!(t.starts, (0..6).map(|k| k * 960).collect::<Vec<i64>>());
+    assert_eq!(t.total, 6 * 960);
+}
+
 /// Hostile starts, durations and sizes never overflow or panic.
 #[test]
 fn bound_gaps_is_total_for_hostile_input() {

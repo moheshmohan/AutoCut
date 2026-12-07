@@ -84,7 +84,15 @@ impl OggSource {
         let (kind, rate, channels, codec, pcm_frames) = match st.codec {
             Codec::Opus => {
                 let head = filmcraft_opus::OpusHead::parse(&st.headers[0]).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?;
-                let mut timing = OpusTiming::of(st, head.pre_skip as u32);
+                // A packet whose TOC gives no duration is concealed at the previous packet's
+                // length (20 ms before any), so it takes that much of the timeline too.
+                let mut last_duration = 960;
+                let mut timing = OpusTiming::of_with_durations(st, head.pre_skip as u32, |packet| {
+                    if let Some(duration) = filmcraft_ogg::opus_packet_samples(packet.prefix, packet.size) {
+                        last_duration = duration;
+                    }
+                    last_duration
+                });
                 // a granule position jump past what the file can hold is damage, not silence
                 if timing.bound_gaps(bytes.0.len()).contains(&true) {
                     log::warn!("{name}: a granule position jumps past what the file can hold; the audio after it follows on");
