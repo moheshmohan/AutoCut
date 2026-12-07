@@ -108,6 +108,7 @@ pub mod paste_media;
 pub mod perf;
 pub mod photo_locations;
 pub mod photos;
+pub mod photos_readback;
 pub mod pillars;
 pub mod presets;
 pub mod previews;

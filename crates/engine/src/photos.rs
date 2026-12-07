@@ -82,6 +82,11 @@ pub trait PhotosUploader: Send + Sync {
     fn add_to_album(&self, _album: &str, _media_item_ids: &[String]) -> std::result::Result<Value, String> {
         Err(NO_ALBUMS.into())
     }
+    /// Reading back what FilmCraft uploaded (`photos.uploaded`, `photos.fetch`), when the host
+    /// can ([`crate::photos_readback`]).
+    fn readback(&self) -> Option<&dyn crate::photos_readback::PhotosReadback> {
+        None
+    }
 }
 
 /// An upload job's media item, filled when it finishes.

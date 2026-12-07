@@ -206,8 +206,11 @@ progress and stop it:
   (not jobs): `photos.createAlbum {title, description?}` (idempotent by title),
   `photos.albums` (only the albums FilmCraft made: Google shows apps no others) and
   `photos.addToAlbum {album, mediaItemIds}` (only items FilmCraft uploaded). They need
-  `filmcraft-cli photos auth --albums` once; until then they are disabled with that reason. To
-  read a user-curated album back, use `googlephotos_pick {album: "<title>"}`: the Library API
+  `filmcraft-cli photos auth --albums` once; until then they are disabled with that reason. The
+  same grant reads back what FilmCraft itself uploaded: `photos.uploaded {album}` lists the items
+  in one of its albums (id, filename, mimeType, description, creationTime, size, videoStatus; no
+  download links) and `photos.fetch {mediaItemIds, out?, wait?}` downloads them into a folder as
+  a job (never over an existing file). To read a user-curated album back, use `googlephotos_pick {album: "<title>"}`: the Library API
   never returns items a user added by hand, so the picker's vision agent searches the picker
   for the album's exact title (the result is the album's items) and selects all of it. To make a showcase straight from such an album, `showcase_analyze {album,
   prompt, plan: true}` picks it, imports its videos once (files the project holds are reused)

@@ -4140,6 +4140,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::music_neural::commands());
     v.extend(crate::generate::commands());
     v.extend(crate::photos::commands());
+    v.extend(crate::photos_readback::commands());
     v.extend(crate::photo_locations::commands());
     v.extend(crate::youtube::commands());
     v.extend(crate::instagram::commands());

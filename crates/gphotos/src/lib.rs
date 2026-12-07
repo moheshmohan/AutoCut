@@ -12,6 +12,9 @@
 //!   [`upload::Transport`] the tests fake.
 //! - [`albums`]: albums this app creates (create, list, find by title, add its uploads, a note
 //!   at the top), over the same transport; `photos auth --albums` grants what they need.
+//! - [`library`]: reading back what this app uploaded — the items in one of its albums
+//!   (`mediaItems:search`), one item by id, and its bytes streamed to a file — with the same
+//!   grant and transport.
 //! - [`GooglePhotos::pick`]: the whole flow — open a session, send the user to the picker,
 //!   wait (bounded) for their selection, download it, delete the session.
 //!   [`GooglePhotos::prepare_with`] lets a caller show the picker its own way (closing the
@@ -38,6 +41,7 @@ pub mod albums;
 pub mod api;
 pub mod auth;
 pub mod cache;
+pub mod library;
 pub mod sweep;
 pub mod upload;
 
@@ -578,6 +582,31 @@ impl filmcraft_engine::photos::PhotosUploader for EngineUploader {
     fn add_to_album(&self, album: &str, media_item_ids: &[String]) -> Result<serde_json::Value, String> {
         let gp = GooglePhotos::configured().map_err(|e| e.to_string())?;
         gp.albums(|a| a.add(album, media_item_ids)).map(|a| a.to_json()).map_err(|e| e.to_string())
+    }
+
+    fn readback(&self) -> Option<&dyn filmcraft_engine::photos_readback::PhotosReadback> {
+        Some(self)
+    }
+}
+
+impl filmcraft_engine::photos_readback::PhotosReadback for EngineUploader {
+    fn uploaded(&self, album: &str) -> Result<serde_json::Value, String> {
+        let gp = GooglePhotos::configured().map_err(|e| e.to_string())?;
+        gp.library(|l| l.album_items(album)).map(|l| l.to_json()).map_err(|e| e.to_string())
+    }
+
+    fn fetch(&self, media_item_ids: &[String], out: Option<&str>, progress: &filmcraft_engine::export::Progress) -> Result<serde_json::Value, String> {
+        use std::sync::atomic::Ordering;
+        let gp = GooglePhotos::configured().map_err(|e| e.to_string())?;
+        let dir = out.map(PathBuf::from).unwrap_or_else(library::default_fetch_dir);
+        let mut report = |i: usize, n: usize, bytes: u64, name: &str| {
+            progress.total.store(u64::try_from(n).unwrap_or(u64::MAX), Ordering::Relaxed);
+            progress.done.store(u64::try_from(i).unwrap_or(u64::MAX), Ordering::Relaxed);
+            let mib = bytes as f64 / (1024.0 * 1024.0);
+            *progress.status.lock().unwrap_or_else(PoisonError::into_inner) = format!("Downloading {name} ({} of {n}, {mib:.1} MiB)", i.saturating_add(1));
+            !progress.cancel.load(Ordering::Relaxed)
+        };
+        gp.library(|l| l.fetch(media_item_ids, &dir, &mut report)).map(|r| r.to_json()).map_err(|e| e.to_string())
     }
 }
 

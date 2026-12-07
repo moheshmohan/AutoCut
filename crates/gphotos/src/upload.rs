@@ -107,10 +107,31 @@ impl Response {
     }
 }
 
+/// A response whose body is read as it arrives (a download), not held in memory.
+pub struct Streamed {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Box<dyn Read>,
+}
+
+impl Streamed {
+    /// A header by name, case-insensitively, trimmed.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim())
+    }
+}
+
 /// How the upload talks HTTP. `Err` is a failure with no response (connection dropped, timeout):
 /// the upload retries it. HTTP error statuses come back as responses.
 pub trait Transport: Send + Sync {
     fn send(&self, req: &Request<'_>) -> Result<Response, String>;
+
+    /// A GET whose body is streamed rather than read into memory (reading back what FilmCraft
+    /// uploaded, [`crate::library`]), with its own time limit. `Err` as for [`Self::send`]. A
+    /// transport that does no downloads refuses.
+    fn get_stream(&self, _req: &Request<'_>, _timeout: Duration) -> Result<Streamed, String> {
+        Err("this transport does not download".into())
+    }
 }
 
 /// The real transport: ureq with pure-Rust TLS, https only, half an hour per request.
@@ -155,6 +176,18 @@ impl Transport for UreqTransport {
         let mut body = Vec::new();
         resp.into_body().into_reader().take(MAX_BODY_BYTES).read_to_end(&mut body).map_err(|e| e.to_string())?;
         Ok(Response { status, headers, body: String::from_utf8_lossy(&body).into_owned() })
+    }
+
+    fn get_stream(&self, req: &Request<'_>, timeout: Duration) -> Result<Streamed, String> {
+        let mut b = self.agent.get(req.url);
+        for (k, v) in &req.headers {
+            b = b.header(*k, v.as_str());
+        }
+        let resp = b.config().timeout_global(Some(timeout)).build().call().map_err(|e| e.to_string())?;
+        let status = resp.status().as_u16();
+        let headers = resp.headers().iter().take(MAX_HEADERS).filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string()))).collect();
+        // unlimited here: the caller caps what it keeps (and streams it to disk)
+        Ok(Streamed { status, headers, body: Box::new(resp.into_body().into_reader()) })
     }
 }
 

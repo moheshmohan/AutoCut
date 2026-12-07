@@ -235,6 +235,7 @@ filmcraft-cli showcase --album "Robot material" --prompt "every robot since 2020
 | `albums.batchAddMediaItems` | `photoslibrary.appendonly` (or `edit.appcreateddata`) | [albums/batchAddMediaItems](https://developers.google.com/photos/library/reference/rest/v1/albums/batchAddMediaItems) |
 | `albums.list`, `albums.get` | `photoslibrary.readonly.appcreateddata` only | [albums/list](https://developers.google.com/photos/library/reference/rest/v1/albums/list) |
 | `mediaItems.search` | `photoslibrary.readonly.appcreateddata` only | [mediaItems/search](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/search) |
+| `mediaItems.get` | `photoslibrary.readonly.appcreateddata` only | [mediaItems/get](https://developers.google.com/photos/library/reference/rest/v1/mediaItems/get) |
 
 - An app lists, searches and reads only the albums and media items it created
   ([updates](https://developers.google.com/photos/support/updates)); `albums.list` returns only
@@ -248,6 +249,50 @@ filmcraft-cli showcase --album "Robot material" --prompt "every robot since 2020
   through the picker: `photos pick --album`.
 - Album titles: at most 500 characters. `isWriteable` says whether FilmCraft can still add to
   an album; `mediaItemsCount` is a string Google sends (read as a number when it is one).
+
+### Reading back FilmCraft's uploads: `photos uploaded` and `photos fetch`
+
+The same `photos auth --albums` grant (its `photoslibrary.readonly.appcreateddata` scope) lets
+FilmCraft read back what it uploaded itself — to check what Google kept, or to restore a file
+whose local copy is gone ([`library.rs`](src/library.rs)):
+
+```sh
+filmcraft-cli photos uploaded --album "AutoCut backup test"        # the items, as JSON
+filmcraft-cli photos fetch <mediaItemId>… --out restored/          # their bytes
+```
+
+- **`photos uploaded --album <title|id>`** pages through `mediaItems:search` with the album's id
+  (100 a page) and prints `{album, items, complete, skipped}`; each item has `id`, `filename`,
+  `mimeType`, `kind`, `description`, `creationTime`, `width`, `height`, `videoStatus`
+  (`PROCESSING` until Google has finished a video, then `READY`) and `productUrl`. The download
+  link (`baseUrl`) is never printed: it lasts about an hour and goes with the sign-in.
+- **`photos fetch <mediaItemId>… [--out <folder>]`** reads each item again (`mediaItems.get`, for
+  a fresh link) and downloads it into the folder (default: a new folder under
+  `<data dir>/google-photos/fetched/`) under its file name, `name (2).ext` beside a file already
+  there (nothing is overwritten): a photo with `=d`, a video with `=dv`. It prints `{folder,
+  items: [{id, path, bytes, mimeType, contentType}], failed: [{id, error}]}`; an item that cannot
+  be read or downloaded (deleted, still processing, a refused link) is listed in `failed` and the
+  rest go on, while a missing permission stops it at once. Exit 1 if any failed.
+- **Engine commands** (app, CLI `exec`, MCP `command_run`): `photos.uploaded {album}` answers
+  directly; `photos.fetch {mediaItemIds, out?, wait?}` is a job like an upload (progress per
+  item, `jobs.cancel`), whose `wait: true` answer carries the same `fetch` report.
+
+**What is readable:** only media items FilmCraft uploaded, in albums FilmCraft made (and by id,
+only items FilmCraft uploaded). The user's own photos and videos, and items the user adds by hand
+to a FilmCraft album, are never returned — Google gives apps nothing else since 2025-03-31; those
+go through the picker. Whether Google hands back the uploaded bytes or a re-encode is Google's
+choice per type (`=dv` serves Google's video file); compare before relying on a read-back as a
+lossless backup.
+
+Google's answers are hostile input here too: a listing reads at most 205 pages and 20,000 items
+(500 kept from any one page), a page token Google repeats ends it (`complete: false`), a JSON
+answer over 1 MiB is refused, strings are cleaned and capped (file names 255 characters,
+descriptions 1000), ids must be URL-safe, and a download link that is not an `https://` Google
+media host is dropped, so the bearer token never leaves Google. Downloads stream to a hidden
+`.<name>.part` beside the destination (a stale one, or a link planted at that name, is removed
+first, never written through), at most 20 GiB (a larger `Content-Length` is refused before a
+byte is kept), with a 4-hour limit; a broken, cancelled, empty or oversized download leaves
+nothing behind, and only a complete one is renamed into place.
 
 ### An album as the seed: `photos pick --album`
 
@@ -423,6 +468,10 @@ large or of a type Google Photos does not take, an expired upload session.
 - `albums.rs` — the albums FilmCraft makes: create (idempotent by title; a lost creation
   answer is followed by a fresh listing, never a duplicate), paged listing with caps, find by
   title or id, batched adds, a note at the top, readable errors; ids are URL-safe or refused.
+- `library.rs` — reading back FilmCraft's uploads: `mediaItems:search` by album (paged, capped),
+  `mediaItems.get`, streamed downloads (`=d` / `=dv`) through a `.part` file with a size cap,
+  free file names, and `fetch` (read then download each id); the engine's `photos.uploaded` and
+  `photos.fetch` run it through the uploader.
 - `lib.rs` — `GooglePhotos::pick` (and `prepare_with`, for a caller that shows the picker its
   own way) and `GooglePhotos::upload`, the engine uploader hosts install for `photos.upload`
   (`engine_uploader`, readiness read from disk without network), and the browser opener (https
@@ -443,8 +492,12 @@ after dropped or half-kept chunks and lost final answers, retry caps, cancellati
 session URLs, granularities, offsets and tokens, `batchCreate` answers, error mapping), and
 the album calls against a fake library (request bodies and URLs, paging, repeated page tokens,
 the 2000-album cap, idempotent and lost-answer creation, batches of 50, consent and
-app-created-only errors, hostile pages: huge, missing fields, wrong types, non-JSON), and the
-sweep's searches (ranges, leap years, days a month lacks, the size bound).
+app-created-only errors, hostile pages: huge, missing fields, wrong types, non-JSON), the
+read-back against a fake library (search bodies and paging, repeated tokens and the page and
+item caps, oversize JSON, missing fields, links that are not Google's never asked, `get` errors,
+downloads: the size cap, a broken, cancelled or empty body, a stale or planted `.part`, free
+names, whole fetches with per-item failures, the album consent), and the sweep's searches
+(ranges, leap years, days a month lacks, the size bound).
 
 Real calls are opt-in — they change your library:
 

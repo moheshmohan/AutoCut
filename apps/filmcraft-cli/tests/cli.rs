@@ -150,6 +150,70 @@ fn photos_albums_without_consent_name_the_fix() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Reading back FilmCraft's uploads (`photos uploaded`, `photos fetch`) without the album
+/// permissions (a data dir of the test's own) fails before anything is sent or written, naming
+/// `photos auth --albums`; malformed calls are usage errors.
+#[test]
+fn photos_readback_without_consent_names_the_fix() {
+    let dir = std::env::temp_dir().join(format!("filmcraft-cli-readback-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let data = dir.join("data");
+    std::fs::create_dir_all(data.join("google-photos")).unwrap();
+    let out = dir.join("fetched").to_string_lossy().to_string();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_filmcraft-cli"))
+            .args(args)
+            .env("FILMCRAFT_DATA_DIR", &data)
+            .env("FILMCRAFT_SECRET_STORE", "file")
+            .output()
+            .expect("spawn filmcraft-cli")
+    };
+    let err = |o: &Output| String::from_utf8_lossy(&o.stderr).to_string();
+
+    // usage errors: exit 2, nothing read
+    let too_long = "t ".repeat(400);
+    for args in [
+        vec!["photos", "uploaded"],
+        vec!["photos", "uploaded", "--album"],
+        vec!["photos", "uploaded", "--album", "  "],
+        vec!["photos", "uploaded", "--album", &too_long],
+        vec!["photos", "uploaded", "extra", "--album", "Robots"],
+        vec!["photos", "fetch"],
+        vec!["photos", "fetch", "--out", &out],
+        vec!["photos", "fetch", "not an id"],
+        vec!["photos", "fetch", "AF1QipItem", "../../etc", "--out", &out],
+        vec!["photos", "fetch", "AF1QipItem", "--out"],
+        vec!["photos", "fetch", "AF1QipItem", "--out", "  "],
+    ] {
+        let o = run(&args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", err(&o));
+    }
+    // not connected
+    let readback = [vec!["photos", "uploaded", "--album", "AutoCut backup test"], vec!["photos", "fetch", "AF1QipItem", "--out", &out]];
+    for args in &readback {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", err(&o));
+        assert!(err(&o).contains("not connected") && err(&o).contains("photos auth --albums"), "{args:?}: {}", err(&o));
+    }
+    // signed in for uploads only: reading back needs `--albums`
+    std::fs::write(data.join("google-photos/client_secret.json"), r#"{"installed":{"client_id":"id","client_secret":"s"}}"#).unwrap();
+    let upload_only = r#"{"access_token":"a","refresh_token":"r","expires_at":1,"scope":"https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/photoslibrary.appendonly"}"#;
+    std::fs::write(data.join("google-photos/tokens.json"), upload_only).unwrap();
+    for args in &readback {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", err(&o));
+        assert!(err(&o).contains("consent") && err(&o).contains("photos auth --albums"), "{args:?}: {}", err(&o));
+    }
+    // the engine commands say the same, as their reason for being disabled
+    for args in [vec!["exec", "photos.uploaded", "album=AutoCut backup test"], vec!["exec", "photos.fetch", r#"mediaItemIds=["AF1QipItem"]"#]] {
+        let o = run(&args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", err(&o));
+        assert!(err(&o).contains("photos auth --albums"), "{args:?}: {}", err(&o));
+    }
+    assert!(!std::path::Path::new(&out).exists(), "nothing was written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `showcase --album`: usage errors (exit 2) before anything is read; without a sign-in it says
 /// so before opening anything; signed in, the analysis job checks its vision model before the
 /// album is picked (no Ollama here: nothing is picked, no browser opens). Offline: a data dir of

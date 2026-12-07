@@ -766,6 +766,21 @@ SUBCOMMANDS
                                  uploaded, and only into albums it made)
   photos albums [--json]         the albums FilmCraft made: title, item count, link (Google shows
                                  apps no other albums, and not the items you add to them by hand)
+  photos uploaded --album <title|id>
+                                 the media items FilmCraft uploaded into one of its albums, as
+                                 JSON: id, filename, mimeType, description, creationTime, width,
+                                 height, videoStatus (PROCESSING until Google has finished a
+                                 video); no download links. Only FilmCraft's own uploads are
+                                 readable, never your photos nor items you add by hand. Needs
+                                 `photos auth --albums`
+  photos fetch <mediaItemId>... [--out <folder>]
+                                 download media items FilmCraft uploaded (ids from `photos
+                                 uploaded` or `photos upload`) into <folder> (default: a new
+                                 folder under <data dir>/google-photos/fetched), each under its
+                                 file name and never over an existing file: a photo as Google
+                                 keeps it (=d), a video as Google serves it (=dv, which may be a
+                                 re-encode). Progress on stderr; {id, path, bytes, mimeType} per
+                                 item as JSON (exit 1 if any failed). Needs `photos auth --albums`
   photos pick [--auto query]... [--queries file] [--sweep FROM..TO [--month-days D-D]] [--all]
               [--photos] [--album <title> [--videos-only]] [--meaning text [--photos]]
               [--since YYYY-MM-DD] [--max-items n] [--timeout secs] [--session id] [--no-browser]
@@ -1967,6 +1982,20 @@ async fn with_albums<T: Send + 'static>(
     .map_err(|e| format!("internal error: {e}"))?
 }
 
+/// Run reads of FilmCraft's own uploads (`photos uploaded`, `photos fetch`) off the async
+/// runtime, once the saved sign-in is known to have the album permissions.
+async fn with_library<T: Send + 'static>(
+    f: impl FnOnce(&filmcraft_gphotos::library::Library<'_>) -> Result<T, filmcraft_gphotos::GPhotosError> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(move || {
+        photos_readiness(true)?;
+        let gp = filmcraft_gphotos::GooglePhotos::configured().map_err(|e| e.to_string())?;
+        gp.library(f).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("internal error: {e}"))?
+}
+
 #[tokio::main]
 async fn main() {
     cli().await;
@@ -2123,7 +2152,7 @@ async fn cli() {
         }
         "photos" => {
             let what =
-                a.pos(1).unwrap_or_else(|| usage("photos auth | pick | locations | tidy | upload <file> | album create|add | albums | cached | add <id>..."));
+                a.pos(1).unwrap_or_else(|| usage("photos auth | pick | locations | tidy | upload <file> | album create|add | albums | uploaded --album <title> | fetch <id>... | cached | add <id>..."));
             match what {
                 "auth" => {
                     use filmcraft_gphotos::auth::Access;
@@ -2535,6 +2564,73 @@ async fn cli() {
                         Err(e) => fail(format!("photos albums: {e}")),
                     }
                 }
+                "uploaded" => {
+                    const USE: &str = "photos uploaded --album <title|id>  (an album FilmCraft made: `photos albums` lists them)";
+                    if a.positionals.len() > 2 {
+                        usage(USE);
+                    }
+                    let Some(album) = album_opt(&a, "photos uploaded", "--album") else { usage(USE) };
+                    match with_library(move |l| l.album_items(&album)).await {
+                        Ok(listed) => {
+                            if !listed.complete {
+                                diag(format_args!("photos uploaded: the album holds more than could be listed; {} item(s) shown", listed.items.len()));
+                            }
+                            if listed.skipped > 0 {
+                                diag(format_args!("photos uploaded: {} item(s) Google sent without a usable id were left out", listed.skipped));
+                            }
+                            print(&a, &listed.to_json());
+                        }
+                        Err(e) => fail(format!("photos uploaded: {e}")),
+                    }
+                }
+                "fetch" => {
+                    const USE: &str =
+                        "photos fetch <mediaItemId>... [--out <folder>]  (ids from `photos uploaded`; Google shares only items FilmCraft uploaded)";
+                    let ids: Vec<String> = a.positionals.get(2..).unwrap_or_default().to_vec();
+                    if ids.is_empty() {
+                        usage(USE);
+                    }
+                    if let Err(e) = filmcraft_gphotos::albums::check_item_ids(&ids) {
+                        usage(format!("photos fetch: {e}"));
+                    }
+                    let dir = if a.flag("--out") {
+                        match a.opt("--out").map(str::trim).filter(|o| !o.is_empty()) {
+                            Some(o) => std::path::PathBuf::from(absolute(o)),
+                            None => usage("photos fetch: --out wants a folder"),
+                        }
+                    } else {
+                        filmcraft_gphotos::library::default_fetch_dir()
+                    };
+                    let fetched = with_library(move |l| {
+                        // a line per item, then one every two seconds while its bytes come
+                        let mut last: Option<(usize, std::time::Instant)> = None;
+                        let mut progress = |i: usize, n: usize, bytes: u64, name: &str| {
+                            if last.as_ref().is_none_or(|(at_item, at)| *at_item != i || at.elapsed().as_secs() >= 2) {
+                                if bytes == 0 {
+                                    diag(format_args!("photos fetch: [{}/{n}] {name}", i + 1));
+                                } else {
+                                    diag(format_args!("photos fetch: [{}/{n}] {name}: {:.1} MiB", i + 1, bytes as f64 / (1024.0 * 1024.0)));
+                                }
+                                last = Some((i, std::time::Instant::now()));
+                            }
+                            true
+                        };
+                        l.fetch(&ids, &dir, &mut progress)
+                    })
+                    .await;
+                    match fetched {
+                        Ok(report) => {
+                            for (id, e) in &report.failed {
+                                diag(format_args!("photos fetch: {id}: {e}"));
+                            }
+                            print(&a, &report.to_json());
+                            if !report.failed.is_empty() {
+                                std::process::exit(1);
+                            }
+                        }
+                        Err(e) => fail(format!("photos fetch: {e}")),
+                    }
+                }
                 "cached" => {
                     let list = filmcraft_gphotos::cache::list();
                     if a.flag("--json") {
@@ -2571,7 +2667,7 @@ async fn cli() {
                 "search" => usage(
                     "photos search: Google retired library browsing and search for apps on 2025-03-31; use `photos pick` (or `photos pick --auto <query>`) to choose items in Google Photos",
                 ),
-                other => usage(format!("photos: unknown `{other}` (auth | pick | tidy | upload | album | albums | cached | add)")),
+                other => usage(format!("photos: unknown `{other}` (auth | pick | tidy | upload | album | albums | uploaded | fetch | cached | add)")),
             }
         }
         "youtube" => youtube::run(&a).await,
