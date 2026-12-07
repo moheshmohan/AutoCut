@@ -718,7 +718,7 @@ fn recipe_of(cmd: &str, p: &Value, l: &Land, steps: &[Step]) -> filmcraft_projec
     r.provider = Some(ProviderRef { id: l.generator.clone(), name: None, version: None });
     let own: Vec<&Step> = steps.iter().filter(|st| st.out == l.path).collect();
     let feeds = |st: &Step| !st.out.is_empty() && st.out != l.path && own.iter().any(|o| o.args.iter().any(|a| a.contains(st.out.as_str())));
-    let runs: Vec<&Step> = if own.is_empty() { steps.iter().collect() } else { steps.iter().filter(|st| feeds(*st) || st.out == l.path).collect() };
+    let runs: Vec<&Step> = if own.is_empty() { steps.iter().collect() } else { steps.iter().filter(|st| feeds(st) || st.out == l.path).collect() };
     r.steps = runs.into_iter().take(MAX_LIST).map(|st| ToolStep { provider: st.provider.id.clone(), args: st.args.clone() }).collect();
     r
 }
