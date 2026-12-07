@@ -607,6 +607,54 @@ fn a_gap_within_the_budget_is_still_silence() {
     assert_eq!(t.total, 9 * 960 + 1920);
 }
 
+/// The first page's granule position is raised (damaged) and the later pages are right. It used
+/// to anchor the stream, so every later packet fell before the start and the stream presented no
+/// audio at all; the first page now ends where the second page starts.
+#[test]
+fn a_raised_first_granule_is_damage_not_a_zero_length_stream() {
+    let f = opus_file_with(9, 0, |done, _| if done == 3 { 1 << 30 } else { done as i64 * 960 });
+    let o = open(&f).unwrap();
+    let t = OpusTiming::of(&o.streams[0], 0);
+    let expect: Vec<i64> = (0..9).map(|k| k * 960).collect();
+    assert_eq!(t.starts, expect);
+    assert_eq!(t.total, 9 * 960);
+}
+
+/// Two pages, the second the last: a last-page granule position below the first page's is not
+/// end trimming (a last page trims only its own samples). The first page is placed from 0 and
+/// the last page trims the end as before.
+#[test]
+fn a_last_granule_below_a_raised_first_one_places_the_first_page_from_zero() {
+    let f = opus_file_with(6, 0, |done, last| {
+        if last {
+            6 * 960 - 100
+        } else if done == 3 {
+            1 << 30
+        } else {
+            done as i64 * 960
+        }
+    });
+    let o = open(&f).unwrap();
+    let t = OpusTiming::of(&o.streams[0], 0);
+    let expect: Vec<i64> = (0..6).map(|k| k * 960).collect();
+    assert_eq!(t.starts, expect);
+    assert_eq!(t.total, 6 * 960 - 100);
+}
+
+/// A stream cut from a longer one carries the same offset on every page: its first page is not
+/// raised, and the stream still starts at its first packet.
+#[test]
+fn a_stream_cut_from_a_longer_one_keeps_its_first_page() {
+    for trim in [0, 100] {
+        let f = opus_file_with(9, 312, |done, last| 1_000_000 + done as i64 * 960 - if last { trim } else { 0 });
+        let o = open(&f).unwrap();
+        let t = OpusTiming::of(&o.streams[0], 312);
+        let expect: Vec<i64> = (0..9).map(|k| k * 960 - 312).collect();
+        assert_eq!(t.starts, expect, "trim {trim}");
+        assert_eq!(t.total, 9 * 960 - 312 - trim, "trim {trim}");
+    }
+}
+
 #[test]
 fn largest_trusted_granule_with_a_huge_pre_skip_stays_in_range() {
     let f = opus_file_with(6, 0, |done, _| MAX_OPUS_GRANULE - 6 * 960 + done as i64 * 960);

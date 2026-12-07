@@ -609,6 +609,12 @@ impl OpusTiming {
     /// damage, not silence, and its page follows on from the one before, so a few damaged bytes
     /// cannot declare days of audio. A later page whose granule position comes back down keeps
     /// its place.
+    ///
+    /// The first page's granule position anchors the stream, unless the second page shows it was
+    /// raised: a page cannot end after the next one starts, nor after the stream's end on a last
+    /// page (which may only trim its own samples). Such a first page is damaged and is placed to
+    /// end where the next page starts (before a last page: from 0), instead of putting every later
+    /// packet before the start and leaving a stream of zero length.
     pub fn of(stream: &Stream, pre_skip: u32) -> OpusTiming {
         let durations: Vec<u32> = stream.packets.iter().map(|p| opus_packet_samples(p.prefix, p.size).unwrap_or(0)).collect();
         let mut gap_budget = Self::gap_budget(stream, &durations);
@@ -617,6 +623,9 @@ impl OpusTiming {
         let mut i = 0;
         let mut cursor: Option<i64> = None;
         let mut trimmed_end: Option<i64> = None;
+        // the packets of the first page with a granule position (`a..=b`) and their samples
+        let mut first_page: Option<(usize, usize, i64)> = None;
+        let mut granule_pages = 0usize;
         let granule_of = |k: usize| stream.packets.get(k).and_then(|p| p.granule).filter(|g| (0..=MAX_OPUS_GRANULE).contains(g));
         while i < n {
             // packets completing on the same page: i..j, the last carries the page granule
@@ -637,10 +646,29 @@ impl OpusTiming {
             }
             let Some(g) = granule_of(j) else { break };
             let sum: i64 = durations[i..=j].iter().fold(0i64, |a, &d| a.saturating_add(d as i64));
+            let eos = stream.packets.get(j).is_some_and(|p| p.eos);
+            // the second page with a granule position shows whether the first one's was raised
+            if granule_pages == 1
+                && let (Some((a, b, first_sum)), Some(first_end)) = (first_page, cursor)
+            {
+                let next_start = g.saturating_sub(sum);
+                let raised = if eos { g < first_end } else { next_start < first_end };
+                if raised {
+                    let placed_end = if eos { first_sum } else { next_start };
+                    let mut e = placed_end;
+                    for k in (a..=b).rev() {
+                        if let Some(slot) = ends.get_mut(k) {
+                            *slot = Some(e);
+                        }
+                        e = e.saturating_sub(durations.get(k).copied().unwrap_or(0) as i64);
+                    }
+                    cursor = Some(placed_end);
+                }
+            }
             let forward = cursor.map(|c| c.saturating_add(sum));
             let end = match forward {
                 // end trimming on the last page (RFC 7845 §4.5): keep the forward positions
-                Some(f) if stream.packets[j].eos && g < f => {
+                Some(f) if eos && g < f => {
                     trimmed_end = Some(g);
                     f
                 }
@@ -664,6 +692,10 @@ impl OpusTiming {
                 ends[k] = Some(e);
                 e = e.saturating_sub(durations[k] as i64);
             }
+            if granule_pages == 0 {
+                first_page = Some((i, j, sum));
+            }
+            granule_pages = granule_pages.saturating_add(1);
             cursor = Some(end);
             i = j + 1;
         }

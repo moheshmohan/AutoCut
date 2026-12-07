@@ -39,7 +39,10 @@ let packet = ogg.read_packet(&bytes, s, k)?;
   sample after the pre-skip (pre-skip samples are negative). A forward jump (lost pages) is
   silence while the stream's gaps hold at most one longest packet's samples per byte of its
   packets (`OpusTiming::gap_budget`); a larger jump is damage and its page follows on from the one
-  before, so a damaged granule cannot make a small file months long.
+  before, so a damaged granule cannot make a small file months long. A first page whose granule
+  ends after the second page starts (or, before a last page, after the stream's end) was raised
+  by damage: it is placed to end where the second page starts (from 0 before a last page) instead
+  of anchoring the stream.
 
 ## Tests
 
