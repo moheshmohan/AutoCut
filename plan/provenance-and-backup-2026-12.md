@@ -182,8 +182,8 @@ five old videos on 5 December 2026.
   - Stills and graphics go as PNG.
   - Generated video goes as is (at most 10 GB).
   - Audio goes as a short MP4: an H.264 still title card with the item name, project, kind,
-    length and seed, plus the audio. Phase 0 decides FLAC-in-MP4 (lossless if Google keeps it)
-    or AAC 256 kb/s (known to work, lossy).
+    length and seed, plus the audio, as AAC 256 kb/s. Phase 0 showed that Google re-encodes
+    FLAC-in-MP4 to AAC anyway.
   - The title card's creation time is the project's date, so backups don't pile up at the top
     of the library's recent view.
 - **Description.** Every uploaded item (up to 1000 characters) carries `AutoCut backup ·
@@ -231,22 +231,37 @@ are unused.
 
 ### Phase 0: check what Google gives back (needs the user's OK; no code merged)
 
-- [ ] **Round trip of the app's own uploads.** Create a test album named `AutoCut backup test`
+- [x] **Round trip of the app's own uploads.** Create a test album named `AutoCut backup test`
   and upload a PNG, a 10-second MP4 with AAC audio, and the same with FLAC audio. Read them
   back through `appcreateddata` (`mediaItems:search` by album, `=d` / `=dv`), then compare
   bytes, codecs and length. Record what Google keeps and whether FLAC-in-MP4 is accepted and
   played. The user deletes the test items in Photos afterwards: the API can't.
+- [x] **Result (7 December 2026).** The round trip ran with AV257's `filmcraft-cli photos uploaded`
+  and `photos fetch`. All three items were listed with their descriptions, and both videos were
+  `READY` within minutes. Nothing came back byte for byte:
+
+  | Uploaded | Came back |
+  |---|---|
+  | PNG 1920×1080, RGBA (fully opaque), 43.6 KB | PNG, RGB without alpha, plus `sBIT` and `zTXt` chunks, 11.4 KB. **Pixels identical.** |
+  | MP4: H.264 1080p + AAC 256 kb/s 48 kHz, 442 KB | Re-encoded: H.264 1080p + AAC 44.1 kHz, 212 KB; the audio track grew from 10.048 s to 10.077 s |
+  | MP4: H.264 1080p + FLAC 24-bit 48 kHz, 812 KB | Accepted, but re-encoded to the same H.264 + AAC 44.1 kHz 16-bit, 211 KB. **FLAC is not kept.** |
+
+  So through the Library API, stills keep their pixels; a PNG with real transparency wasn't
+  tested, so assume its alpha is lost. Video and audio always come back re-encoded, and no audio
+  format survives. Photos copies of video and audio are therefore lossy restores (step 3 marks
+  them so), and FLAC gains nothing there. The user deletes the three test items and the test
+  album in Photos; the API can't.
 
 ### Phase 1: record (no network)
 
-- [ ] **AV251 Provenance record.** `filmcraft-project` `provenance.rs`: the typed record,
+- [x] **AV251 Provenance record.** `filmcraft-project` `provenance.rs`: the typed record,
   bounded parse (64 KiB, depth and array caps), `to_metadata`. Engine helper
   `provenance::record`, plus `provenance.show`. Tests: hostile values, round trip, project
   import keeps it.
-- [ ] **AV252 Record imports.** Local import (path, identity, capture date), picker sidecar →
+- [x] **AV252 Record imports.** Local import (path, identity, capture date), picker sidecar →
   `googlePhotos`, `photos pick|add`, Insta360 import and download, `catalog.importEditPlan`
   per item.
-- [ ] **AV253 Record generation recipes.**
+- [x] **AV253 Record generation recipes.**
   - `audio.generate`: sounds, music and stems (request + seed + SoundFont key; deterministic).
   - `music.generateNeural`: full request + weights pin.
   - `generate.*`: provider id/version + arguments + seed.
@@ -255,11 +270,13 @@ are unused.
   - Voice-over recording as `recorded`.
 
   Test: `audio.generate` replayed from its recorded recipe gives the same identity.
-- [ ] **AV254 Record derived copies** (upscale, interpolate, remove object, room echo, voice
+- [x] **AV254 Record derived copies** (upscale, interpolate, remove object, room echo, voice
   isolation, separate voices, reduce noise), with `inputs` by fingerprint.
 
-**Progress (6 December 2026, lane `prov`).** AV251–AV254 are written and committed; the build
-and tests run in the lane's second part, and the boxes are ticked once they pass.
+**Progress (7 December 2026).** AV251–AV254 and AV257 are built, tested and merged. AV257 ran
+the Phase 0 round trip above. Code behind the `neural-voices` and `separation` features, and the
+neural music, EffectCraft and RAEA recipes, compile but have no test that runs them here: those
+need models that aren't installed.
 
 - AV251: `filmcraft_project::provenance` (typed record, bounded `parse`, `merge`,
   `to_metadata`, `merge_into_item`) and the engine's `provenance` module (`record_in` inside
@@ -298,7 +315,7 @@ and tests run in the lane's second part, and the boxes are ticked once they pass
 
 ### Phase 3: back up
 
-- [ ] **AV257 Read the app's own uploads** (`crates/gphotos`): `mediaItems:search` by album,
+- [x] **AV257 Read the app's own uploads** (`crates/gphotos`): `mediaItems:search` by album,
   `mediaItems.get` by id, download `=d` / `=dv` into a fresh folder under the data dir. Hostile
   answers are bounded, as upload is. Tests through `Transport` fakes.
 - [ ] **AV258 Backup packaging.** Audio → MP4 title card (Phase 0 picks the audio codec), stills
@@ -330,14 +347,16 @@ and tests run in the lane's second part, and the boxes are ticked once they pass
 
 ## Decisions for the user (to ask before the phase that needs each)
 
-- **B1 Audio format in Google Photos** (after Phase 0): FLAC-in-MP4 if Google keeps it, else
-  AAC 256 kb/s.
+- **B1 Audio format in Google Photos** (after Phase 0): Phase 0 answered the first half. Google
+  turns FLAC-in-MP4 into AAC 44.1 kHz and re-encodes AAC too, so in Photos the choice is AAC
+  256 kb/s: FLAC gains nothing.
 
-  The bigger choice is whether to add a Google Drive app folder (`drive.file`: the app sees
+  What's left to decide is whether to add a Google Drive app folder (`drive.file`: the app sees
   only its own files; a new consent) for exact WAV/FLAC copies and the project file itself.
-  Photos can't hold a project file, and video comes back re-encoded.
+  Photos can't hold a project file, and video and audio come back re-encoded.
 
-  Recommendation: Photos as decided, plus Drive if Phase 0 shows Photos re-encodes the audio.
+  Recommendation: AAC in Photos, plus the Drive app folder for exact copies of audio and the
+  project file. Ask before Phase 3.
 - **B2 What "final" means for the automatic trigger.** Recommendation: a successful YouTube
   publish, or `backup.run` called by the 4K-final step of the agent guide. Exporting alone
   doesn't trigger it.
