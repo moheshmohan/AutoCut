@@ -19,10 +19,15 @@ fn step(h: &mut Harness<'static, FilmcraftApp>) {
 }
 
 fn harness() -> Harness<'static, FilmcraftApp> {
+    harness_at_display_scale(1.0)
+}
+
+/// [`harness`] on a display with `scale` physical pixels per point (a Retina display is 2).
+fn harness_at_display_scale(scale: f32) -> Harness<'static, FilmcraftApp> {
     let mut s = Session::default();
     s.execute("file.openDemoProject", json!({})).unwrap();
     s.execute("file.newSequence", json!({"name":"Drop test","width":1280,"height":720,"fps":24})).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1600.0, 980.0)).build_eframe(move |_cc| FilmcraftApp::new(s));
+    let mut h = Harness::builder().with_size(egui::vec2(1600.0, 980.0)).with_pixels_per_point(scale).build_eframe(move |_cc| FilmcraftApp::new(s));
     for _ in 0..4 {
         step(&mut h);
     }
@@ -326,4 +331,30 @@ fn os_cursor_hook_selects_destination_when_egui_pointer_has_no_motion() {
     h.input_mut().dropped_files.clear();
     step(&mut h);
     assert_eq!(clip_counts(&h), (1, 0));
+}
+
+/// macOS reports the cursor during a Finder drag in Quartz points (upstream #4296). On a 2x
+/// display they are not divided by the display scale (only by the UI zoom, 1 here), so the
+/// preview and the drop land on the row under the cursor. Read as physical pixels they would land
+/// at half the position, above the Timeline.
+#[test]
+fn os_cursor_hook_in_points_places_the_drop_on_a_2x_display() {
+    let mut h = harness_at_display_scale(2.0);
+    assert_eq!(h.ctx.pixels_per_point(), 2.0, "a 2x display at UI zoom 1");
+    let at = point_on_row(&h, "timeline.track.V1.target");
+    // Quartz points, with the synthetic viewport origin fixed at zero.
+    h.state_mut().hooks.cursor_screen_position = Some(Box::new(move || Some((at.x.round() as i32, at.y.round() as i32))));
+    h.state_mut().hooks.cursor_in_points = true;
+    if let Some(viewport) = h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT) {
+        viewport.inner_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 980.0)));
+    }
+    h.input_mut().hovered_files.push(Default::default());
+    step(&mut h);
+    assert!(h.state().auto.elements.iter().any(|element| element.id == "timeline.fileDropPreview"), "the preview follows the cursor");
+    h.input_mut().hovered_files.clear();
+    h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(still("drop_os_hook_points_2x.png"))));
+    step(&mut h);
+    h.input_mut().dropped_files.clear();
+    step(&mut h);
+    assert_eq!(clip_counts(&h), (1, 0), "the still is placed on V1 under the cursor");
 }

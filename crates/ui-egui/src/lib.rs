@@ -129,8 +129,11 @@ pub struct HostHooks {
     /// Optional native custom-color editor; presets and project palette stay in FilmCraft.
     pub pick_color: Option<crate::widgets::color_picker::NativeColorPicker>,
     pub pick_files: Option<Box<dyn FnMut(&[&str]) -> Vec<String>>>,
-    /// The cursor in physical screen pixels. Where the windowing layer reports no pointer while files are dragged in from the OS (Windows), a drop is placed where this says it landed.
+    /// The cursor on the screen: physical pixels, except on macOS where it is points (see `cursor_in_points`). Where the windowing layer reports no pointer while files are dragged in from the OS (Windows, macOS), a drop is placed where this says it landed.
     pub cursor_screen_position: Option<Box<dyn Fn() -> Option<(i32, i32)>>>,
+    /// `cursor_screen_position` is in points, not physical pixels (macOS, upstream #4296): it is not divided by the
+    /// display scale, but is divided by the UI zoom (egui's UI points are native points over the zoom).
+    pub cursor_in_points: bool,
     pub pick_save: Option<Box<dyn FnMut(&str) -> Option<String>>>,
     pub pick_open_project: Option<Box<dyn FnMut() -> Option<String>>>,
     /// Save dialog with a filter: (filter name, extensions, suggested file name) → path. The
@@ -1773,15 +1776,13 @@ impl FilmcraftApp {
     }
 
     /// Where files dragged in from the OS are over the window. The OS reports no cursor motion during such a drag
-    /// (winit, Windows), so ask it through the host hook, else use the last pointer position egui saw.
+    /// (winit on Windows and macOS), so ask it through the host hook, else use the last pointer position egui saw.
+    /// The hook's macOS points are divided by the UI zoom, physical pixels by the display scale (upstream #4296).
     fn drop_pointer(&self, ctx: &egui::Context) -> Option<egui::Pos2> {
-        let os_pointer = self
-            .hooks
-            .cursor_screen_position
-            .as_ref()
-            .and_then(|f| f())
-            .and_then(|px| ctx.input(|i| i.viewport().inner_rect.map(|r| screen_px_to_ui(px, i.pixels_per_point, r.min))));
-        os_pointer.or_else(|| ctx.input(|i| i.pointer.hover_pos().or(i.pointer.latest_pos())))
+        let os_px = self.hooks.cursor_screen_position.as_ref().and_then(|f| f());
+        let (ppp, content_min) = ctx.input(|i| (i.pixels_per_point, i.viewport().inner_rect.map(|r| r.min)));
+        os_drop_pointer(os_px, self.hooks.cursor_in_points, ctx.zoom_factor(), ppp, content_min)
+            .or_else(|| ctx.input(|i| i.pointer.hover_pos().or(i.pointer.latest_pos())))
     }
 
     // ---------------------------------------------------------------- input
@@ -3254,6 +3255,13 @@ mod voiceover_playback_tests {
     }
 }
 
+/// The OS cursor `os_px` in the window's UI space, if the host reported one and the window's content origin is known.
+/// OS points (macOS) are native points, and egui's UI points are those divided by the UI `zoom`; physical pixels are
+/// divided by `pixels_per_point` (upstream #4296).
+fn os_drop_pointer(os_px: Option<(i32, i32)>, in_points: bool, zoom: f32, pixels_per_point: f32, content_min: Option<egui::Pos2>) -> Option<egui::Pos2> {
+    os_px.zip(content_min).map(|(px, min)| screen_px_to_ui(px, if in_points { zoom } else { pixels_per_point }, min))
+}
+
 /// A physical-pixel screen position as a point in the window's UI space, given the window's content origin in points.
 ///
 /// Assumes the whole virtual screen uses the window's `pixels_per_point`: with monitors of mixed
@@ -3296,14 +3304,54 @@ mod preroll_tests {
 
 #[cfg(test)]
 mod screen_px_tests {
-    use super::screen_px_to_ui;
+    use super::{os_drop_pointer, screen_px_to_ui};
 
+    /// macOS points are divided by the UI zoom, not the display scale (upstream #4296 review).
+    #[test]
+    fn points_are_divided_by_the_ui_zoom_not_the_display_scale() {
+        let p = os_drop_pointer(Some((1300, 900)), true, 2.0, 3.0, Some(egui::pos2(100.0, 50.0)));
+        assert_eq!(p.map(|p| (p.x, p.y)), Some((550.0, 400.0)));
+    }
+
+    /// Physical pixels are divided by the display scale, not the UI zoom.
+    #[test]
+    fn pixels_are_divided_by_the_display_scale_not_the_ui_zoom() {
+        let p = os_drop_pointer(Some((1950, 1350)), false, 2.0, 3.0, Some(egui::pos2(100.0, 50.0)));
+        assert_eq!(p.map(|p| (p.x, p.y)), Some((550.0, 400.0)));
+    }
+
+    /// With no OS cursor, or no window origin to place it against, there is no OS position (the
+    /// drop then uses the last pointer position egui saw).
+    #[test]
+    fn no_os_cursor_or_origin_gives_no_position() {
+        assert_eq!(os_drop_pointer(None, true, 2.0, 3.0, Some(egui::pos2(100.0, 50.0))), None);
+        assert_eq!(os_drop_pointer(Some((1, 2)), false, 1.0, 1.0, None), None);
+    }
+
+    /// A hostile UI zoom never yields a non-finite position.
+    #[test]
+    fn a_hostile_zoom_does_not_divide_by_zero() {
+        for zoom in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            let p = os_drop_pointer(Some((10, 20)), true, zoom, 2.0, Some(egui::pos2(0.0, 0.0))).unwrap();
+            assert!(p.x.is_finite() && p.y.is_finite());
+        }
+    }
+
+    /// A window on a display left of the main one has a negative origin (upstream #4296 review).
+    #[test]
+    fn maps_a_window_left_of_the_main_display() {
+        let p = screen_px_to_ui((-1000, 300), 1.0, egui::pos2(-1440.0, 0.0));
+        assert_eq!((p.x, p.y), (440.0, 300.0));
+    }
+
+    /// Screen pixels map into the window relative to its content origin.
     #[test]
     fn maps_screen_pixels_into_the_window() {
         let p = screen_px_to_ui((1300, 900), 2.0, egui::pos2(100.0, 50.0));
         assert_eq!((p.x, p.y), (550.0, 400.0));
     }
 
+    /// A zero, negative or non-finite scale never yields a non-finite position.
     #[test]
     fn a_hostile_scale_does_not_divide_by_zero() {
         for ppp in [0.0, -1.0, f32::NAN, f32::INFINITY] {
