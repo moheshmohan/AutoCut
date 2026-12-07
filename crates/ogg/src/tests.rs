@@ -564,6 +564,49 @@ fn opus_timing_with_a_bad_granule_on_one_page_recovers_on_the_next() {
     assert_eq!(t.total, 9 * 960);
 }
 
+/// A granule position far ahead of where the packets before it end is damage, not a lost page:
+/// a few bytes cannot hold 2^40 samples (about eight months at 48 kHz), so the page follows on
+/// from the one before instead of opening a gap of silence (craft-libs d221844ec). Before, the
+/// packets of that page were placed months into the file.
+#[test]
+fn a_granule_jump_past_what_the_packets_can_hold_is_damage_not_silence() {
+    // pages of 3 packets: the second page's granule jumps, the third is right again
+    let f = opus_file_with(9, 0, |done, _| if done == 6 { 1 << 40 } else { done as i64 * 960 });
+    let o = open(&f).unwrap();
+    let st = &o.streams[0];
+    assert!(OpusTiming::gap_budget(st, &[960; 9]) < 1 << 40, "the test file's budget is below the jump");
+    let t = OpusTiming::of(st, 0);
+    let expect: Vec<i64> = (0..9).map(|k| k * 960).collect();
+    assert_eq!(t.starts, expect);
+    assert_eq!(t.total, 9 * 960);
+}
+
+/// Every page after the first carries the same huge jump: each one follows on from the page
+/// before, so the declared length leaves the jump out instead of running for months.
+#[test]
+fn a_lasting_granule_jump_does_not_lengthen_the_stream() {
+    for trim in [0, 100] {
+        let f = opus_file_with(9, 312, |done, last| if done <= 3 { done as i64 * 960 } else { (1 << 40) + done as i64 * 960 - if last { trim } else { 0 } });
+        let o = open(&f).unwrap();
+        let t = OpusTiming::of(&o.streams[0], 312);
+        let expect: Vec<i64> = (0..9).map(|k| k * 960 - 312).collect();
+        assert_eq!(t.starts, expect, "trim {trim}");
+        assert_eq!(t.total, 9 * 960 - 312, "trim {trim}: the jump and the end trimming behind it are both left out");
+    }
+}
+
+/// A gap the stream's bytes can account for is still a lost page: silence, with the packets after
+/// it at their granule's place.
+#[test]
+fn a_gap_within_the_budget_is_still_silence() {
+    let f = opus_file_with(9, 0, |done, _| done as i64 * 960 + if done >= 6 { 1920 } else { 0 });
+    let o = open(&f).unwrap();
+    let t = OpusTiming::of(&o.streams[0], 0);
+    let expect: Vec<i64> = (0..9).map(|k| k * 960 + if k >= 3 { 1920 } else { 0 }).collect();
+    assert_eq!(t.starts, expect);
+    assert_eq!(t.total, 9 * 960 + 1920);
+}
+
 #[test]
 fn largest_trusted_granule_with_a_huge_pre_skip_stays_in_range() {
     let f = opus_file_with(6, 0, |done, _| MAX_OPUS_GRANULE - 6 * 960 + done as i64 * 960);

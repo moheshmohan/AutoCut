@@ -36,7 +36,10 @@ let packet = ogg.read_packet(&bytes, s, k)?;
   (backwards from it), then accumulated forwards, re-anchoring on any granule discontinuity; the
   final (end-of-stream) page's smaller granule trims the end; packets after the last granule
   (a truncated file) continue from it and count in the total. Positions are relative to the first
-  sample after the pre-skip (pre-skip samples are negative).
+  sample after the pre-skip (pre-skip samples are negative). A forward jump (lost pages) is
+  silence while the stream's gaps hold at most one longest packet's samples per byte of its
+  packets (`OpusTiming::gap_budget`); a larger jump is damage and its page follows on from the one
+  before, so a damaged granule cannot make a small file months long.
 
 ## Tests
 

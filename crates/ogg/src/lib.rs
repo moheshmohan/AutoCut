@@ -602,8 +602,16 @@ impl OpusTiming {
     /// absurdly large one) is treated like a missing granule: the page's packets continue from the
     /// previous position instead of jumping to a nonsense one. All arithmetic saturates, so no
     /// file can overflow it. Files with sane granules get the same timing as before.
+    ///
+    /// A granule position ahead of where the packets before it end leaves a gap (lost pages),
+    /// which is silence. All the gaps of a stream hold, in all, at most one longest packet's
+    /// samples per byte of the stream's packets ([`Self::gap_budget`]): a jump past that is
+    /// damage, not silence, and its page follows on from the one before, so a few damaged bytes
+    /// cannot declare days of audio. A later page whose granule position comes back down keeps
+    /// its place.
     pub fn of(stream: &Stream, pre_skip: u32) -> OpusTiming {
         let durations: Vec<u32> = stream.packets.iter().map(|p| opus_packet_samples(p.prefix, p.size).unwrap_or(0)).collect();
+        let mut gap_budget = Self::gap_budget(stream, &durations);
         let n = durations.len();
         let mut ends: Vec<Option<i64>> = vec![None; n];
         let mut i = 0;
@@ -637,7 +645,18 @@ impl OpusTiming {
                     f
                 }
                 Some(f) if f == g => f,
-                // first page, or a discontinuity: trust the granule
+                // a gap: lost pages are silence while the stream's budget lasts; a larger jump is
+                // damage, and the page follows on from the one before
+                Some(f) if g > f => {
+                    let gap = g.saturating_sub(f);
+                    if gap <= gap_budget {
+                        gap_budget = gap_budget.saturating_sub(gap);
+                        g
+                    } else {
+                        f
+                    }
+                }
+                // first page, or a granule that comes back down: trust the granule
                 _ => g,
             };
             let mut e = end;
@@ -655,6 +674,14 @@ impl OpusTiming {
         let end_all = trimmed_end.or(cursor).unwrap_or(0);
         let total = end_all.saturating_sub(shift).max(0);
         OpusTiming { pre_skip, starts, durations, total }
+    }
+
+    /// The samples of silence the gaps between `stream`'s packets may hold in all: its longest
+    /// packet's samples (`durations`) for every byte of its packets.
+    pub fn gap_budget(stream: &Stream, durations: &[u32]) -> i64 {
+        let longest = durations.iter().copied().max().unwrap_or(0);
+        let bytes = stream.packets.iter().fold(0u64, |a, p| a.saturating_add(u64::from(p.size)));
+        i64::try_from(u64::from(longest).saturating_mul(bytes)).unwrap_or(i64::MAX)
     }
 }
 
