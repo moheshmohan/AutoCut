@@ -405,10 +405,18 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
         let name = n.attribute("name").unwrap_or("Asset").to_string();
         let src = child(n, "media-rep").and_then(|m| m.attribute("src")).or_else(|| n.attribute("src"));
         let fmt = n.attribute("format").and_then(|f| self.formats.get(f)).copied();
+        let audio_flag = flag(n, "hasAudio");
         let mut has_video = flag(n, "hasVideo").unwrap_or(false);
-        let has_audio = flag(n, "hasAudio").unwrap_or(false);
+        let mut has_audio = audio_flag.unwrap_or(false);
         if !has_video && !has_audio {
-            has_video = kind_from_ext(src.unwrap_or(&name)) != MediaKind::AudioOnly;
+            // Neither flag says what the asset carries: guess from the extension. An audio file
+            // gets audio (it used to get no kind, and its clips left the timeline), unless an
+            // explicit hasAudio="0" says otherwise; anything else is a picture.
+            if kind_from_ext(src.unwrap_or(&name)) == MediaKind::AudioOnly {
+                has_audio = audio_flag.is_none();
+            } else {
+                has_video = true;
+            }
         }
         let start = attr_time(n, "start").unwrap_or(Tick::ZERO);
         let rate = fmt.map(|f| f.0).unwrap_or_default();

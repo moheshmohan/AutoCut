@@ -552,6 +552,93 @@ fn relative_media_urls_are_percent_decoded() {
     assert_eq!(media_key(p, boats.item), "/proj/media/boats b.mov");
 }
 
+/// An asset with neither hasVideo nor hasAudio is guessed from its extension: an audio file
+/// (AC-3 and E-AC-3 included) is audio, so its clip lands on an audio track instead of leaving the
+/// timeline, while an explicit hasAudio="0" stays authoritative (craft-libs 449d85a78, a874d57f4).
+#[test]
+fn audio_files_without_media_flags_import_as_audio() {
+    let d = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+  <resources>
+    <format id="r1" frameDuration="1/25s" width="1920" height="1080"/>
+    <asset id="a1" name="Theme" start="0s" duration="10s"><media-rep kind="original-media" src="file:///Media/theme.wav"/></asset>
+    <asset id="a2" name="Mix" start="0s" duration="10s"><media-rep kind="original-media" src="file:///Media/mix.ac3"/></asset>
+    <asset id="a3" name="Surround" start="0s" duration="10s"><media-rep kind="original-media" src="file:///Media/surround.ec3"/></asset>
+    <asset id="a4" name="Muted" start="0s" duration="10s" hasAudio="0"><media-rep kind="original-media" src="file:///Media/muted.wav"/></asset>
+    <asset id="a5" name="Shot" start="0s" duration="10s" format="r1"><media-rep kind="original-media" src="file:///Media/shot.mov"/></asset>
+  </resources>
+  <library><event name="E"><project name="P"><sequence format="r1" tcStart="0s"><spine>
+    <asset-clip ref="a1" name="Theme" offset="0s" start="0s" duration="2s"/>
+    <asset-clip ref="a2" name="Mix" offset="2s" start="0s" duration="2s"/>
+    <asset-clip ref="a3" name="Surround" offset="4s" start="0s" duration="2s"/>
+    <asset-clip ref="a4" name="Muted" offset="6s" start="0s" duration="2s"/>
+    <asset-clip ref="a5" name="Shot" offset="8s" start="0s" duration="2s"/>
+  </spine></sequence></project></event></library>
+</fcpxml>"#;
+    let (imp, _) = import(d.as_bytes(), Format::Fcpxml, None).unwrap();
+    let p = &imp.project;
+    let s = p.sequence(only_seq(&imp)).unwrap();
+    let on = |tracks: &[filmcraft_project::Track]| -> Vec<String> {
+        let mut v: Vec<String> = tracks.iter().flat_map(|t| &t.items).map(|c| media_key(p, c.item)).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(on(s.audio_tracks.as_slice()), ["/Media/mix.ac3", "/Media/surround.ec3", "/Media/theme.wav"]);
+    assert_eq!(on(s.video_tracks.as_slice()), ["/Media/shot.mov"], "a file of another kind is still a picture");
+    let item =
+        |path: &str| p.items.values().find(|i| matches!(&i.kind, ItemKind::Media(m) if matches!(&m.media, MediaRef::File { path: q } if q == path))).unwrap();
+    assert!(item("/Media/theme.wav").has_audio() && !item("/Media/theme.wav").has_video());
+    assert!(!item("/Media/muted.wav").has_audio(), "an explicit hasAudio=\"0\" is kept");
+}
+
+/// Audio files whose asset carries neither `hasVideo` nor `hasAudio`, including the Dolby
+/// extensions in any case, import as audio-only media with their clip on an audio track
+/// (craft-libs 449d85a78).
+#[test]
+fn audio_files_without_media_characteristics_import_as_audio() {
+    for ext in ["ac3", "eac3", "ec3", "AC3", "EC3", "wav"] {
+        let xml = format!(
+            r#"<fcpxml version="1.10"><resources>
+          <format id="r1" frameDuration="1/24s" width="1920" height="1080"/>
+          <asset id="r2" name="Audio" src="file:///Media/test.{ext}" duration="1s"/>
+        </resources><library><event><project name="P"><sequence format="r1"><spine>
+          <asset-clip ref="r2" offset="0s" start="0s" duration="1s"/>
+        </spine></sequence></project></event></library></fcpxml>"#
+        );
+        let (imported, _) = import(xml.as_bytes(), Format::Fcpxml, None).unwrap();
+        let media: Vec<_> = imported.project.items.values().filter_map(|item| item.as_media()).collect();
+        assert_eq!(media.len(), 1, "{ext}: imported media");
+        assert!(media[0].info.video.is_none() && media[0].info.has_audio(), "{ext}: audio-only fallback");
+        let sequence = imported.project.sequence(only_seq(&imported)).unwrap();
+        assert!(sequence.video_tracks.iter().all(|track| track.items.is_empty()), "{ext}: no fabricated video clip");
+        assert_eq!(sequence.audio_tracks.iter().map(|track| track.items.len()).sum::<usize>(), 1, "{ext}: audio clip on the timeline");
+    }
+}
+
+/// An explicit `hasAudio="0"` is not overridden by the audio extension guess, unlike an omitted
+/// flag (craft-libs a874d57f4).
+#[test]
+fn explicit_has_audio_false_is_not_inferred_from_the_extension() {
+    let doc = |flag: &str| {
+        format!(
+            r#"<fcpxml version="1.10"><resources>
+          <format id="r1" frameDuration="1/24s" width="1920" height="1080"/>
+          <asset id="r2" name="Audio" src="file:///Media/test.wav" duration="1s"{flag}/>
+        </resources><library><event><project name="P"><sequence format="r1"><spine>
+          <asset-clip ref="r2" offset="0s" start="0s" duration="1s"/>
+        </spine></sequence></project></event></library></fcpxml>"#
+        )
+    };
+    let audio_clips = |xml: String| {
+        let (imported, _) = import(xml.as_bytes(), Format::Fcpxml, None).unwrap();
+        let sequence = imported.project.sequence(only_seq(&imported)).unwrap();
+        sequence.audio_tracks.iter().map(|track| track.items.len()).sum::<usize>()
+    };
+    assert_eq!(audio_clips(doc("")), 1, "an omitted audio flag is inferred from .wav");
+    assert_eq!(audio_clips(doc(r#" hasAudio="0""#)), 0, "an explicit false audio flag is kept");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Deferred nested audio (craft-libs 018ea0a6f6 series)
 // ---------------------------------------------------------------------------------------------
