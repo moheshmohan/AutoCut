@@ -2,7 +2,7 @@
 
 use crate::decoder::StreamDecoder;
 use crate::header::OpusHead;
-use crate::packet::Packet;
+use crate::packet::{Packet, Toc};
 use crate::{Error, Result};
 
 /// Opus decoder for an `OpusHead` configuration (mono, stereo, or multistream surround).
@@ -90,19 +90,26 @@ impl Decoder {
         self.decode_or_conceal(packet, None)
     }
 
-    /// Conceals one lost or undecodable packet. With its bytes at hand and a TOC and framing that
-    /// parse, the concealment is as long as the packet; otherwise as long as the last packet
-    /// (20 ms before any). A damaged packet was concealed at the previous packet's length, which
-    /// moved the audio after it when the two differ.
+    /// Conceals one lost or undecodable packet. With its bytes at hand and a readable TOC, the
+    /// concealment is as long as the packet, even when its framing is malformed; otherwise as
+    /// long as the last packet (20 ms before any). A damaged packet was concealed at the previous
+    /// packet's length, which moved the audio after it when the two differ.
     pub fn conceal(&mut self, packet: Option<&[u8]>) -> Result<Vec<Vec<f32>>> {
         let dur = packet.and_then(|d| self.packet_duration(d));
         self.decode_or_conceal(None, dur)
     }
 
-    /// Samples per channel, at the output rate, in a packet whose framing parses.
+    /// Samples per channel, at the output rate, from a packet's TOC (and, for code 3, its frame
+    /// count byte); `None` past 120 ms (RFC 6716 §3.2.5) or when there is nothing to read.
     fn packet_duration(&self, data: &[u8]) -> Option<usize> {
-        let p = if self.streams.len() > 1 { Packet::parse_self_delimited(data).ok()?.0 } else { Packet::parse(data).ok()? };
-        Some(p.toc.frame_samples(self.rate).saturating_mul(p.frames.len())).filter(|&n| n > 0)
+        let toc = Toc::parse(*data.first()?);
+        let frames = match toc.code {
+            0 => 1,
+            1 | 2 => 2,
+            _ => usize::from(data.get(1)? & 0x3f),
+        };
+        let samples = toc.frame_samples(self.rate).saturating_mul(frames);
+        (samples > 0 && samples <= (self.rate as usize).saturating_mul(120) / 1000).then_some(samples)
     }
 
     fn decode_or_conceal(&mut self, packet: Option<&[u8]>, conceal_len: Option<usize>) -> Result<Vec<Vec<f32>>> {
@@ -224,5 +231,23 @@ mod tests {
         let mut mono = Decoder::simple(48_000, 1).unwrap();
         assert_eq!(mono.decode(Some(&[0x98])).unwrap()[0].len(), 960);
         assert_eq!(mono.conceal(Some(&[0x88])).unwrap()[0].len(), 240);
+    }
+
+    /// A packet whose TOC reads but whose framing does not is concealed at its TOC's length, not
+    /// at the last packet's (craft-libs d275d3ac6): it used to take the last packet's 20 ms.
+    #[test]
+    fn a_malformed_packet_with_a_readable_toc_keeps_its_toc_length() {
+        let mut mono = Decoder::simple(48_000, 1).unwrap();
+        assert_eq!(mono.decode(Some(&[0x98])).unwrap()[0].len(), 960);
+        // two 20 ms CELT frames of equal size (code 1) in an odd number of bytes: framing fails
+        let malformed = [0x99, 0x00, 0x00, 0x00];
+        assert!(Packet::parse(&malformed).is_err());
+        assert!(mono.decode(Some(&malformed)).is_err());
+        assert_eq!(mono.conceal(Some(&malformed)).unwrap()[0].len(), 1920);
+        // code 3 reads its frame count: three 20 ms frames, with no frame bytes after the count
+        assert_eq!(mono.conceal(Some(&[0x9B, 0x03])).unwrap()[0].len(), 2880);
+        // a frame count past 120 ms, or a code 3 packet cut before its count: the last length
+        assert_eq!(mono.conceal(Some(&[0x9B, 0x3F])).unwrap()[0].len(), 2880);
+        assert_eq!(mono.conceal(Some(&[0x9B])).unwrap()[0].len(), 2880);
     }
 }
