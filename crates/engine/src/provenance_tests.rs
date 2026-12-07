@@ -335,3 +335,70 @@ fn a_narration_records_its_settings_model_and_hash() {
     assert_eq!(edited.inputs.first().and_then(|i| i.item), Some(item.0));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The record is the entry points' bookkeeping: not a Metadata panel field, not a column, not
+/// found by Find's "All" search, not set by hand; its own column still reads it.
+#[test]
+fn the_record_is_hidden_from_the_panels_and_find_and_not_set_by_hand() {
+    use filmcraft_project::find::{FindOp, FindQuery, metadata_id};
+    let dir = tmp_dir("prov-hidden");
+    let mut s = Session::default();
+    let item = import(&mut s, &wav(&dir, "hidden.wav"));
+    assert!(s.project.item(item).unwrap().metadata.contains_key(pv::METADATA_KEY));
+    // the Metadata panel
+    let got = s.execute("metadata.get", json!({"item": item.0})).unwrap();
+    let fields = got["fields"].as_array().unwrap();
+    assert!(!fields.iter().any(|f| f["name"] == pv::METADATA_KEY || f["id"] == metadata_id(pv::METADATA_KEY)), "{got:#}");
+    // the Project panel's columns
+    let columns = crate::project_panel::all_columns(&s.project);
+    assert!(!columns.iter().any(|c| c.contains(pv::METADATA_KEY)), "{columns:?}");
+    assert!(s.execute("project.columns.set", json!({"columns": ["Name", metadata_id(pv::METADATA_KEY)]})).is_err());
+    // Find: "All" skips it, its own column reads it
+    assert!(FindQuery::simple("All", FindOp::Contains, "importedFrom").find(&s.project).is_empty());
+    assert_eq!(FindQuery::simple(&metadata_id(pv::METADATA_KEY), FindOp::Contains, "importedFrom").find(&s.project), vec![item]);
+    // metadata.set refuses it, alone or with other fields, and changes nothing
+    let before = s.project.clone();
+    for p in [
+        json!({"item": item.0, "field": metadata_id(pv::METADATA_KEY), "value": "{}"}),
+        json!({"item": item.0, "fields": {"Scene": "4", metadata_id(pv::METADATA_KEY): ""}}),
+    ] {
+        assert!(s.execute("metadata.set", p.clone()).is_err(), "{p}");
+        assert_eq!(*s.project, *before);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Hostile and oversized stored values: read as errors, replaced by the next record, never a panic.
+#[test]
+fn hostile_and_oversized_stored_values_never_panic() {
+    let dir = tmp_dir("prov-hostile");
+    let mut s = Session::default();
+    let item = import(&mut s, &wav(&dir, "hostile.wav"));
+    let values = [
+        "x".repeat(pv::MAX_BYTES + 1),
+        format!("{{\"format\":\"{}\",\"version\":1,\"pad\":\"{}\"}}", pv::FORMAT, "p".repeat(pv::MAX_BYTES)),
+        format!("{}{}", "[".repeat(1_000), "]".repeat(1_000)),
+        format!("{{\"recipe\":{{\"command\":\"c\",\"params\":{}0{}}}}}", "{\"a\":".repeat(120), "}".repeat(120)),
+        json!({"format": pv::FORMAT, "version": u64::MAX, "origin": "local"}).to_string(),
+        json!({"origin": [1], "file": 3, "recipe": {"seed": -1}, "copies": {"a": 1}, "backup": [null, 1]}).to_string(),
+        "\u{0}\u{1}{".to_string(),
+        String::new(),
+    ];
+    for (i, v) in values.iter().enumerate() {
+        s.edit("t", |p, _| {
+            p.item_mut(item).unwrap().metadata.insert(pv::METADATA_KEY.into(), v.clone());
+            Ok(())
+        })
+        .unwrap();
+        let row = shown(&mut s, item);
+        assert!(row["error"].is_string() || row["provenance"].is_object(), "value {i}: {row}");
+        // the next record replaces what does not read (a newer version's is kept)
+        record(&mut s, item, Provenance::new(Origin::Generated));
+        let stored = s.project.item(item).unwrap().metadata[pv::METADATA_KEY].clone();
+        assert!(stored.len() <= pv::MAX_BYTES, "value {i}");
+        if i != 4 {
+            assert_eq!(record_of(&s, item).origin, Some(Origin::Generated), "value {i}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
