@@ -603,12 +603,8 @@ impl OpusTiming {
     /// previous position instead of jumping to a nonsense one. All arithmetic saturates, so no
     /// file can overflow it. Files with sane granules get the same timing as before.
     ///
-    /// A granule position ahead of where the packets before it end leaves a gap (lost pages),
-    /// which is silence. All the gaps of a stream hold, in all, at most one longest packet's
-    /// samples per byte of the stream's packets ([`Self::gap_budget`]): a jump past that is
-    /// damage, not silence, and its page follows on from the one before, so a few damaged bytes
-    /// cannot declare days of audio. A later page whose granule position comes back down keeps
-    /// its place.
+    /// A granule position ahead of where the packets before it end leaves a gap (lost pages);
+    /// [`Self::bound_gaps`] then limits the silence the gaps may hold by the size of the file.
     ///
     /// The first page's granule position anchors the stream, unless the second page shows it was
     /// raised: a page cannot end after the next one starts, nor after the stream's end on a last
@@ -617,7 +613,6 @@ impl OpusTiming {
     /// packet before the start and leaving a stream of zero length.
     pub fn of(stream: &Stream, pre_skip: u32) -> OpusTiming {
         let durations: Vec<u32> = stream.packets.iter().map(|p| opus_packet_samples(p.prefix, p.size).unwrap_or(0)).collect();
-        let mut gap_budget = Self::gap_budget(stream, &durations);
         let n = durations.len();
         let mut ends: Vec<Option<i64>> = vec![None; n];
         let mut i = 0;
@@ -673,18 +668,7 @@ impl OpusTiming {
                     f
                 }
                 Some(f) if f == g => f,
-                // a gap: lost pages are silence while the stream's budget lasts; a larger jump is
-                // damage, and the page follows on from the one before
-                Some(f) if g > f => {
-                    let gap = g.saturating_sub(f);
-                    if gap <= gap_budget {
-                        gap_budget = gap_budget.saturating_sub(gap);
-                        g
-                    } else {
-                        f
-                    }
-                }
-                // first page, or a granule that comes back down: trust the granule
+                // first page, or a discontinuity: trust the granule (`bound_gaps` bounds the gaps)
                 _ => g,
             };
             let mut e = end;
@@ -708,13 +692,64 @@ impl OpusTiming {
         OpusTiming { pre_skip, starts, durations, total }
     }
 
-    /// The samples of silence the gaps between `stream`'s packets may hold in all: its longest
-    /// packet's samples (`durations`) for every byte of its packets.
-    pub fn gap_budget(stream: &Stream, durations: &[u32]) -> i64 {
-        let longest = durations.iter().copied().max().unwrap_or(0);
-        let bytes = stream.packets.iter().fold(0u64, |a, p| a.saturating_add(u64::from(p.size)));
-        i64::try_from(u64::from(longest).saturating_mul(bytes)).unwrap_or(i64::MAX)
+    /// Bounds the silence the gaps between this stream's packets leave, for a file of
+    /// `file_bytes` bytes (see [`bound_gaps`]); `true` marks a packet that follows a granule
+    /// position jump taken out of the timeline.
+    pub fn bound_gaps(&mut self, file_bytes: u64) -> Vec<bool> {
+        let durations: Vec<u64> = self.durations.iter().map(|&d| u64::from(d)).collect();
+        bound_gaps(&mut self.starts, &durations, &mut self.total, file_bytes)
     }
+}
+
+/// Bounds the silence that gaps between Ogg packets' places leave (lost pages): `starts` holds
+/// each packet's place, `durations` the samples each decodes to and `total` the presented
+/// samples, on one timeline. The gaps of a file of `file_bytes` bytes may hold, in all, the
+/// samples of one longest packet per byte of the file, so a few damaged bytes cannot declare days
+/// of audio. A gap that does not fit in what is left is a damaged granule position: the packets
+/// from it on move back by the gap to follow the packet before it, and the packet after it is
+/// marked in the result. A later packet placed before the end of the one before it (the granule
+/// positions come back down after one damaged page) moves forward again by up to what was taken
+/// off. A `total` past the last packet's end shrinks by what stays taken off at the end, so end
+/// trimming behind a jump is kept.
+pub fn bound_gaps(starts: &mut [i64], durations: &[u64], total: &mut i64, file_bytes: u64) -> Vec<bool> {
+    let n = starts.len().min(durations.len());
+    let dur = |k: usize| durations.get(k).map_or(0, |&d| i64::try_from(d).unwrap_or(i64::MAX));
+    let longest = durations.iter().copied().max().unwrap_or(0).max(1);
+    let mut budget = file_bytes.saturating_mul(longest);
+    let mut jumps = vec![false; starts.len()];
+    // samples taken off the starts from the last damaged granule position on
+    let mut shift = 0i64;
+    for k in 1..n {
+        let (Some(&prev), Some(&here)) = (starts.get(k - 1), starts.get(k)) else { break };
+        let expected = prev.saturating_add(dur(k - 1));
+        let mut start = here.saturating_sub(shift);
+        if start < expected && shift > 0 {
+            let back = expected.saturating_sub(start).min(shift);
+            shift = shift.saturating_sub(back);
+            start = start.saturating_add(back);
+        }
+        if let Some(frames) = u64::try_from(start.saturating_sub(expected)).ok().filter(|&f| f > 0) {
+            if frames <= budget {
+                budget -= frames;
+            } else {
+                shift = shift.saturating_add(start.saturating_sub(expected));
+                start = expected;
+                if let Some(jump) = jumps.get_mut(k) {
+                    *jump = true;
+                }
+            }
+        }
+        if let Some(slot) = starts.get_mut(k) {
+            *slot = start;
+        }
+    }
+    // A total past the last packet's end is on the jumped timeline; one within it (a last page
+    // whose granule position came back down) already leaves the jump out.
+    let end = n.checked_sub(1).and_then(|k| starts.get(k).map(|&s| s.saturating_add(dur(k)))).unwrap_or(0);
+    if shift > 0 && *total > end {
+        *total = total.saturating_sub(shift).max(0);
+    }
+    jumps
 }
 
 /// Vorbis identification header fields (Vorbis I §4.2.2).

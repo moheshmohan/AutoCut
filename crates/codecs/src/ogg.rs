@@ -84,7 +84,11 @@ impl OggSource {
         let (kind, rate, channels, codec, pcm_frames) = match st.codec {
             Codec::Opus => {
                 let head = filmcraft_opus::OpusHead::parse(&st.headers[0]).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?;
-                let timing = OpusTiming::of(st, head.pre_skip as u32);
+                let mut timing = OpusTiming::of(st, head.pre_skip as u32);
+                // a granule position jump past what the file can hold is damage, not silence
+                if timing.bound_gaps(bytes.0.len()).contains(&true) {
+                    log::warn!("{name}: a granule position jumps past what the file can hold; the audio after it follows on");
+                }
                 let channels = head.channels as u32;
                 (
                     Kind::Opus {
