@@ -31,6 +31,9 @@
 //! Files FilmCraft wrote before that (no `FilmCraft Source Start Rate` composition tag, see
 //! `ids::SOURCE_START_TAG`) are read the way they were written.
 //!
+//! The meta-dictionary holds the class model the file uses: its classes, their properties and
+//! the types of those (see `meta`).
+//!
 //! Import reads the same structures (and the common variations: sequences inside sequences,
 //! selectors, operation groups around clips (nested gains multiply when one of them is
 //! constant), legacy data definitions, essence groups, and Premiere
@@ -40,6 +43,7 @@
 
 mod classes;
 mod ids;
+mod meta;
 mod read;
 pub(crate) mod store;
 mod write;

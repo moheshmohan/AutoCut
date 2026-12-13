@@ -16,7 +16,7 @@ read off files it exports, never from the application itself.
 | AAF | AMWA *AAF Object Specification* | v1.1 (2005) | classes, properties (ids shared with SMPTE ST 377-1 local tags), mob / slot / segment model, sequences and transitions, operation groups, parameters, definitions, descriptors, locators, essence data |
 | AAF | AMWA *AAF Low-Level Container Specification* | v1.0.1 | objects as structured storages, `properties` streams, stored forms, strong / weak reference collections and their index streams, `referenced properties` |
 | AAF | AMWA *AAF Edit Protocol* | v1.0 (AMWA AS-01) | top-level composition, mob chains (composition → master → file → physical source), operation definitions (dissolve, fade to black, audio gain / dissolve), usage codes |
-| AAF | SMPTE RP 224 / RP 210 registers | — | data definition, class and type labels |
+| AAF | SMPTE registers: Labels (ST 400 / RP 224), Elements (ST 335 / RP 210), Groups (ST 395), Types (ST 2003) | as published 2026-11-02 (via craft-libs) | data definition, class and type labels; the class model in the meta-dictionary (classes, parents, properties, local tags, types) |
 | AAF | Microsoft [MS-CFB] | rev. 10.0 | the container, see [`filmcraft-cfb`](../cfb/README.md) |
 | OMF | Avid *OMF Interchange Specification* | Version 2.0 (1997) | classes (`HEAD`, `CMOB`, `MMOB`, `SMOB`, `MSLT`, `TRKD`, `SEQU`, `SCLP`, `FILL`, `TRAN`, `EFFE`, `ESLT`, `CVAL`, `VVAL`, `TCCP`, `WAVD`, `AIFD`, `WAVE`, `AIFC`, locators), property and type names |
 | OMF | Apple *Bento Specification* | revision 1.0d5 | container label, TOC encoding, objects / properties / types, references |
@@ -132,6 +132,9 @@ OMF carries no video at all.
   there, and one that starts outside it is left out (with the transitions into and out of it), with one warning per
   sequence. Before, an FCPXML clip at `offset="10000000s"` imported silently and the saved project no longer opened.
 - `src/aaf/tests.rs`: written files checked against the required properties of every class
+  (and against the class model the file's meta-dictionary declares: every property written is
+  defined on its class or an ancestor, every required one is present, every type, class and weak
+  reference target path resolves from the root, and parameter definitions name their values' type)
   written (Header, Identification, Mobs, slots, components, descriptors), weak references
   resolving into the dictionary, source clips resolving to mobs and slots, the Edit Protocol
   transition rules and sequence length arithmetic; every stored form round-trips through the
