@@ -506,6 +506,49 @@ fn modify_timecode_and_reset() {
     assert!(s.execute("clip.modifyTimecode", json!({})).is_err());
 }
 
+/// With Ripple Sequence Markers on, Insert Frame Hold Segment moves the markers at and after the
+/// playhead by the segment's length, like every other insert; a marker before it stays.
+#[test]
+fn insert_frame_hold_segment_ripples_sequence_markers() {
+    let mut s = demo();
+    s.state.ripple_sequence_markers = true;
+    let rate = s.sequence_rate();
+    let c = v1(&s)[0].clone();
+    let t = c.start + rate.tick_of(12);
+    let marks = [("before", t - rate.tick_of(1)), ("at", t), ("later", t + rate.tick_of(5))];
+    for (name, at) in marks {
+        s.execute("markers.add", json!({"time": at.0, "name": name})).unwrap();
+    }
+    s.execute("playhead.set", json!({"time": t.0})).unwrap();
+    select(&mut s, &[c.id.0]);
+    let r = s.execute("clip.insertFrameHoldSegment", json!({})).unwrap();
+    let len = clip(&s, r["clip"].as_u64().unwrap()).duration;
+    let q = s.active_sequence().unwrap();
+    for (name, was) in marks {
+        let now = q.markers.iter().find(|m| m.name == name).map(|m| m.start);
+        let want = if was < t { was } else { was + len };
+        assert_eq!(now, Some(want), "marker {name} keeps its place on the material");
+    }
+}
+
+/// Insert Frame Hold Segment's `seconds` sets the segment's length; with no `time` the segment
+/// still goes at the playhead. The time parser also reads `seconds` as a time, which put a 1 s
+/// segment at 0:00:01 instead.
+#[test]
+fn insert_frame_hold_segment_seconds_is_a_length_not_a_time() {
+    let mut s = demo();
+    let rate = s.sequence_rate();
+    let c = v1(&s)[0].clone();
+    let t = c.start + rate.tick_of(12);
+    assert_ne!(t, Tick(TICKS_PER_SECOND), "the playhead is not where `seconds` would put it");
+    s.execute("playhead.set", json!({"time": t.0})).unwrap();
+    select(&mut s, &[c.id.0]);
+    let r = s.execute("clip.insertFrameHoldSegment", json!({"seconds": 1.0})).unwrap();
+    let seg = clip(&s, r["clip"].as_u64().unwrap());
+    assert_eq!(seg.start, t, "the segment starts at the playhead");
+    assert_eq!(seg.duration, rate.snap_nearest(Tick(TICKS_PER_SECOND)), "and lasts the `seconds` asked for");
+}
+
 #[test]
 fn frame_hold_options_add_frame_hold_and_hold_segment() {
     let mut s = demo();

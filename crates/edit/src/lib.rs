@@ -120,9 +120,12 @@ fn split_track_item(track: &mut Track, t: Tick, ctx: &mut EditCtx, links: &mut H
     right.start = t;
     right.duration -= cut;
     // a frame hold advances too: its picture is the held frame, but its effects animate from
-    // `source_in` (Hold Filters off), so the right piece continues the animation
+    // `source_in` (Hold Filters off), so the right piece continues the animation. With Hold Filters
+    // on it is a still, and a graphic reads its layers relative to `source_in`: that stays.
     if !right.reverse {
-        right.source_in += Tick((cut.0 as f64 * right.speed.abs()).round() as i64);
+        if !(right.frame_hold.is_some() && right.hold_filters) {
+            right.source_in += Tick((cut.0 as f64 * right.speed.abs()).round() as i64);
+        }
     } else {
         // reversed: the left piece now shows the later media; keep content continuous
         let left_ref = &mut track.items[idx];
@@ -708,8 +711,10 @@ fn media_len(ctx: &EditCtx, item: &TrackItem) -> Option<Tick> {
 
 /// Media available before a clip's source In (its head handle, media ticks).
 fn head(ctx: &EditCtx, item: &TrackItem) -> Tick {
+    // a frame hold needs no media: its source_in only places its effects animation and goes below
+    // 0 when it is extended to the left
     if item.frame_hold.is_some() {
-        return item.source_in;
+        return Tick::MAX;
     }
     (item.source_in - (ctx.media_start)(item.item)).max(Tick::ZERO)
 }
@@ -773,14 +778,14 @@ pub fn clamp_trim(seq: &Sequence, clip: ClipId, edge: Edge, mode: TrimMode, delt
 
 /// What moving one edge by `d` (already clamped) does to the item itself: its length, the media
 /// it starts at (a reversed clip consumes media from its other end; a frame hold's picture stays,
-/// but its effects animate from `source_in`), and, for the In edge with `move_start`, where it
-/// starts. The trims and the timeline's live trim preview share it, so the preview shows the media
-/// the edit will keep (#374).
+/// but its effects animate from `source_in` unless Hold Filters is on), and, for the In edge with
+/// `move_start`, where it starts. The trims and the timeline's live trim preview share it, so the
+/// preview shows the media the edit will keep (#374).
 pub fn move_edge(it: &mut TrackItem, edge: Edge, d: Tick, move_start: bool) {
     let speed = it.speed.abs();
     match edge {
         Edge::In => {
-            if !it.reverse {
+            if !it.reverse && !(it.frame_hold.is_some() && it.hold_filters) {
                 it.source_in += src_of(d, speed);
             }
             it.duration -= d;
@@ -1084,7 +1089,9 @@ pub fn slip(seq: &mut Sequence, clip: ClipId, delta_media: Tick, ctx: &mut EditC
     let (_, it) = seq.find_item(clip).ok_or(EditError::NoItem(clip))?;
     let used = src_of(it.duration, it.speed);
     let max_in = media_len(ctx, it).map(|m| m - used).unwrap_or(Tick::MAX);
-    let lo = if it.frame_hold.is_some() { Tick::ZERO } else { (ctx.media_start)(it.item) };
+    // a frame hold shows its held frame wherever it is slipped to, so it has no floor (its
+    // source_in can already be below 0 from a left extension)
+    let lo = if it.frame_hold.is_some() { Tick::MIN } else { (ctx.media_start)(it.item) };
     let new_in = (it.source_in + delta_media).clamp(lo, max_in.max(lo));
     let d = new_in - it.source_in;
     let (_, it) = seq.find_item_mut(clip).ok_or(EditError::NoItem(clip))?;
