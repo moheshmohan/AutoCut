@@ -886,13 +886,15 @@ pub fn roll_delta(s: &Session, left: ClipId, right: ClipId, delta: Tick) -> Resu
 /// 1440 x 1080 clip with 4:3 pixels makes a 1440 x 1080 sequence that displays 16:9.
 pub(crate) fn default_seq_settings_for(media: &MediaClip) -> SequenceSettings {
     let info = &media.info;
-    let mut st = SequenceSettings::default();
+    // The rate is Interpret Footage's, else the file's, as for the clip itself, so the clip
+    // fills whole sequence frames. Sound alone plays at a rate too: one Interpret Footage
+    // stored on it, else the default.
+    let mut st = SequenceSettings { frame_rate: media.frame_rate(), ..SequenceSettings::default() };
     if let Some(v) = &info.video {
         st.width = v.width;
         st.height = v.height;
-        st.frame_rate = v.frame_rate;
         st.par = media.pixel_aspect();
-        st.preset = format!("{}x{} {}", v.width, v.height, v.frame_rate.label());
+        st.preset = format!("{}x{} {}", v.width, v.height, st.frame_rate.label());
     }
     if let Some(a) = info.audio() {
         st.sample_rate = a.sample_rate.max(8000);

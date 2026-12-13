@@ -229,3 +229,21 @@ fn ffmpeg_anamorphic_files_fill_a_square_frame_and_make_anamorphic_sequences() {
         assert!(c.iter().all(|a| *a > 0.99), "{}: {c:?}", file.display());
     }
 }
+
+/// A sequence made from a clip takes the clip's Interpret Footage rate, as the clip itself plays at
+/// it, not the file's; sound alone too (a loaded project or an interchange import can hold one).
+#[test]
+fn a_sequence_from_a_clip_takes_its_interpreted_rate() {
+    use filmcraft_time::FrameRate;
+    let mut s = Session::default();
+    let picture = s.execute("file.newOfflineFile", json!({"video": true, "audio": true, "fps": 30})).unwrap()["item"].as_u64().unwrap();
+    let sound = s.execute("file.newOfflineFile", json!({"video": false, "audio": true})).unwrap()["item"].as_u64().unwrap();
+    for id in [ItemId(picture), ItemId(sound)] {
+        Arc::make_mut(&mut s.project).item_mut(id).and_then(|i| i.as_media_mut()).unwrap().interpret.frame_rate = Some(FrameRate::FPS_25);
+        let m = s.project.item(id).and_then(|i| i.as_media()).unwrap();
+        let st = crate::commands::default_seq_settings_for(m);
+        assert_eq!(st.frame_rate, FrameRate::FPS_25, "item {}", id.0);
+    }
+    let m = s.project.item(ItemId(picture)).and_then(|i| i.as_media()).unwrap();
+    assert!(crate::commands::default_seq_settings_for(m).preset.ends_with(&FrameRate::FPS_25.label()), "the preset names the rate used");
+}
