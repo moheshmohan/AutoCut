@@ -34,6 +34,8 @@ filmcraft-av1 = { workspace = true }
 filmcraft-apv = { workspace = true }
 filmcraft-aac = { workspace = true }
 filmcraft-opus = { workspace = true }
+# FLAC frame headers: how many samples a Matroska FLAC frame holds (decoding stays with symphonia)
+filmcraft-flac = { workspace = true }
 rayon = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }

@@ -10,6 +10,9 @@
 //! - The STREAMINFO sizes and MD5 are only known at the end: write the header first, then overwrite
 //!   [`STREAMINFO_OFFSET`] with [`Encoder::streaminfo`] once [`Encoder::finish`] has run (or keep
 //!   the placeholder, whose zeros mean "unknown" and decode fine).
+//! - Reading, not decoding: [`StreamInfo::parse`] reads a STREAMINFO body and
+//!   [`FrameHeader::parse`] a frame header (CRC-8 checked); [`frame_samples`] says how many
+//!   samples a frame holds, for containers that stamp frames too coarsely to place them (Matroska).
 //!
 //! Lossless at every compression level; the level (0–8) only trades encoding time for size.
 //!
@@ -36,8 +39,11 @@
 
 mod crc;
 mod frame;
+mod header;
 mod md5;
 mod predict;
+
+pub use header::{FrameHeader, MAX_FRAME_HEADER, StreamInfo, frame_samples};
 
 use frame::{FrameSpec, Stereo};
 use predict::{Effort, Subframe};

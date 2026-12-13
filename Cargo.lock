@@ -2702,6 +2702,7 @@ dependencies = [
  "filmcraft-color",
  "filmcraft-dng",
  "filmcraft-dnx",
+ "filmcraft-flac",
  "filmcraft-frame",
  "filmcraft-h264",
  "filmcraft-hevc",

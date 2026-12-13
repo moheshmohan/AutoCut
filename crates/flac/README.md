@@ -28,7 +28,16 @@ file[at..at + 34].copy_from_slice(&enc.streaminfo());
 // MP4 / QuickTime (`fLaC` + `dfLa`): one frame per sample, the STREAMINFO body in `dfLa`
 let frames: Vec<Vec<u8>> = enc.encode_frames(&[&left, &right])?;   // each a full block
 let last_len = enc.pending_samples();                               // duration of the frame finish() writes
+
+// reading, not decoding: how many samples a frame holds (Matroska stamps frames to the millisecond)
+let info = filmcraft_flac::StreamInfo::from_stream_header(&codec_private)?;  // `fLaC` + STREAMINFO first
+let n = filmcraft_flac::frame_samples(&frame[..16], &info);   // header and CRC-8 checked, and against STREAMINFO
 ```
+
+`FrameHeader::parse` reads one frame header (RFC 9639 §9.1: block size, rate, channels and sample
+size codes, the coded frame number, the CRC-8) and `StreamInfo::parse` a STREAMINFO body (§8.2).
+`filmcraft-codecs` uses them to play Matroska FLAC frames back to back; the samples themselves are
+still decoded by symphonia.
 
 ## What it writes
 
