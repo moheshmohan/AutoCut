@@ -60,6 +60,11 @@ pub trait FxEnv: Sync {
     fn source_size(&self) -> (u32, u32);
     /// Identity of the clip and its source range (cache key for analyses).
     fn clip_key(&self) -> u64;
+    /// Output pixels per full-resolution sequence pixel (the render's scale), the unit of
+    /// [`Self::layer_to_output`].
+    fn output_scale(&self) -> f64 {
+        1.0
+    }
 }
 
 /// The environment of a track item being rendered by [`crate::item_layer`].
@@ -87,6 +92,16 @@ fn resize(img: Image, w: usize, h: usize) -> Image {
 /// Effects that read other frames (skipped when rendering another frame for one of them).
 pub fn is_temporal(id: &str) -> bool {
     matches!(id, "posterize_time" | "echo" | "warp_stabilizer" | "auto_reframe")
+}
+
+/// Whether `item` has an enabled Auto Reframe on the sequence's aspect, with no mask. Rendering with
+/// effects then scales the picture to cover the frame ([`crate::reframe_cover`]), so the effect only
+/// picks the window. A masked one works inside the layer as before: a mask can't take back a zoom
+/// of the whole layer.
+pub fn reframes_to_sequence(item: &TrackItem) -> bool {
+    item.effects
+        .iter()
+        .any(|e| e.enabled && e.effect == "auto_reframe" && chv(e, "aspect") == 0 && e.masks.iter().all(|m| m.mode == filmcraft_project::MaskMode::None))
 }
 
 impl FxEnv for ItemEnv<'_> {
@@ -174,6 +189,9 @@ impl FxEnv for ItemEnv<'_> {
             h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
         }
         h
+    }
+    fn output_scale(&self) -> f64 {
+        f64::from(self.opts.scale)
     }
 }
 

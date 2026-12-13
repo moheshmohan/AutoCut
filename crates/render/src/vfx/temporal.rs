@@ -147,28 +147,59 @@ fn centroid_cache() -> &'static CentroidCache {
 }
 
 /// Auto Reframe: keeps the subject (a saliency centroid averaged over a time window set by the
-/// Motion Preset) in frame while zooming the clip to fill the sequence (or a chosen aspect).
+/// Motion Preset) in a window of the target aspect, which Reframe Zoom narrows. On the sequence's
+/// aspect, the layer covers the frame ([`super::reframes_to_sequence`]); one it leaves smaller than
+/// the frame (a masked Auto Reframe) zooms inside itself to the frame's size. A chosen aspect
+/// expects the clip placed so its centred window of that aspect fills the frame (Fill Frame does it).
 pub fn auto_reframe(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
     let (lw, lh) = (img.w as f64, img.h as f64);
-    // the frame the layer must fill, in layer pixels (Motion at its defaults places the layer
-    // centred in the sequence 1:1)
-    let target = match (chv(e, "aspect"), cx.env) {
+    // the aspect of the window, in layer pixels, and the frame's size there when a masked Auto
+    // Reframe's layer is smaller than it (the cover skips those; an unmasked one it declines to
+    // scale keeps its own zoom)
+    let masked = e.masks.iter().any(|m| m.mode != filmcraft_project::MaskMode::None);
+    let (r, frame) = match (chv(e, "aspect"), cx.env) {
         (0, Some(env)) => {
+            // the frame's, as the layer sees it: the box around the frame mapped back into the
+            // layer, so pixel aspects, a non-uniform Scale and Rotation count (a quarter turn swaps
+            // the sides)
+            let Some(i) = env.layer_to_output().inverse() else { return };
             let (sw, sh) = env.sequence_size();
-            let (src_w, _) = env.source_size();
-            let k = lw / src_w.max(1) as f64;
-            (sw as f64 * k, sh as f64 * k)
+            let o = env.output_scale();
+            let (sw, sh) = (sw as f64 * o, sh as f64 * o);
+            let corners = [(0.0, 0.0), (sw, 0.0), (0.0, sh), (sw, sh)].map(|(x, y)| i.apply(Vec2::new(x, y)));
+            let (x0, x1) = corners.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.x), b.max(p.x)));
+            let (y0, y1) = corners.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.y), b.max(p.y)));
+            let (fw, fh) = (x1 - x0, y1 - y0);
+            // and the part of the layer the frame shows
+            let shown = (x0.max(0.0), y0.max(0.0), x1.min(lw), y1.min(lh));
+            (fw / fh, (masked && (fw > lw * (1.0 + 1e-6) || fh > lh * (1.0 + 1e-6))).then_some((fw, fh, shown)))
         }
         (0, None) => return,
-        (a, _) => {
-            let r = [16.0 / 9.0, 9.0 / 16.0, 1.0, 4.0 / 5.0, 16.0 / 9.0][a.min(4) as usize];
-            if lw / lh > r { (lh * r, lh) } else { (lw, lw / r) }
-        }
+        (a, _) => ([16.0 / 9.0, 9.0 / 16.0, 1.0, 4.0 / 5.0, 16.0 / 9.0][a.min(4) as usize], None),
     };
-    let zoom_user = (fv(e, "zoom", cx) as f64 / 100.0).max(1.0);
-    let z = (target.0 / lw).max(target.1 / lh).max(1.0) * zoom_user;
-    // window of the source that stays visible
-    let (vw, vh) = (target.0.min(lw * z) / z, target.1.min(lh * z) / z);
+    if !(r.is_finite() && r > 0.0) {
+        return;
+    }
+    let target = if lw / lh > r { (lh * r, lh) } else { (lw, lw / r) };
+    let zoom = (fv(e, "zoom", cx) as f64 / 100.0).max(1.0);
+    // the zoom, the window of the layer the subject moves in, and the layer point it lands on
+    let (z, (vw, vh), at) = match frame {
+        // a layer smaller than the frame zooms inside itself to the frame's size; the subject
+        // moves in what the frame shows of the layer, and lands in its middle
+        Some((fw, fh, (x0, y0, x1, y1))) => {
+            if x1 <= x0 || y1 <= y0 {
+                return;
+            }
+            let z = zoom * (fw / lw).max(fh / lh);
+            (z, ((x1 - x0) / z, (y1 - y0) / z), ((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+        }
+        None => (zoom, (target.0.min(lw) / zoom, target.1.min(lh) / zoom), (lw / 2.0, lh / 2.0)),
+    };
+    // the subject is clamped into [vw / 2, lw − vw / 2]: bounds that must not cross or be NaN (an
+    // empty layer, a degenerate placement from a hostile project)
+    if !(lw >= 1.0 && lh >= 1.0 && z.is_finite() && z > 0.0 && vw.is_finite() && vh.is_finite() && vw <= lw && vh <= lh) {
+        return;
+    }
     let (half, step) = [(1.0, 0.25), (0.5, 0.125), (0.15, 0.05)][chv(e, "preset").min(2) as usize];
     let subject = match cx.env {
         Some(env) => {
@@ -209,9 +240,9 @@ pub fn auto_reframe(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
     let off = offv(e, "offset", cx);
     let sx = (subject.0 * lw + off.x).clamp(vw / 2.0, lw - vw / 2.0);
     let sy = (subject.1 * lh + off.y).clamp(vh / 2.0, lh - vh / 2.0);
-    // output(p) = input(subject + (p − centre) / z)
-    let m = Affine::translate(lw / 2.0, lh / 2.0).then_apply(&Affine::scale(z, z)).then_apply(&Affine::translate(-sx, -sy));
-    if (z - 1.0).abs() < 1e-9 && (sx - lw / 2.0).abs() < 1e-6 && (sy - lh / 2.0).abs() < 1e-6 {
+    // output(p) = input(subject + (p − at) / z)
+    let m = Affine::translate(at.0, at.1).then_apply(&Affine::scale(z, z)).then_apply(&Affine::translate(-sx, -sy));
+    if (z - 1.0).abs() < 1e-9 && (sx - at.0).abs() < 1e-6 && (sy - at.1).abs() < 1e-6 {
         return;
     }
     affine_warp(img, &m);
