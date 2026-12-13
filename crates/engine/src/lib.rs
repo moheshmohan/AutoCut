@@ -1198,6 +1198,21 @@ impl Session {
         self.revision != self.saved_revision
     }
 
+    /// Import the files a launch was asked to open (`filmcraft clip.mp4`). Opening a file just to look at
+    /// it is not an edit: a fresh project (the demo or an empty one, with no file of its own) that was
+    /// clean stays clean, so closing the window right away does not ask to save. A project opened from a
+    /// file, or one with unsaved changes, stays modified: the import is not on disk.
+    pub fn import_startup_media(&mut self, paths: &[String]) -> Result<Value> {
+        let clean = !self.is_dirty() && self.path.is_none();
+        let r = self.execute("file.import", serde_json::json!({ "paths": paths }))?;
+        if clean {
+            self.saved_revision = self.revision;
+            // the import told the auto-save worker the project changed: tell it the project is clean again
+            self.sync_persistence();
+        }
+        Ok(r)
+    }
+
     /// Run a command by id.
     pub fn execute(&mut self, id: &str, params: Value) -> Result<Value> {
         let spec = commands::find(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
