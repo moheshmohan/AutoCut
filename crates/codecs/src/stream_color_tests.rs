@@ -298,6 +298,34 @@ fn a_full_range_bitstream_beats_a_limited_colr() {
     assert_eq!(mp4_color(avc(h264_sps(80, 45, None)), 1280, 720, Some(full_box)).range, Range::Full);
 }
 
+/// MXF carries H.264 parameter sets in band: the SPS of an Annex B access unit gives its colour
+/// even behind 8 KiB of SEI, and a unit without an SPS (or an SPS without a VUI) gives none.
+#[test]
+fn avc_access_unit_colour_behind_long_sei() {
+    use crate::stream_color::from_avc_access_unit;
+    let hlg = Signal { codes: Some((9, 18, 9)), full_range: false };
+    // user data unregistered (payload type 5): a 16-byte UUID and 8000 bytes, then the stop bit
+    let size = 16 + 8000;
+    let mut au = vec![0, 0, 0, 1, 0x06, 5];
+    au.extend(std::iter::repeat_n(0xFF, size / 255));
+    au.push((size % 255) as u8);
+    au.extend(std::iter::repeat_n(0x55, size));
+    au.push(0x80);
+    au.extend([0, 0, 0, 1]);
+    au.extend(h264_sps(8, 4, Some(hlg)));
+    au.extend([0, 0, 0, 1, 0x68, 0xCE, 0x38, 0x80]);
+    assert_eq!(from_avc_access_unit(&au), Some(ColorCodes { primaries: 9, transfer: 18, matrix: 9, full_range: Some(false) }));
+    let mut no_vui = vec![0, 0, 0, 1];
+    no_vui.extend(h264_sps(8, 4, None));
+    assert_eq!(from_avc_access_unit(&no_vui), None);
+    assert_eq!(from_avc_access_unit(&[0, 0, 0, 1, 0x68, 0xCE, 0x38, 0x80]), None);
+    assert_eq!(from_avc_access_unit(&[]), None);
+    // truncated anywhere: never a panic
+    for n in 0..au.len().min(64) {
+        let _ = from_avc_access_unit(&au[au.len() - n..]);
+    }
+}
+
 #[test]
 fn av1_sequence_header_colour() {
     let obu = av1_sequence_header(1920, 1080, Some((9, 16, 9)), false);

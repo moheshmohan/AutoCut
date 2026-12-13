@@ -219,6 +219,72 @@ impl PictureInfo {
         let d = self.component_depth;
         d > 0 && self.black_ref_level == Some(0) && self.white_ref_level == Some((1u32 << d.min(31)) - 1)
     }
+
+    /// The ITU-T H.273 code points the descriptor's colour labels name, as (colour primaries,
+    /// transfer characteristics, matrix coefficients), whatever the labels' registry version byte.
+    /// A missing label, or one not in the colour label tables (SMPTE RP 224 values), is `None`.
+    pub fn color_codes(&self) -> (Option<u8>, Option<u8>, Option<u8>) {
+        (
+            color_label_code(self.color_primaries.as_ref(), COLOR_PRIMARIES_KIND, &COLOR_PRIMARIES_LABELS),
+            color_label_code(self.transfer_characteristic.as_ref(), TRANSFER_KIND, &TRANSFER_LABELS),
+            color_label_code(self.coding_equations.as_ref(), CODING_EQUATIONS_KIND, &CODING_EQUATIONS_LABELS),
+        )
+    }
+}
+
+/// Byte 12 of a colour label (SMPTE RP 224, `06 0E 2B 34 04 01 01 vv 04 01 01 01 kk nn 00 00`):
+/// transfer characteristic.
+const TRANSFER_KIND: u8 = 0x01;
+/// Byte 12 of a coding equations (Y'CbCr matrix) label.
+const CODING_EQUATIONS_KIND: u8 = 0x02;
+/// Byte 12 of a colour primaries label.
+const COLOR_PRIMARIES_KIND: u8 = 0x03;
+
+/// Transfer characteristic labels (byte 13 of the label) and the ITU-T H.273
+/// `transfer_characteristics` each names. BT.470 (01) and SMPTE 274M (04) are left out: H.273
+/// has no single code for them, and an unknown transfer defaults to BT.709 anyway.
+const TRANSFER_LABELS: [(u8, u8); 9] = [
+    (0x02, 1),  // ITU-R BT.709
+    (0x03, 7),  // SMPTE 240M
+    (0x05, 12), // ITU-R BT.1361 extended colour gamut
+    (0x06, 8),  // linear
+    (0x07, 17), // SMPTE ST 428-1 (DCDM)
+    (0x08, 11), // IEC 61966-2-4 (xvYCC)
+    (0x09, 14), // ITU-R BT.2020 (the BT.709 curve)
+    (0x0A, 16), // SMPTE ST 2084 (PQ)
+    (0x0B, 18), // ARIB STD-B67 / ITU-R BT.2100 HLG
+];
+
+/// Coding equations labels (byte 13) and the ITU-T H.273 `matrix_coefficients` each names.
+const CODING_EQUATIONS_LABELS: [(u8, u8); 6] = [
+    (0x01, 6), // ITU-R BT.601
+    (0x02, 1), // ITU-R BT.709
+    (0x03, 7), // SMPTE 240M
+    (0x04, 8), // YCgCo
+    (0x05, 0), // GBR (identity)
+    (0x06, 9), // ITU-R BT.2020 non-constant luminance
+];
+
+/// Colour primaries labels (byte 13) and the ITU-T H.273 `colour_primaries` each names.
+const COLOR_PRIMARIES_LABELS: [(u8, u8); 6] = [
+    (0x01, 6),  // SMPTE 170M
+    (0x02, 5),  // ITU-R BT.470 System B, G (625 lines)
+    (0x03, 1),  // ITU-R BT.709
+    (0x04, 9),  // ITU-R BT.2020
+    (0x05, 10), // SMPTE ST 428-1 (DCDM, CIE XYZ)
+    (0x06, 12), // P3 D65 (SMPTE EG 432-1)
+];
+
+/// The H.273 code of colour label `label` of kind `kind` (byte 12), from `table`.
+fn color_label_code(label: Option<&Ul>, kind: u8, table: &[(u8, u8)]) -> Option<u8> {
+    let l = label?;
+    table.iter().find(|(item, _)| l.matches(&color_label(kind, *item))).map(|(_, code)| *code)
+}
+
+/// The colour label of `kind` (byte 12) and `item` (byte 13), registry version 01 (ignored when
+/// matching).
+fn color_label(kind: u8, item: u8) -> [u8; 16] {
+    [0x06, 0x0E, 0x2B, 0x34, 0x04, 0x01, 0x01, 0x01, 0x04, 0x01, 0x01, 0x01, kind, item, 0x00, 0x00]
 }
 
 /// PCM layout of a sound track.
@@ -341,6 +407,64 @@ mod tests {
         let mut b = [0x06, 0x0E, 0x2B, 0x34, 0x04, 0x01, 0x01, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0];
         b[8..8 + item.len()].copy_from_slice(item);
         Ul(b)
+    }
+
+    /// The colour labels the writer uses give their H.273 code points whatever the label's
+    /// registry version byte; a missing label, or one not in the tables, gives none.
+    #[test]
+    fn colour_labels_give_their_code_points() {
+        use crate::write::labels::{CE_709, CE_2020, CP_709, CP_2020, TC_709, TC_HLG, TC_PQ};
+        let p = |tc: [u8; 16], cp: [u8; 16], ce: [u8; 16]| PictureInfo {
+            transfer_characteristic: Some(Ul(tc)),
+            color_primaries: Some(Ul(cp)),
+            coding_equations: Some(Ul(ce)),
+            ..Default::default()
+        };
+        assert_eq!(p(TC_HLG, CP_2020, CE_2020).color_codes(), (Some(9), Some(18), Some(9)));
+        assert_eq!(p(TC_PQ, CP_2020, CE_2020).color_codes(), (Some(9), Some(16), Some(9)));
+        assert_eq!(p(TC_709, CP_709, CE_709).color_codes(), (Some(1), Some(1), Some(1)));
+        let mut older = TC_HLG;
+        older[7] = 0x01;
+        assert_eq!(p(older, CP_2020, CE_2020).color_codes().1, Some(18));
+        let mut unused = TC_709;
+        unused[13] = 0x7F;
+        assert_eq!(p(unused, CP_709, CE_709).color_codes(), (Some(1), None, Some(1)));
+        // a transfer label in the primaries slot names nothing
+        assert_eq!(p(TC_709, TC_709, CE_709).color_codes().0, None);
+        // a label that is not SMPTE's, or of another register, names nothing
+        let mut foreign = CP_709;
+        foreign[0] = 0x07;
+        assert_eq!(p(TC_709, foreign, CE_709).color_codes().0, None);
+        assert_eq!(PictureInfo::default().color_codes(), (None, None, None));
+    }
+
+    /// The tables agree with the labels the writer writes: every writer colour label is the
+    /// table's label of the same kind and item (registry version aside).
+    #[test]
+    fn colour_label_tables_agree_with_the_writer() {
+        use crate::write::labels::{CE_709, CE_2020, CP_709, CP_2020, TC_709, TC_HLG, TC_PQ};
+        for (label, kind, table, code) in [
+            (TC_709, TRANSFER_KIND, &TRANSFER_LABELS[..], 1),
+            (TC_PQ, TRANSFER_KIND, &TRANSFER_LABELS[..], 16),
+            (TC_HLG, TRANSFER_KIND, &TRANSFER_LABELS[..], 18),
+            (CE_709, CODING_EQUATIONS_KIND, &CODING_EQUATIONS_LABELS[..], 1),
+            (CE_2020, CODING_EQUATIONS_KIND, &CODING_EQUATIONS_LABELS[..], 9),
+            (CP_709, COLOR_PRIMARIES_KIND, &COLOR_PRIMARIES_LABELS[..], 1),
+            (CP_2020, COLOR_PRIMARIES_KIND, &COLOR_PRIMARIES_LABELS[..], 9),
+        ] {
+            assert_eq!(label[12], kind, "{label:02X?}");
+            assert_eq!(color_label_code(Some(&Ul(label)), kind, table), Some(code), "{label:02X?}");
+            let item = table.iter().find(|(_, c)| *c == code).map(|(i, _)| *i);
+            assert_eq!(Some(label[13]), item, "{label:02X?}");
+            assert!(Ul(label).matches(&color_label(kind, label[13])), "{label:02X?}");
+        }
+        // every table names distinct items
+        for table in [&TRANSFER_LABELS[..], &CODING_EQUATIONS_LABELS[..], &COLOR_PRIMARIES_LABELS[..]] {
+            let mut items: Vec<u8> = table.iter().map(|(i, _)| *i).collect();
+            items.sort_unstable();
+            items.dedup();
+            assert_eq!(items.len(), table.len());
+        }
     }
 
     #[test]

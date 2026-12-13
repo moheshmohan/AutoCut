@@ -70,6 +70,13 @@ let pcm = mxf.read_pcm(&file, a, 48_000, 1920)?;       // planar f32, sample-exa
   registered MXF-GC TIFF/EP container and TIFF/EP picture coding labels, a 42h picture element
   type, or a TIFF header at the start of the essence; developed by `filmcraft-dng` in
   `filmcraft-codecs`).
+- **Colour.** `PictureInfo::color_codes` maps the descriptor's TransferCharacteristic,
+  CodingEquations and ColorPrimaries labels (SMPTE RP 224 values, registry version byte ignored)
+  to ITU-T H.273 code points: transfers BT.709, SMPTE 240M, BT.1361, linear, ST 428-1, xvYCC,
+  BT.2020, ST 2084 (PQ) and HLG; coding equations BT.601, BT.709, SMPTE 240M, YCgCo, GBR and
+  BT.2020; primaries SMPTE 170M, BT.470 625, BT.709, BT.2020, ST 428-1 and P3 D65. A test checks
+  the table against the writer's own labels. `filmcraft-codecs` fills in what the labels leave
+  out from the first picture's bitstream.
 - **Sound.** PCM chunks (frame- or clip-wrapped) with sample counts; `read_pcm` decodes
   little-endian 8/16/24/32-bit PCM (wave / AES3 descriptors) and ST 331 AES3 elements (D-10).
 - **Timecode.** The material package timecode component (start frame count, rounded base,
