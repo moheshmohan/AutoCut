@@ -4655,3 +4655,6 @@
 	Download Speech Separation Model	話者分離モデルをダウンロード
 # Clip provenance (provenance.show)
 	Clip Provenance	クリップの出所
+# Clip provenance backfill (provenance.scan, provenance.atRisk)
+	Scan Clip Provenance	クリップの出所をスキャン
+	Media at Risk	失われるおそれのあるメディア

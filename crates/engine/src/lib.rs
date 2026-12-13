@@ -119,6 +119,7 @@ pub mod project_panel;
 pub mod project_tools;
 pub mod pronunciation;
 pub mod provenance;
+pub mod provenance_scan;
 pub mod proxies;
 pub mod publish;
 pub mod raw_settings;
@@ -809,6 +810,9 @@ pub struct Session {
     /// Insta360 footage (`insta360.*`): the host's finder and Insta360 Studio driver (None = not
     /// available: the commands are disabled; hosts install filmcraft-insta360's, tests a fake).
     pub insta360: Option<Arc<dyn insta360::Insta360Host>>,
+    /// Where provenance looks for what the project lost and what it can ask (`provenance.*`):
+    /// FrameAtlas's catalogue (None: not connected), the picker's download cache.
+    pub provenance: provenance_scan::ProvenanceState,
     /// Upload job → its new media item, filled when the job finishes (`upload` in `jobs.list`).
     pub photo_uploads: std::collections::HashMap<u64, photos::UploadOutcome>,
     /// Places from Google Photos (`photos.locations`): the host's locator (None = not
@@ -978,6 +982,7 @@ impl Session {
             narration_voice: None,
             photos: None,
             insta360: None,
+            provenance: Default::default(),
             photo_uploads: Default::default(),
             photo_locations: Default::default(),
             youtube: Default::default(),

@@ -9,6 +9,9 @@
 //! without both is refused, and more than five is a finding), **Finish** is reported only. The
 //! report's `summary` counts the open findings of each tier and the waived ones. `motionCraft`
 //! (PX1.5) is `sequence.checkMotion`'s findings at the Reflex tier: fixed, or waived with evidence.
+//! `provenance` is `provenance.atRisk`: the media the sequence uses that a cleanup would lose for
+//! good (no replayable recipe, no source pointer, no backup), named in one Reflex finding. It is a
+//! warning, never a block (decision D7).
 use crate::commands::{CommandSpec, bad, has_seq};
 use crate::{EngineError, Result, Session};
 use filmcraft_project::ClipId;
@@ -24,7 +27,7 @@ pub fn commands() -> Vec<CommandSpec> {
         spec(
             CMD,
             "Delivery quality gate",
-            r#"{"short":bool=false,"privacy":bool=true,"narration":bool=true,"changedNarration":[clip id]?,"mix":bool=true,"motionEnergy":bool=true (qa.motionEnergy, warnings only),"craft":bool=true (sequence.checkCraft: textContrast under 3:1 is Floor, the rest craft),"motionCraft":bool=true (sequence.checkMotion: eases, entrance and exit timing, stagger, loops and pops; Reflex),"copy":bool=true (copy.lint of titles and captions: figures not in the ledger are Floor, the rest copy),"facts":[str|number|{"text","source"?}]? (the fact ledger; default build/facts.json beside the project),"factSources":bool? (script.factLedger: the sources of the figures and claims on screen, Floor; default on once the ledger names a source),"allow":[str]? (phrases copy.lint never flags),"decisions":path? (waivers; default build/decisions.json beside the project),"floorBlocks":bool=false (the new Floor checks block too),"explainer":bool=false (the explainer rules of checkCraft and checkMotion: still pictures over 3 s, the hero under a quarter of the frame, no settle before a shot leaves; Reflex),"holds":[{"start":ticks,"end":ticks,"reason":str}]?,"exemptions":[…audio continuity exemptions],"report":path?}"#,
+            r#"{"short":bool=false,"privacy":bool=true,"narration":bool=true,"changedNarration":[clip id]?,"mix":bool=true,"motionEnergy":bool=true (qa.motionEnergy, warnings only),"craft":bool=true (sequence.checkCraft: textContrast under 3:1 is Floor, the rest craft),"motionCraft":bool=true (sequence.checkMotion: eases, entrance and exit timing, stagger, loops and pops; Reflex),"copy":bool=true (copy.lint of titles and captions: figures not in the ledger are Floor, the rest copy),"facts":[str|number|{"text","source"?}]? (the fact ledger; default build/facts.json beside the project),"factSources":bool? (script.factLedger: the sources of the figures and claims on screen, Floor; default on once the ledger names a source),"allow":[str]? (phrases copy.lint never flags),"decisions":path? (waivers; default build/decisions.json beside the project),"floorBlocks":bool=false (the new Floor checks block too),"explainer":bool=false (the explainer rules of checkCraft and checkMotion: still pictures over 3 s, the hero under a quarter of the frame, no settle before a shot leaves; Reflex),"provenance":bool=true (provenance.atRisk: the items used that have no replayable recipe, no source pointer and no backup, named; Reflex, a warning only),"holds":[{"start":ticks,"end":ticks,"reason":str}]?,"exemptions":[…audio continuity exemptions],"report":path?}"#,
             preflight,
         ),
         spec(
@@ -451,6 +454,13 @@ fn preflight(s: &mut Session, p: &Value) -> Result<Value> {
             push(&mut checks, "factSources", new_floor(true), json!({"error":format!("the fact ledger could not be read: {why}"),"floorBlocks":floor_blocks}))
         }
     }
+    // what a cleanup would lose for good (provenance.atRisk): Reflex, a warning, never a block
+    if flag(p, "provenance", true)? {
+        let (state, detail) = crate::provenance_scan::preflight_check(s, seq);
+        push(&mut checks, "provenance", state, detail);
+    } else {
+        push(&mut checks, "provenance", "skipped", json!("disabled by explicit project policy"));
+    }
     // waivers of Reflex findings, then every check's tier
     let (state, detail) = waive(s, decisions, named_decisions, &mut checks, frame, floor_blocks);
     push(&mut checks, "waivers", state, detail);
@@ -502,7 +512,7 @@ pub fn tier_of(check: &str) -> &'static str {
     match check {
         "sources" | "audioContinuity" | "mix" | "privacyAtCuts" | "changedNarration" | "safeZones" | "screenProtection" | "textContrast" | "figures"
         | "factSources" | "waivers" => FLOOR,
-        "motion" | "colour" | "blackFrames" | "craft" | "motionCraft" | "copy" => REFLEX,
+        "motion" | "colour" | "blackFrames" | "craft" | "motionCraft" | "copy" | "provenance" => REFLEX,
         _ => FINISH,
     }
 }
@@ -1192,6 +1202,7 @@ mod tests {
             ("craft", "reflex"),
             ("motionCraft", "reflex"),
             ("copy", "reflex"),
+            ("provenance", "reflex"),
             ("motionEnergy", "finish"),
             ("subtitleAlignment", "finish"),
         ] {

@@ -4656,3 +4656,6 @@
 	Download Speech Separation Model	Descargar el modelo de separación de voces
 # Clip provenance (provenance.show)
 	Clip Provenance	Procedencia del clip
+# Clip provenance backfill (provenance.scan, provenance.atRisk)
+	Scan Clip Provenance	Analizar la procedencia de los clips
+	Media at Risk	Medios en riesgo

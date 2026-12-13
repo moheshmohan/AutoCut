@@ -305,13 +305,36 @@ need models that aren't installed.
 
 ### Phase 2: find and restore without the cloud
 
-- [ ] **AV255 `provenance.scan` and `provenance.atRisk`.** Backfill from cache paths, sidecars,
+- [x] **AV255 `provenance.scan` and `provenance.atRisk`.** Backfill from cache paths, sidecars,
   narrations, Log Notes, generated folders and the FrameAtlas loopback MCP. Add the
   `delivery.preflight` provenance warning.
 - [ ] **AV256 `provenance.restore`, local steps.** Cache, FrameAtlas `local_path`, identity
   search, deterministic replay, non-deterministic replay with `allowLossy`, picker re-pick with
   `allowChrome`. Relink and record how. Tests with fake services; the picker path uses a fake
   agent.
+
+**Progress (13 December 2026).**
+
+- AV255: engine `provenance_scan`. `provenance.scan {items?, write?}` reports per item what it
+  found and how sure it is: `file` (the identity recorded at import), `googlePhotosCache` (the
+  `google-photos/cache/<id>/` folder), `pickerSidecar`, `narration` (a `tts.create` recipe from
+  `Project.narrations`), `logNote` (a `music.generateNeural` recipe from the Log Note and
+  Description, only for a model AutoCut knows), all `certain`; `generatedFolder` (`Generated
+  Audio`, `Generated`, `Narrations`, `Generated Image 3.png`…; `Voice-over Recordings` gives
+  `recorded`) and a unique FrameAtlas match, `likely`; a weak match, `possible`, is reported and
+  not written. `write: true` writes the rest as one undo step. `provenance.atRisk {sequence?}`
+  walks every clip of every track, nests and subclips followed, and lists the media with no
+  deterministic recipe, no source pointer (Google Photos, FrameAtlas, Insta360) and no backup;
+  `lost` counts those already missing, `restorable` lists the missing ones that can come back.
+  `delivery.preflight` has a `provenance` check at the Reflex tier: one finding naming the
+  at-risk items, a warning that never blocks (`provenance: false` skips it).
+- **FrameAtlas is not connected.** AutoCut has no client for FrameAtlas's loopback MCP yet (only
+  `catalog.importEditPlan` takes a handoff). Scan and restore ask the catalogue through the
+  `AssetCatalog` trait (`Session::provenance.catalog`); nothing installs one, and their reports
+  say "not connected". The tests use a fake.
+- For Phase 4 (AV293): the storage-cleanup runbook step in `docs/autocut-agent-guide.md`
+  (`provenance.atRisk` on every project before a folder is removed) was not written here, because
+  that guide was another session's work in progress.
 
 ### Phase 3: back up
 

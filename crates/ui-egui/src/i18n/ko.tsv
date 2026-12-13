@@ -4098,3 +4098,6 @@
 	Download Speech Separation Model	화자 분리 모델 다운로드
 # Clip provenance (provenance.show)
 	Clip Provenance	클립 출처
+# Clip provenance backfill (provenance.scan, provenance.atRisk)
+	Scan Clip Provenance	클립 출처 검사
+	Media at Risk	유실 위험이 있는 미디어

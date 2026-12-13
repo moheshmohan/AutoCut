@@ -4077,3 +4077,6 @@
 	Download Speech Separation Model	Unduh model pemisahan suara
 # Clip provenance (provenance.show)
 	Clip Provenance	Asal-usul klip
+# Clip provenance backfill (provenance.scan, provenance.atRisk)
+	Scan Clip Provenance	Pindai asal-usul klip
+	Media at Risk	Media berisiko

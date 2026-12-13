@@ -4296,3 +4296,6 @@
 	Download Speech Separation Model	下载语音分离模型
 # Clip provenance (provenance.show)
 	Clip Provenance	片段来源
+# Clip provenance backfill (provenance.scan, provenance.atRisk)
+	Scan Clip Provenance	扫描片段来源
+	Media at Risk	有丢失风险的媒体

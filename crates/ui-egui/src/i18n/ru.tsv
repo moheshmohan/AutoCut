@@ -3983,3 +3983,6 @@
 	Download Speech Separation Model	Скачать модель разделения голосов
 # Clip provenance (provenance.show)
 	Clip Provenance	Происхождение клипа
+# Clip provenance backfill (provenance.scan, provenance.atRisk)
+	Scan Clip Provenance	Определить происхождение клипов
+	Media at Risk	Медиафайлы под угрозой

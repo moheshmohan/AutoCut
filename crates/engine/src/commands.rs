@@ -4172,6 +4172,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::ken_burns::commands());
     v.extend(crate::media_date::commands());
     v.extend(crate::provenance::commands());
+    v.extend(crate::provenance_scan::commands());
     v.extend(crate::graphics_counter::commands());
     v.extend(crate::keyboard::commands());
     v.extend(crate::project_panel::commands());

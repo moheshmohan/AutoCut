@@ -685,3 +685,6 @@
 	Download Speech Separation Model	Завантажити модель розділення голосів
 # Clip provenance (provenance.show)
 	Clip Provenance	Походження кліпу
+# Clip provenance backfill (provenance.scan, provenance.atRisk)
+	Scan Clip Provenance	Визначити походження кліпів
+	Media at Risk	Медіафайли під загрозою
