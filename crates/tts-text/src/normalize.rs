@@ -303,9 +303,15 @@ fn parse_money(rest: &str, lang: Lang) -> Option<(Vec<String>, usize)> {
     let skip = symbol.len_utf8();
     let (value, digits, used, minor, had_minor) = parse_amount(rest.get(skip..)?, lang)?;
     if digits > MAX_CARDINAL_DIGITS || has_leading_zero(&value, digits) {
-        // Oversized amounts: every digit, unit-free, no overflow.
-        let all = rest.get(skip..skip + used)?.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
-        let (words, _) = digit_run_as_words(&all);
+        // Oversized amounts: every digit, unit-free, no overflow. The decimal point is spoken, so
+        // the fraction's digits are not read as more digits of the whole amount.
+        let amount = rest.get(skip..skip + used)?;
+        let (whole, frac) = amount.split_once('.').unwrap_or((amount, ""));
+        let (mut words, _) = digit_run_as_words(&whole.chars().filter(char::is_ascii_digit).collect::<String>());
+        if !frac.is_empty() {
+            words.push("point".into());
+            words.extend(digit_run_as_words(frac).0);
+        }
         return Some((words, used + skip));
     }
     let (unit, sub) = money_units(symbol, lang);
@@ -477,7 +483,8 @@ fn parse_time(rest: &str) -> Option<(Vec<Token>, usize)> {
     let mut tokens = time_words(hour, minute);
     let after = rest.get(used..)?;
     for (lit, letter_pair) in [("am", ['a', 'm']), ("pm", ['p', 'm'])] {
-        if after.get(..2).is_some_and(|s| s.eq_ignore_ascii_case(lit)) {
+        // only as a whole word: in "3:30amazing" the letters begin the next word
+        if after.get(..2).is_some_and(|s| s.eq_ignore_ascii_case(lit)) && !peek(after, 2).is_some_and(char::is_alphanumeric) {
             for letter in letter_pair {
                 // Uppercase "A" so it is read as a letter name, not the article.
                 let letter = if letter == 'a' { 'A' } else { letter };
@@ -533,9 +540,10 @@ fn parse_date(rest: &str, lang: Lang) -> Option<(Vec<Token>, usize)> {
         Lang::EnUs => (a, b),
         Lang::EnGb => (b, a),
     };
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
+    // A day the month doesn't have (`2/31/2026`, `2/29/2027`) is not a date; the calendar is
+    // chrono's.
+    let (y, m, d) = (i32::try_from(year).ok()?, u32::try_from(month).ok()?, u32::try_from(day).ok()?);
+    chrono::NaiveDate::from_ymd_opt(y, m, d)?;
     let mut tokens = date_words(month, day, lang);
     tokens.extend(year_words(year, lang));
     Some((tokens, year_end))
@@ -1092,6 +1100,20 @@ fn dotted_abbreviation(lower: &str, rest: &str, used: usize) -> Option<(Vec<Toke
             let capitalised = peek(rest, i).is_some_and(|c| c.is_uppercase());
             vec![Token::Word(if capitalised { "saint".into() } else { "street".into() })]
         }
+        // "No. 5" is "number five", but "I said no. Then…" ends a sentence: read it as
+        // "number" only when a digit follows the dot directly or after one space (a
+        // plain, no-break or narrow no-break one). Two spaces or a line break after a
+        // dot is how a sentence end is typed, so those keep the dot a full stop.
+        "no" => {
+            let gap = match peek(rest, used + 1) {
+                Some(c @ (' ' | '\u{a0}' | '\u{202f}')) => c.len_utf8(),
+                _ => 0,
+            };
+            if !peek(rest, used + 1 + gap).is_some_and(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            vec![Token::Word("number".into())]
+        }
         "vs" => vec![Token::Word("versus".into())],
         "etc" => vec![Token::Word("et cetera".into())],
         _ => {
@@ -1463,6 +1485,10 @@ mod tests {
         assert_eq!(words("9:00 a.m.", Lang::EnUs), "nine A m");
         assert_eq!(words("9:00 PM", Lang::EnUs), "nine p m");
         assert_eq!(words("12:00", Lang::EnUs), "twelve");
+        // a word that only starts with "am" / "pm" keeps its letters
+        assert_eq!(words("3:30amazing", Lang::EnUs), "three thirty amazing");
+        assert_eq!(words("10:00pmish", Lang::EnUs), "ten pmish");
+        assert_eq!(words("3:30pm.", Lang::EnUs), words("3:30 pm.", Lang::EnUs));
     }
 
     #[test]
@@ -1477,6 +1503,17 @@ mod tests {
         assert_eq!(words("9/9/1999", Lang::EnUs), "September ninth nineteen ninety-nine");
         assert_eq!(words("13/7/2026", Lang::EnUs), "thirteen slash seven slash twenty twenty-six");
         assert_eq!(words("10/7/2026.", Lang::EnUs), "October seventh twenty twenty-six |");
+    }
+
+    #[test]
+    fn a_day_the_month_does_not_have_is_not_read_as_a_date() {
+        for (text, lang) in [("2/31/2026", Lang::EnUs), ("4/31/2026", Lang::EnUs), ("2/29/2027", Lang::EnUs), ("31/4/2026", Lang::EnGb)] {
+            let spoken = words(text, lang);
+            // read literally: both slashes spoken, neither pair taken as a fraction
+            assert_eq!(spoken.matches("slash").count(), 2, "{text} read as {spoken:?}");
+        }
+        assert_eq!(words("2/29/2028", Lang::EnUs), "February twenty-ninth twenty twenty-eight");
+        assert_eq!(words("29/2/2028", Lang::EnGb), "the twenty-ninth of February twenty twenty-eight");
     }
 
     #[test]
@@ -1503,6 +1540,20 @@ mod tests {
         // An abbreviation's dot never ends the sentence.
         let tokens = normalize("Call Dr. Smith. Now.", Lang::EnUs).unwrap();
         assert_eq!(flat(&tokens), "Call doctor Smith | Now |");
+    }
+
+    #[test]
+    fn no_before_a_number_reads_as_number_and_does_not_end_the_sentence() {
+        for text in ["No. 5", "no. 5", "NO. 5", "No.5", "No.\u{a0}5", "No.\u{202f}5"] {
+            assert_eq!(flat(&normalize(text, Lang::EnUs).unwrap()), "number five", "{text:?}");
+        }
+        assert_eq!(flat(&normalize("Track No. 3 plays next.", Lang::EnUs).unwrap()), "Track number three plays next |");
+        assert!(words("Nocturne No. 1", Lang::EnGb).ends_with("number one"));
+        // Without a number right after it, the dot after "no" is still a full stop.
+        assert_eq!(flat(&normalize("I said no. Then I left.", Lang::EnUs).unwrap()), "I said no | Then I left |");
+        assert_eq!(flat(&normalize("Yes or no.  5 people voted.", Lang::EnUs).unwrap()), "Yes or no | five people voted |");
+        assert_eq!(flat(&normalize("No.\n5 people voted.", Lang::EnUs).unwrap()), "No | five people voted |");
+        assert_eq!(flat(&normalize("No.", Lang::EnUs).unwrap()), "No |");
     }
 
     #[test]
@@ -1761,5 +1812,15 @@ mod tests {
         );
         // At or below the cap nothing changes: an amount still goes through the amount path.
         assert_eq!(words("$12.50", Lang::EnUs), "twelve dollars and fifty cents");
+    }
+
+    /// An amount read digit by digit keeps its decimal point: the cents are not more digits of it.
+    #[test]
+    fn money_read_digit_by_digit_speaks_its_decimal_point() {
+        for lang in [Lang::EnUs, Lang::EnGb] {
+            assert_eq!(words("$1,234,567,890,123.45", lang), "one two three four five six seven eight nine zero one two three point four five");
+            assert_eq!(words("$05.50", lang), "zero five point five zero");
+            assert_eq!(words("£007", lang), "zero zero seven");
+        }
     }
 }
