@@ -38,6 +38,7 @@
 //! sequences (a composition that others use becomes a nested sequence), media items (linked by path; embedded audio is returned as WAV files for the
 //! caller to write) and markers.
 
+mod classes;
 mod ids;
 mod read;
 pub(crate) mod store;

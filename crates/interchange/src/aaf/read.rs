@@ -113,7 +113,9 @@ struct R<'a> {
 const MAX_NESTING: usize = 16;
 
 pub(crate) fn read(bytes: &[u8], report: &mut Report) -> Result<Document> {
-    let root = store::read(bytes).map_err(|e| Error::Parse { format: "AAF", message: e })?;
+    let mut root = store::read(bytes).map_err(|e| Error::Parse { format: "AAF", message: e })?;
+    // a vendor subclass reads as the built-in class it derives from
+    super::classes::resolve(&mut root);
     let header = root.strong(pid::ROOT_HEADER).ok_or_else(|| Error::Parse { format: "AAF", message: "no header object".into() })?;
     let content = header.strong(pid::CONTENT).ok_or_else(|| Error::Parse { format: "AAF", message: "no content storage".into() })?;
     let mut mobs = HashMap::new();

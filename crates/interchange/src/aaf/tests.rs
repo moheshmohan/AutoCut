@@ -121,6 +121,41 @@ fn the_meta_dictionary_has_its_class_and_type_definition_sets() {
     }
 }
 
+/// A vendor subclass of SourceClip (here two levels deep), defined in the file's meta dictionary,
+/// reads as a SourceClip; classes whose chain never reaches a built-in class, even in a loop,
+/// change nothing (craft-libs cc3b540e95). Before, such clips were read as gaps.
+#[test]
+fn extension_classes_read_as_the_built_in_class_they_derive_from() {
+    let (p, s) = project();
+    let (bytes, _) = export(&p, s, &AafOptions::default()).unwrap();
+    let mut root = store::read(&bytes).unwrap();
+    let (vendor, sub, a, b) = ([0xA1; 16], [0xA2; 16], [0xB1; 16], [0xB2; 16]);
+    let definition = |id: store::Auid, parent: store::Auid| {
+        Obj::new(ids::ul([0x06, 0x0E, 0x2B, 0x34, 0x02, 0x06, 0x01, 0x01, 0x0D, 0x01, 0x01, 0x01, 0x02, 0x01, 0x00, 0x00]))
+            .data_prop(pid::META_IDENTIFICATION, id.to_vec())
+            .with(pid::CLASS_PARENT, Value::Weak(vec![pid::ROOT_META_DICTIONARY, pid::META_CLASS_DEFINITIONS], pid::META_IDENTIFICATION, parent.to_vec()))
+    };
+    let meta = strong_mut(&mut root, pid::ROOT_META_DICTIONARY);
+    objs_mut(meta, pid::META_CLASS_DEFINITIONS).extend([definition(vendor, cls::SOURCE_CLIP), definition(sub, vendor), definition(a, b), definition(b, a)]);
+    let mut renamed = 0;
+    for comp in compositions_mut(strong_mut(&mut root, pid::ROOT_HEADER)) {
+        for slot in objs_mut(comp, pid::SLOTS) {
+            let segment = strong_mut(slot, pid::SEGMENT);
+            if segment.class != cls::SEQUENCE {
+                continue;
+            }
+            for c in objs_mut(segment, pid::COMPONENTS).iter_mut().filter(|c| c.class == cls::SOURCE_CLIP) {
+                c.class = sub;
+                renamed += 1;
+            }
+        }
+    }
+    assert!(renamed > 0);
+    let extended = store::write(&root, filmcraft_cfb::Version::V4).unwrap();
+    let read_clean = |bytes: &[u8]| read::read(bytes, &mut Report::default()).unwrap();
+    assert_eq!(read_clean(&extended), read_clean(&bytes));
+}
+
 #[test]
 fn written_files_have_the_required_structure() {
     let (p, s) = project();
