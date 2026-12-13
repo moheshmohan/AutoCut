@@ -139,6 +139,11 @@ OMF carries no video at all.
   nested compositions tagged top-level) reads back as the same edit; mixed-rate clip starts on
   disk and read back from our own, another application's and an older FilmCraft file; master
   names on unnamed clips; relative locator URLs; flattened selectors and nested scopes reported.
+  Audio sample rates: an edit whose sound slots run at the picture rate takes the rate most of its
+  sound media play at; a WAVE or AIFC descriptor's summary (RIFF, RF64 or BW64, the format chunk
+  alone) gives its media's rate; a whole rate stored unreduced (88200/2) is 44.1 kHz on a slot or
+  a descriptor; a picture-rate SampleRate (30000/1001) or a nested sequence's assumed rate does not
+  vote; with no rate anywhere 48 kHz is assumed and the report says so (craft-libs, AV389).
 - `src/common.rs` (`scaled_saturates`) and `tests/edl.rs`: a duration read from a file times an integral speed saturates
   instead of overflowing (an EDL with a record-out timecode of 2147483647 hours and an `M2` speed change panicked).
 - `src/omf/tests.rs`: the Bento label and TOC, the required properties of every OMF class

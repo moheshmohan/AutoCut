@@ -824,3 +824,200 @@ fn an_absurd_composition_start_timecode_is_reset() {
     // the sequence exports again
     export(&imported.project, imported.sequences[0], &AafOptions::default()).unwrap();
 }
+
+// ---- audio sample rates (craft-libs afb02f5693, 267600721c, 34b973c9ff, e3d4067b83, 897e28f6ca,
+// bd521f51c1)
+
+/// [`project`]'s edit with its sound media at `media_rate` and its sound slots clocked at 25 fps,
+/// with no sample-rate tag, as an editor other than FilmCraft writes it.
+fn picture_clocked_sound(media_rate: u32) -> Obj {
+    let (p, s) = project();
+    let (bytes, _) = export(&p, s, &AafOptions::default()).unwrap();
+    let mut doc = read::read(&bytes, &mut Report::default()).unwrap();
+    for source in doc.sources.iter_mut().filter(|s| s.kind == comp::CKind::Sound) {
+        source.sample_rate = media_rate;
+    }
+    doc.compositions[0].sample_rate = 25;
+    let mut root = store::read(&write::write(&doc, filmcraft_cfb::Version::V4, &mut Report::default()).unwrap()).unwrap();
+    let header = strong_mut(&mut root, pid::ROOT_HEADER);
+    as_if_written_elsewhere(header);
+    for c in compositions_mut(header) {
+        c.props.retain(|(p, _)| *p != pid::MOB_USER_COMMENTS);
+    }
+    root
+}
+
+/// The descriptor of the sound file mob below `root`.
+fn sound_descriptor(root: &mut Obj) -> &mut Obj {
+    let content = strong_mut(strong_mut(root, pid::ROOT_HEADER), pid::CONTENT);
+    let file = objs_mut(content, pid::MOBS).iter_mut().find(|m| m.strong(pid::ESSENCE_DESCRIPTION).is_some_and(|d| d.class == cls::PCM_DESCRIPTOR)).unwrap();
+    strong_mut(file, pid::ESSENCE_DESCRIPTION)
+}
+
+/// Make the sound descriptor a WAVE descriptor: no AudioSamplingRate, a picture-rate SampleRate,
+/// and `summary` as the media file's header.
+fn as_wave_descriptor(d: &mut Obj, summary: Vec<u8>) {
+    d.class = cls::WAVE_DESCRIPTOR;
+    d.props.retain(|(p, _)| ![pid::AUDIO_SAMPLING_RATE, pid::CHANNELS, pid::QUANTIZATION_BITS, pid::BLOCK_ALIGN, pid::AVERAGE_BPS, pid::LOCKED].contains(p));
+    d.set(pid::SAMPLE_RATE, Value::Data(store::rational(25, 1)));
+    d.set(pid::FILE_LENGTH, Value::Data(2500i64.to_le_bytes().to_vec()));
+    d.set(pid::WAVE_SUMMARY, Value::Data(summary));
+}
+
+fn read_with_report(root: &Obj) -> (comp::Document, Report) {
+    let mut report = Report::default();
+    let doc = read::read(&store::write(root, filmcraft_cfb::Version::V4).unwrap(), &mut report).unwrap();
+    (doc, report)
+}
+
+fn sound_rate(doc: &comp::Document) -> u32 {
+    doc.sources.iter().find(|s| s.kind == comp::CKind::Sound).unwrap().sample_rate
+}
+
+/// Sound slots clocked at the picture rate with no sample-rate tag were read at 48 kHz whatever
+/// the media: the edit now takes the rate most of its sound clips' media play at.
+#[test]
+fn sound_slots_at_the_picture_rate_take_the_sample_rate_of_their_media() {
+    let (doc, report) = read_with_report(&picture_clocked_sound(44_100));
+    assert!(!report.mentions("48 kHz assumed"), "{report}");
+    assert_eq!(doc.compositions[0].sample_rate, 44_100);
+}
+
+/// A WAVE descriptor has no AudioSamplingRate: its summary, the media file's own header, says the
+/// rate, even when its SampleRate is the picture rate; also when the summary ends after its format
+/// chunk, and in an RF64 or BW64 container.
+#[test]
+fn a_wave_summary_gives_the_media_sample_rate() {
+    let whole = crate::wav::wav_header(0, 2, 96_000, 24);
+    let data = whole.windows(4).position(|w| w == b"data").unwrap();
+    let mut rf64 = whole.clone();
+    rf64[..4].copy_from_slice(b"RF64");
+    let mut bw64 = whole.clone();
+    bw64[..4].copy_from_slice(b"BW64");
+    for (what, summary) in [("RIFF", whole.clone()), ("no data chunk", whole[..data].to_vec()), ("RF64", rf64), ("BW64", bw64)] {
+        let mut root = picture_clocked_sound(44_100);
+        as_wave_descriptor(sound_descriptor(&mut root), summary);
+        let (doc, report) = read_with_report(&root);
+        assert!(!report.mentions("48 kHz assumed"), "{what}: {report}");
+        assert_eq!(sound_rate(&doc), 96_000, "{what}");
+        assert_eq!(doc.compositions[0].sample_rate, 96_000, "{what}");
+    }
+}
+
+/// An AIFC descriptor's summary gives the rate from its COMM chunk's extended float.
+#[test]
+fn an_aifc_summary_gives_the_media_sample_rate() {
+    let mut root = picture_clocked_sound(44_100);
+    let d = sound_descriptor(&mut root);
+    as_wave_descriptor(d, Vec::new());
+    d.class = cls::AIFC_DESCRIPTOR;
+    d.props.retain(|(p, _)| *p != pid::WAVE_SUMMARY);
+    d.set(pid::AIFC_SUMMARY, Value::Data(crate::wav::aiff_header(0, 2, 88_200, 16)));
+    let (doc, _) = read_with_report(&root);
+    assert_eq!(sound_rate(&doc), 88_200);
+    assert_eq!(doc.compositions[0].sample_rate, 88_200);
+}
+
+/// A SampleRate at a picture rate such as 30000/1001 is not taken for the media's sample rate
+/// (it read as 30000 Hz and could become the edit's rate); with nothing else to go by the edit is
+/// read at 48 kHz, and the report says it was assumed.
+#[test]
+fn a_picture_rate_sample_rate_is_not_an_audio_rate() {
+    let mut root = picture_clocked_sound(44_100);
+    let d = sound_descriptor(&mut root);
+    d.props.retain(|(p, _)| *p != pid::AUDIO_SAMPLING_RATE);
+    d.set(pid::SAMPLE_RATE, Value::Data(store::rational(30_000, 1001)));
+    let (doc, report) = read_with_report(&root);
+    assert_eq!(doc.compositions[0].sample_rate, 48_000);
+    assert!(report.mentions("48 kHz assumed"), "{report}");
+    // with no rate anywhere, the same
+    let (doc, report) = read_with_report(&picture_clocked_sound(25));
+    assert_eq!(doc.compositions[0].sample_rate, 48_000);
+    assert!(report.mentions("48 kHz assumed"), "{report}");
+}
+
+/// A whole rate stored unreduced, such as 88200/2, is that many samples a second: on a descriptor
+/// (it read as 88200) and on a sound slot (it fell through to the 48 kHz default).
+#[test]
+fn an_unreduced_whole_sample_rate_is_an_audio_rate() {
+    let mut root = picture_clocked_sound(44_100);
+    let d = sound_descriptor(&mut root);
+    d.props.retain(|(p, _)| *p != pid::AUDIO_SAMPLING_RATE);
+    d.set(pid::SAMPLE_RATE, Value::Data(store::rational(88_200, 2)));
+    let (doc, report) = read_with_report(&root);
+    assert!(!report.mentions("48 kHz assumed"), "{report}");
+    assert_eq!(sound_rate(&doc), 44_100);
+    assert_eq!(doc.compositions[0].sample_rate, 44_100);
+
+    let mut root = picture_clocked_sound(25);
+    for comp in compositions_mut(strong_mut(&mut root, pid::ROOT_HEADER)) {
+        for slot in objs_mut(comp, pid::SLOTS) {
+            if slot.strong(pid::SEGMENT).is_some_and(|g| g.weak_key(pid::DATA_DEFINITION) == Some(&ddef::SOUND[..])) {
+                slot.set(pid::EDIT_RATE, Value::Data(store::rational(88_200, 2)));
+            }
+        }
+    }
+    let (doc, _) = read_with_report(&root);
+    assert_eq!(doc.compositions[0].sample_rate, 44_100);
+}
+
+/// A nested sequence with no known sample rate is read at an assumed 48 kHz, but that guess
+/// doesn't outvote the 44.1 kHz media its parent's own sound clips play.
+#[test]
+fn a_nested_sequence_with_an_assumed_rate_does_not_set_its_parents_rate() {
+    use crate::comp::{CClip, CItem, CKind, CTrack, Composition, Source};
+    let r = FrameRate::FPS_25;
+    let source = |key: &str, path: Option<&str>, sample_rate: u32, nested: Option<usize>| Source {
+        key: key.into(),
+        name: path.unwrap_or("S").into(),
+        kind: CKind::Sound,
+        path: path.map(Into::into),
+        channel: None,
+        channels: 2,
+        file_channels: 2,
+        width: 0,
+        height: 0,
+        frame_rate: r,
+        sample_rate,
+        bits: 16,
+        length: r.tick_of(100),
+        offset: Tick::ZERO,
+        start_tc: None,
+        tc_rate: r,
+        embedded: None,
+        markers: Vec::new(),
+        nested,
+    };
+    let clip =
+        |source: usize, start: i64, len: i64| CItem::Clip(CClip { len: r.tick_of(len), source, start: r.tick_of(start), gain: None, name: String::new() });
+    let composition = |name: &str, items: Vec<CItem>| Composition {
+        name: name.into(),
+        rate: r,
+        sample_rate: 25,
+        width: 1920,
+        height: 1080,
+        start_tc: 0,
+        drop: false,
+        tracks: vec![CTrack { kind: CKind::Sound, name: "A1".into(), number: 1, channels: 2, items }],
+        markers: Vec::new(),
+    };
+    // "S" plays media whose only rate is the picture rate, so its own rate is assumed; "Outer"
+    // plays the 44.1 kHz media once and "S" twice
+    let media = source("item:1", Some("/m/a.wav"), 44_100, None);
+    let unknown = source("item:2", Some("/m/b.wav"), 25, None);
+    let mut nest = source("seq:2", None, 25, Some(0));
+    nest.length = r.tick_of(40);
+    let inner = composition("S", vec![clip(1, 0, 40)]);
+    let outer = composition("Outer", vec![clip(0, 0, 20), clip(2, 0, 20), clip(2, 20, 20)]);
+    let doc = comp::Document { compositions: vec![outer], sources: vec![media, unknown, nest], nested: vec![inner] };
+    let mut root = store::read(&write::write(&doc, filmcraft_cfb::Version::V4, &mut Report::default()).unwrap()).unwrap();
+    let header = strong_mut(&mut root, pid::ROOT_HEADER);
+    as_if_written_elsewhere(header);
+    for c in compositions_mut(header) {
+        c.props.retain(|(p, _)| *p != pid::MOB_USER_COMMENTS);
+    }
+    let (doc, report) = read_with_report(&root);
+    assert_eq!(doc.nested.len(), 1, "{report}");
+    assert!(report.mentions("48 kHz assumed"), "the nested sequence's rate is assumed: {report}");
+    assert_eq!(doc.compositions[0].sample_rate, 44_100, "{report}");
+}
