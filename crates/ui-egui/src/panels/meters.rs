@@ -6,10 +6,23 @@ use egui::{Align2, Rect, pos2, vec2};
 use crate::FilmcraftApp;
 use crate::theme::Tokens;
 
+/// Whether the Audio Meters panel is the front tab of its group, in the dock or a floating window.
+fn audio_meters_shown(app: &FilmcraftApp) -> bool {
+    use crate::dock::PanelKind;
+    app.ui.dock.is_visible(PanelKind::AudioMeters) || app.ui.floating.iter().any(|g| g.panels.get(g.active) == Some(&PanelKind::AudioMeters))
+}
+
 /// Feed the loudness meter with exactly the programme audio played since the last frame
 /// (consecutive, non-overlapping blocks, so gating and integration are correct). Seeks reset it.
 pub(crate) fn feed_loudness(app: &mut FilmcraftApp) {
     if !app.playback.playing {
+        return;
+    }
+    // Nobody reads the loudness while the Audio Meters panel is not in front (docked or floating):
+    // skip the re-mix on the UI thread, and drop the meter so its next reading starts fresh instead
+    // of integrating across the gap.
+    if !audio_meters_shown(app) {
+        app.loudness = None;
         return;
     }
     let Some(seq) = app.session.active_sequence() else { return };
@@ -215,6 +228,26 @@ mod tests {
         })
         .textures_delta
         .clear();
+    }
+
+    /// While the Audio Meters are not the front tab anywhere, playback doesn't re-mix the audio on
+    /// the UI thread for the loudness readout, and the meter starts fresh when they are shown again.
+    #[test]
+    fn hidden_meters_take_no_loudness_reading() {
+        let mut session = filmcraft_engine::Session::default();
+        session.execute("file.openDemoProject", serde_json::json!({})).unwrap();
+        let mut app = FilmcraftApp::new(session);
+        if !audio_meters_shown(&app) {
+            app.ui.dock.activate(crate::dock::PanelKind::AudioMeters);
+        }
+        assert!(audio_meters_shown(&app), "the default layout shows the meters");
+        app.playback.playing = true;
+        feed_loudness(&mut app);
+        assert!(app.loudness.is_some(), "shown: the meter starts");
+        app.ui.dock.close(crate::dock::PanelKind::AudioMeters);
+        assert!(!audio_meters_shown(&app));
+        feed_loudness(&mut app);
+        assert!(app.loudness.is_none(), "hidden: no meter, so no re-mix");
     }
 
     const STEREO: [&str; 2] = ["L", "R"];
