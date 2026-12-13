@@ -379,9 +379,19 @@ have no identity, so relinking them skips the fingerprint check.
   relative too (`../../Volumes/Drive/b.mov`). At open every stored path is resolved to its
   file, so the session holds absolute paths; a project written by an older build (absolute
   paths) opens and resolves exactly as before. Interchange exports (FCP XML, EDL, AAF, ALE…)
-  write the resolved absolute files, since other apps open them. A project file moved on its
-  own, without its media, finds that media missing until Link Media reconnects it (an older
-  build's absolute paths kept working there).
+  write the resolved absolute files, since other apps open them.
+- **Relative and saved locations** (upstream #5568). For each path stored relative, the file also
+  keeps the file's absolute path (`project.saved_media_paths`, by media item). Opening tries both
+  and uses the first that names a regular file, so a project file copied away from its media,
+  such as a template duplicated for each video, still finds it. The preference
+  `media.findMedia` picks the order: `relativeFirst` (the default) or `savedLocationFirst`
+  (`prefs.set`; it has no Settings row yet). It matters only when both paths name a file, for
+  example a template folder copied whole while the original is still in place: relative first
+  uses the copy's media. Both paths follow the stored-path rules above. The saved paths are used
+  up at open, so a loaded project holds none. The field is optional and needs no schema step: a
+  build that does not know it opens the file and only loses the fallback. A file saved before
+  this has relative paths only; a copy of one that has lost its media needs Link Media once, and
+  saving it again stores both.
 
 ### Link Media
 

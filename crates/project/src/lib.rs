@@ -1590,6 +1590,23 @@ pub struct Project {
     /// default ([`taste::Taste`]). Schema v17.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taste: Option<taste::Taste>,
+    /// Where media and proxy files were when the project was saved, by media item: the absolute
+    /// path of each one the file stores relative to itself. Opening tries both, in the order
+    /// Settings ▸ Media ▸ Find media picks, so a project file copied away from its media still
+    /// finds it. Written on save and used up on open, so a loaded project has none. Builds that
+    /// don't know it ignore it, which costs only the fallback (no schema step).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub saved_media_paths: BTreeMap<ItemId, SavedMediaPaths>,
+}
+
+/// The absolute paths a project file keeps beside a media item's relative ones
+/// ([`Project::saved_media_paths`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedMediaPaths {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
 }
 
 /// How a sequence is shown in the Timeline panel: its zoom, scroll position and track heights.
@@ -1729,6 +1746,7 @@ impl Project {
             scenes: BTreeMap::new(),
             motion_tracks: BTreeMap::new(),
             taste: None,
+            saved_media_paths: BTreeMap::new(),
         }
     }
 

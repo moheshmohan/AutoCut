@@ -283,6 +283,9 @@ pub struct MediaPrefs {
     pub create_folder_for_imported_projects: bool,
     pub auto_hide_dependent_clips: bool,
     pub import_image_sequences: bool,
+    /// "Find media": which saved path of a media file a project tries first when it opens,
+    /// `relativeFirst` | `savedLocationFirst` ([`crate::doc_path::FindMedia`]).
+    pub find_media: String,
     pub refresh_growing_files: bool,
     pub resume_growing_playback: bool,
     pub growing_refresh_seconds: u32,
@@ -307,6 +310,7 @@ impl Default for MediaPrefs {
             create_folder_for_imported_projects: false,
             auto_hide_dependent_clips: false,
             import_image_sequences: false,
+            find_media: "relativeFirst".into(),
             refresh_growing_files: true,
             resume_growing_playback: false,
             growing_refresh_seconds: 60,
