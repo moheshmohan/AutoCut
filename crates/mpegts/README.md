@@ -31,7 +31,9 @@ let au: Vec<u8> = file.read_unit(&bytes, v, 0)?;      // the first access unit
   arrival timestamp) and 204-byte packets; the packet size is sniffed from five consecutive sync
   bytes. Lost sync resynchronises on the next aligned run. PSI sections are reassembled across
   packets and checked with the MPEG CRC-32; the first program of the PAT is demuxed. Continuity
-  counter errors, CRC errors and resyncs are reported as warnings.
+  counter errors, CRC errors and resyncs are reported as warnings. A PES header split across two
+  packets is reassembled, and a unit whose data starts in the second packet skips the header's
+  tail there when it is read.
 - **Program streams**: MPEG-2 and MPEG-1 packs, system headers, the program stream map (stream
   types for elementary stream ids), padding, private stream 2 (DVD navigation) skipped, private
   stream 1 split by sub-stream id. Garbage resynchronises on the next pack or PES start code,

@@ -608,7 +608,10 @@ pub(crate) fn scan<S: ByteSource + ?Sized>(src: &S, packet_size: usize, sync_off
                 let dts = h.dts.map(|t| unwrap.unwrap(t));
                 e.split.pes_start(pts, dts);
             }
-            e.split.feed(pos, bytes);
+            // a packet that ends a PES header started in an earlier packet: the reader takes this
+            // packet's payload as it is, so the header bytes in front of the data are skipped there
+            let header = if pk.pusi { 0 } else { pk.payload.len().saturating_sub(bytes.len()) };
+            e.split.feed_after(pos, u32::try_from(header).unwrap_or(u32::MAX), bytes);
         }
         // `p >= 1` here (the loop ran at least once or `resync` moved past the failed packet)
         off += p.max(1) as u64;

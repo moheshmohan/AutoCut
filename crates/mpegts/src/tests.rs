@@ -1034,6 +1034,47 @@ fn h264_recovery_point_is_a_random_access_point() {
     assert!(!f.streams[0].units[0].key);
 }
 
+/// A PES header that starts in one transport packet and ends in the next: the unit's data begins
+/// in the second packet, where the reader restarts and takes the payload as it is, so the end of
+/// the header came back as the unit's first bytes (an MPEG audio frame or an H.264 access unit
+/// started with header bytes). craft-libs 753ed305da; craft's test uses AV1 and Opus in TS, which
+/// the fork's TS reader does not map, so MPEG audio and H.264 stand in.
+#[test]
+fn a_unit_after_a_pes_header_split_across_packets_reads_without_the_header() {
+    // the first five header bytes in the unit start, the rest of the header and the data in the
+    // packets after it
+    let split = |mux: &mut TsMux, pid: u16, first: &[u8]| {
+        mux.packet(pid, true, &first[..5]);
+        let mut rest = &first[5..];
+        while !rest.is_empty() {
+            let n = mux.packet(pid, false, rest);
+            rest = &rest[n..];
+        }
+    };
+    // MPEG audio frames are found in the PES payload: the first one starts in the packet that
+    // ends the header, the second in a later packet
+    let mut mux = TsMux::new(false);
+    mux.psi(&[(0x03, 0x1100)]);
+    let frames = [mp2_frame(1), mp2_frame(2)];
+    split(&mut mux, 0x1100, &pes(0xC0, Some(3600), None, &frames.concat(), true));
+    mux.pes(0x1100, &pes(0xC0, Some(7200), None, &mp2_frame(3), true));
+    let f = open(&mux.out).unwrap();
+    assert_eq!(f.streams[0].units.len(), 3);
+    for (i, frame) in frames.iter().enumerate() {
+        assert_eq!(f.read_unit(&mux.out, 0, i).unwrap(), *frame, "audio unit {i}");
+    }
+    // H.264: the first access unit starts right after the header, in the second packet
+    let mut mux = TsMux::new(false);
+    mux.psi(&[(0x1B, 0x1011)]);
+    let (idr, p) = (h264_idr(300), h264_p(250));
+    split(&mut mux, 0x1011, &pes(0xE0, Some(90_000), None, &idr, false));
+    mux.pes(0x1011, &pes(0xE0, Some(93_600), None, &p, false));
+    let f = open(&mux.out).unwrap();
+    assert_eq!(f.streams[0].units.len(), 2);
+    assert_eq!(f.read_unit(&mux.out, 0, 0).unwrap(), idr);
+    assert_eq!(f.read_unit(&mux.out, 0, 1).unwrap(), p);
+}
+
 #[test]
 fn h264_intra_refresh_recovery_point_is_not_a_random_access_point() {
     // recovery_frame_cnt 1 (ue(v) "010"): decoding from here shows broken pictures
