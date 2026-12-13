@@ -27,44 +27,23 @@ fn cyclic_subclips_do_not_stack_overflow_on_any_interchange_export() {
         ItemKind::Subclip { parent: media_id, range: TimeRange::new(r.tick_of(0), r.tick_of(100)), restrict_trims: false },
         None,
     );
-    let sub2 = p.add_item(
-        "Sub 2",
-        Label::Iris,
-        ItemKind::Subclip { parent: sub1, range: TimeRange::new(r.tick_of(10), r.tick_of(50)), restrict_trims: false },
-        None,
-    );
+    let sub2 =
+        p.add_item("Sub 2", Label::Iris, ItemKind::Subclip { parent: sub1, range: TimeRange::new(r.tick_of(10), r.tick_of(50)), restrict_trims: false }, None);
 
     // 2. Self-referencing subclip (direct cycle)
-    let self_cycle = p.add_item(
-        "Self Cycle",
-        Label::Iris,
-        ItemKind::Subclip { parent: ItemId(99999), range: TimeRange::default(), restrict_trims: false },
-        None,
-    );
-    p.item_mut(self_cycle).unwrap().kind = ItemKind::Subclip {
-        parent: self_cycle,
-        range: TimeRange::new(Tick::ZERO, r.tick_of(50)),
-        restrict_trims: false,
-    };
+    let self_cycle =
+        p.add_item("Self Cycle", Label::Iris, ItemKind::Subclip { parent: ItemId(99999), range: TimeRange::default(), restrict_trims: false }, None);
+    p.item_mut(self_cycle).unwrap().kind = ItemKind::Subclip { parent: self_cycle, range: TimeRange::new(Tick::ZERO, r.tick_of(50)), restrict_trims: false };
 
     // 3. Mutual cycle (A -> B -> A)
-    let cycle_a = p.add_item(
-        "Cycle A",
-        Label::Iris,
-        ItemKind::Subclip { parent: ItemId(99999), range: TimeRange::default(), restrict_trims: false },
-        None,
-    );
+    let cycle_a = p.add_item("Cycle A", Label::Iris, ItemKind::Subclip { parent: ItemId(99999), range: TimeRange::default(), restrict_trims: false }, None);
     let cycle_b = p.add_item(
         "Cycle B",
         Label::Iris,
         ItemKind::Subclip { parent: cycle_a, range: TimeRange::new(Tick::ZERO, r.tick_of(50)), restrict_trims: false },
         None,
     );
-    p.item_mut(cycle_a).unwrap().kind = ItemKind::Subclip {
-        parent: cycle_b,
-        range: TimeRange::new(Tick::ZERO, r.tick_of(50)),
-        restrict_trims: false,
-    };
+    p.item_mut(cycle_a).unwrap().kind = ItemKind::Subclip { parent: cycle_b, range: TimeRange::new(Tick::ZERO, r.tick_of(50)), restrict_trims: false };
 
     // 4. Overly deep subclip chain (> 16 levels)
     let mut deep_parent = media_id;
