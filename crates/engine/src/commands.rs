@@ -1980,6 +1980,7 @@ fn build() -> Vec<CommandSpec> {
             crate::motion_track::poll(s);
             crate::redact::poll(s);
             crate::scenes::poll(s);
+            crate::provenance_restore::poll(s);
             Ok(Value::Array(s.jobs.iter().map(|j| crate::export_tools::job_json(s, j)).collect()))
         }),
         query!("perf.stats", "Performance Statistics", "{}", |s, _| Ok(crate::perf::stats(s))),
@@ -4173,6 +4174,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::media_date::commands());
     v.extend(crate::provenance::commands());
     v.extend(crate::provenance_scan::commands());
+    v.extend(crate::provenance_restore::commands());
     v.extend(crate::graphics_counter::commands());
     v.extend(crate::keyboard::commands());
     v.extend(crate::project_panel::commands());

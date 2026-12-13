@@ -237,6 +237,9 @@ fn app_creator(launch: Launch, graphics: graphics::GraphicsStart, created: Arc<A
         session.insta360 = Some(filmcraft_insta360::engine_host());
         // photos.locations: places read from the Google Photos page by the screen agent
         session.photo_locations.locator = Some(filmcraft_automation::locations::locator());
+        // provenance.restore {allowChrome}: a missing clip's Google Photos source picked again
+        // by the picker agent
+        session.provenance.repicker = Some(filmcraft_automation::repick::repicker());
         // Export ▸ Upload to YouTube, over the channels connected with `filmcraft-cli youtube auth`
         session.youtube.publisher = Some(filmcraft_youtube::engine_publisher());
         // Export ▸ Destinations ▸ Instagram Reel, over the account of `filmcraft-cli instagram auth`

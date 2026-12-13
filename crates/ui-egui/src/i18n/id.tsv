@@ -4080,3 +4080,5 @@
 # Clip provenance backfill (provenance.scan, provenance.atRisk)
 	Scan Clip Provenance	Pindai asal-usul klip
 	Media at Risk	Media berisiko
+# Clip provenance restore (provenance.restore)
+	Restore Missing Media	Pulihkan media yang hilang

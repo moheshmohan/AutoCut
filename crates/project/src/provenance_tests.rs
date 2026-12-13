@@ -51,6 +51,7 @@ fn full() -> Provenance {
         }),
         copies: vec![DerivedCopy { kind: "upscaled".into(), path: Some("/media/clip (upscaled).mp4".into()), file: None, recipe: None }],
         backup: vec![BackupEntry { service: Some("googlePhotos".into()), media_item_id: Some("made-up-backup".into()), ..Default::default() }],
+        restored: Some(Restored { method: "search".into(), exact: true, at: Some("2026-12-13T10:00:00Z".into()), path: Some("/media/moved/clip.mp4".into()) }),
         extra: BTreeMap::new(),
     }
 }
@@ -258,6 +259,28 @@ fn items_merge_and_a_newer_or_broken_record_is_handled() {
     let issues = merge_into_item(&mut it, Provenance::new(Origin::Generated)).unwrap();
     assert_eq!(issues.len(), 1);
     assert_eq!(of_item(&it).unwrap().unwrap().record.origin, Some(Origin::Generated));
+}
+
+/// How an item was restored is replaced by the next restore, capped, and a hostile value is
+/// dropped and said without losing the rest.
+#[test]
+fn a_restore_is_recorded_replaced_and_checked() {
+    let mut r = full();
+    r.merge(Provenance { restored: Some(Restored { method: "picker".into(), exact: false, ..Default::default() }), ..Default::default() });
+    let back = parse(&r.to_metadata().unwrap()).unwrap().record;
+    assert_eq!(back.restored, Some(Restored { method: "picker".into(), exact: false, at: None, path: None }));
+    assert!(back.recipe.is_some(), "the rest stays");
+    let long =
+        json!({"format": FORMAT, "version": 1, "restored": {"method": "m".repeat(MAX_TEXT_CHARS * 3), "exact": true, "path": "p".repeat(MAX_TEXT_CHARS + 1)}})
+            .to_string();
+    let r = parse(&long).unwrap().record.restored.unwrap();
+    assert_eq!((r.method.chars().count(), r.path.unwrap().chars().count(), r.exact), (MAX_TEXT_CHARS, MAX_TEXT_CHARS, true));
+    for bad in [json!("search"), json!({"exact": "yes"}), json!([1]), json!({"method": 7})] {
+        let text = json!({"format": FORMAT, "version": 1, "origin": "local", "restored": bad}).to_string();
+        let p = parse(&text).unwrap();
+        assert_eq!((p.record.restored.as_ref(), p.record.origin.clone()), (None, Some(Origin::Local)), "{bad}");
+        assert_eq!(p.issues.len(), 1, "{bad}");
+    }
 }
 
 #[test]

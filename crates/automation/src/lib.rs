@@ -15,6 +15,7 @@ pub mod control_token;
 pub mod locations;
 pub mod long_job;
 pub mod photos;
+pub mod repick;
 pub mod server;
 pub mod template_fetch;
 

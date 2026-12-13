@@ -1072,6 +1072,9 @@ impl Backend {
         // `photos.locations` (also over MCP): places read from the Google Photos page by the
         // screen agent (Chrome, the local vision model, the `chrome` lock)
         s.photo_locations.locator = Some(filmcraft_automation::locations::locator());
+        // `provenance.restore {allowChrome}` (also over MCP): a missing clip's Google Photos
+        // source picked again by the picker agent (Chrome, the `chrome` lock)
+        s.provenance.repicker = Some(filmcraft_automation::repick::repicker());
         // `youtube.*` (also over MCP): the channels connected with `youtube auth`
         s.youtube.publisher = Some(filmcraft_youtube::engine_publisher());
         // `instagram.*` (also over MCP): the account connected with `instagram auth` / `token`

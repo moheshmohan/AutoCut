@@ -4299,3 +4299,5 @@
 # Clip provenance backfill (provenance.scan, provenance.atRisk)
 	Scan Clip Provenance	扫描片段来源
 	Media at Risk	有丢失风险的媒体
+# Clip provenance restore (provenance.restore)
+	Restore Missing Media	恢复缺失的媒体

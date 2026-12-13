@@ -4110,3 +4110,5 @@
 # Clip provenance backfill (provenance.scan, provenance.atRisk)
 	Scan Clip Provenance	Verificar a procedência dos clipes
 	Media at Risk	Mídia em risco
+# Clip provenance restore (provenance.restore)
+	Restore Missing Media	Restaurar mídia ausente

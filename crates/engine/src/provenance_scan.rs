@@ -173,6 +173,19 @@ pub struct ProvenanceState {
     pub catalog: Option<Arc<dyn AssetCatalog>>,
     /// The Google Photos picker's download cache (None: `<data>/google-photos/cache`).
     pub cache_root: Option<PathBuf>,
+    /// Folders `provenance.restore` searches when it is given no `roots` (None: the user's media
+    /// folders: Movies, Videos, Pictures, Music, Downloads, Desktop).
+    pub media_roots: Option<Vec<PathBuf>>,
+    /// What makes a recipe's media again (None: [`crate::provenance_restore::SessionReplayer`]).
+    pub replayer: Option<Arc<dyn crate::provenance_restore::Replayer>>,
+    /// The project's backup album (AV290; None: that step is skipped).
+    pub backup: Option<Arc<dyn crate::provenance_restore::BackupSource>>,
+    /// The Google Photos picker agent, for picking a source again (None: not in this app).
+    pub repicker: Option<Arc<dyn crate::provenance_restore::Repicker>>,
+    /// Restore jobs not applied yet, the items each one skipped, and the reports of finished ones.
+    pub restores: Vec<crate::provenance_restore::PendingRestore>,
+    pub skipped: std::collections::HashMap<u64, Vec<Value>>,
+    pub finished: std::collections::BTreeMap<u64, Value>,
 }
 
 impl ProvenanceState {

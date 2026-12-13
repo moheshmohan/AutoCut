@@ -323,22 +323,22 @@ pub fn apply_remap(path: &str, from: &str, to: &str) -> Option<String> {
 }
 
 /// One planned relink: item → (new path, checked candidate).
-struct Plan {
-    item: ItemId,
-    cand: Candidate,
+pub(crate) struct Plan {
+    pub(crate) item: ItemId,
+    pub(crate) cand: Candidate,
 }
 
 fn script_users(s: &Session, media: ItemId) -> Vec<ItemId> {
     s.project.items.keys().copied().filter(|source| s.project.resolve_media(*source).is_some_and(|(root, _, _)| root == media)).collect()
 }
 
-fn needs_script_review(s: &Session, media: ItemId, identity: Option<MediaIdentity>) -> bool {
+pub(crate) fn needs_script_review(s: &Session, media: ItemId, identity: Option<MediaIdentity>) -> bool {
     let users = script_users(s, media);
     s.project.items.values().filter_map(|item| item.as_script()).any(|doc| doc.unverified_marked_takes(&users, identity) > 0)
 }
 
 /// Apply planned relinks as one undo step.
-fn apply(s: &mut Session, plans: Vec<Plan>, align_timecode: bool, confirmed_item: Option<ItemId>, label: &str) -> Result<Vec<Value>> {
+pub(crate) fn apply(s: &mut Session, plans: Vec<Plan>, align_timecode: bool, confirmed_item: Option<ItemId>, label: &str) -> Result<Vec<Value>> {
     // A Script take, like a sequence clip, refers to a Project item. Resolve all subclips
     // before changing any media so both direct and nested references are checked together.
     let script_sources: Vec<_> = plans

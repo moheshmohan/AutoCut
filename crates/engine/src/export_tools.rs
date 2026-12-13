@@ -707,7 +707,7 @@ impl ExportQueue {
 
 /// A `jobs.list` entry: [`crate::Job::to_json`], plus `offlineMedia` for an export job,
 /// `upload` (the new media item) for a Google Photos upload, `showcase` (what it made) for an
-/// AutoCut showcase job, `youtube` (the channel connected, the video uploaded) for a YouTube
+/// AutoCut showcase job, `restore` (the report) for a `provenance.restore`, `youtube` (the channel connected, the video uploaded) for a YouTube
 /// job, `instagram` (the account connected, the Reel published) for an Instagram job, `recipe` (each step, how it went) for a recipe run and `review` (the comments a
 /// wait returned) for a review wait, so callers that poll a job (the
 /// bridge, MCP long jobs) can report it like the blocking command does.
@@ -790,6 +790,9 @@ pub(crate) fn job_json(s: &Session, j: &crate::Job) -> Value {
     }
     if crate::recipes::is_job(s, j.id) {
         v["recipe"] = crate::recipes::outcome_json(s, j.id);
+    }
+    if let Some(r) = crate::provenance_restore::outcome_json(s, j.id) {
+        v["restore"] = r;
     }
     v
 }

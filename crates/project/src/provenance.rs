@@ -26,6 +26,8 @@
 //!   removed object, the room's echo taken out, separated voices), each with its own recipe whose
 //!   `inputs` name the item by fingerprint.
 //! - `backup`: where the item was backed up.
+//! - `restored`: how its file was last brought back after it went missing (`provenance.restore`):
+//!   the method and whether the result is bit-exact.
 //!
 //! **Hostile input.** The value comes from project files, sidecars and other apps. [`parse`]
 //! refuses a value over [`MAX_BYTES`] and anything that is not a JSON object, keeps what it can of
@@ -491,6 +493,30 @@ impl BackupEntry {
     }
 }
 
+/// How a missing item's file was brought back (`provenance.restore`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Restored {
+    /// `googlePhotosCache`, `frameAtlas`, `search`, `replay`, `backup`, `lossyReplay` or `picker`.
+    pub method: String,
+    /// The file is the original's bytes (its identity matched the one recorded).
+    pub exact: bool,
+    /// When, RFC 3339.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// The file it was relinked to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+impl Restored {
+    fn sanitize(&mut self) {
+        cap(&mut self.method);
+        cap_opt(&mut self.at);
+        cap_opt(&mut self.path);
+    }
+}
+
 /// One item's record.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Provenance {
@@ -503,6 +529,8 @@ pub struct Provenance {
     pub recipe: Option<Recipe>,
     pub copies: Vec<DerivedCopy>,
     pub backup: Vec<BackupEntry>,
+    /// How its file was last brought back.
+    pub restored: Option<Restored>,
     /// Top-level fields this build does not know (a newer build's), kept as they were.
     pub extra: BTreeMap<String, Value>,
 }
@@ -515,7 +543,7 @@ pub struct Parsed {
 }
 
 /// The top-level keys of the record this build reads into typed fields.
-const KNOWN: [&str; 11] = ["format", "version", "origin", "file", "googlePhotos", "frameAtlas", "insta360", "local", "recipe", "copies", "backup"];
+const KNOWN: [&str; 12] = ["format", "version", "origin", "file", "googlePhotos", "frameAtlas", "insta360", "local", "recipe", "copies", "backup", "restored"];
 
 /// Read a stored record. Refuses a value over [`MAX_BYTES`], one that is not a JSON object, one
 /// of another `format`, and one a newer build wrote ([`ProvenanceError::Newer`]: leave it alone).
@@ -555,6 +583,7 @@ pub fn parse(text: &str) -> Result<Parsed, ProvenanceError> {
             "recipe" => r.recipe = block(&key, value, &mut issues),
             "copies" => r.copies = list(&key, value, &mut issues),
             "backup" => r.backup = list(&key, value, &mut issues),
+            "restored" => r.restored = block(&key, value, &mut issues),
             _ => {
                 if r.extra.len() < MAX_JSON_ENTRIES {
                     r.extra.insert(capped(&key, MAX_TEXT_CHARS), value);
@@ -645,6 +674,9 @@ impl Provenance {
         self.copies.iter_mut().for_each(DerivedCopy::sanitize);
         self.backup.truncate(MAX_LIST);
         self.backup.iter_mut().for_each(BackupEntry::sanitize);
+        if let Some(b) = &mut self.restored {
+            b.sanitize();
+        }
         let extra = std::mem::take(&mut self.extra);
         self.extra = extra
             .into_iter()
@@ -658,7 +690,7 @@ impl Provenance {
     /// field; what it does not say stays. An origin replaces one at most as specific ([`Origin::rank`]:
     /// a file picked from Google Photos and imported again, or handed over by FrameAtlas, is still
     /// a Google Photos pick); a recipe is replaced whole; a copy replaces the copy of its kind; a
-    /// backup is added once.
+    /// backup is added once; a `restored` replaces the one before.
     pub fn merge(&mut self, new: Provenance) {
         if let Some(o) = new.origin
             && self.origin.as_ref().is_none_or(|old| o.rank() >= old.rank())
@@ -684,6 +716,9 @@ impl Provenance {
             if !known {
                 self.backup.push(b);
             }
+        }
+        if new.restored.is_some() {
+            self.restored = new.restored;
         }
         self.extra.extend(new.extra);
     }
@@ -713,6 +748,7 @@ impl Provenance {
         if !self.backup.is_empty() {
             put(&mut m, "backup", Some(&self.backup));
         }
+        put(&mut m, "restored", self.restored.as_ref());
         Value::Object(m)
     }
 

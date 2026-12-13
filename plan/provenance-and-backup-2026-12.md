@@ -308,7 +308,7 @@ need models that aren't installed.
 - [x] **AV255 `provenance.scan` and `provenance.atRisk`.** Backfill from cache paths, sidecars,
   narrations, Log Notes, generated folders and the FrameAtlas loopback MCP. Add the
   `delivery.preflight` provenance warning.
-- [ ] **AV256 `provenance.restore`, local steps.** Cache, FrameAtlas `local_path`, identity
+- [x] **AV256 `provenance.restore`, local steps.** Cache, FrameAtlas `local_path`, identity
   search, deterministic replay, non-deterministic replay with `allowLossy`, picker re-pick with
   `allowChrome`. Relink and record how. Tests with fake services; the picker path uses a fake
   agent.
@@ -332,6 +332,23 @@ need models that aren't installed.
   `catalog.importEditPlan` takes a handoff). Scan and restore ask the catalogue through the
   `AssetCatalog` trait (`Session::provenance.catalog`); nothing installs one, and their reports
   say "not connected". The tests use a fake.
+- AV256: engine `provenance_restore`. `provenance.restore {items | all, dryRun?, allowLossy?,
+  allowChrome?, roots?, dir?, searchSeconds?, maxFiles?, maxDepth?, wait?}` is a job (progress,
+  `jobs.cancel`, the report as `restore` in `jobs.list`). Per missing item it tries, in order: the
+  picker's cache by media item id, FrameAtlas's `local_path`, then one bounded walk for all items
+  (by identity; by name for items imported before identities) over the project's folder, the
+  folders of its media, the missing file's own folder and `roots` (default: Movies, Videos,
+  Pictures, Music, Downloads, Desktop); a deterministic recipe replayed in a fresh session into
+  `Restored Media/item <id>/` (`audio.generate`, `tts.create` with the script from the project,
+  `music.generateNeural`; other commands say "not built yet"); the backup album (skipped: the
+  `BackupSource` seam for AV290); a lossy replay with `allowLossy`; one picker session for all
+  Google Photos items with `allowChrome` (`Repicker`, installed in the app and the CLI over the
+  picker agent's `items` request). A replay whose identity differs is reported "regenerated,
+  differs" with its file and never relinked; a cached download that is not the same bytes is
+  used only with `allowLossy`. Found files pass Link Media's checks (identity for the exact
+  steps, the length always) and are relinked in one undo step, `restored: {method, exact, at,
+  path}` joining the record (a new block in the record format). A Script with marked takes on
+  the item is left for review. `dryRun` and a cancelled job change nothing.
 - For Phase 4 (AV293): the storage-cleanup runbook step in `docs/autocut-agent-guide.md`
   (`provenance.atRisk` on every project before a folder is removed) was not written here, because
   that guide was another session's work in progress.

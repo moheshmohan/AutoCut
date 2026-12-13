@@ -119,6 +119,7 @@ pub mod project_panel;
 pub mod project_tools;
 pub mod pronunciation;
 pub mod provenance;
+pub mod provenance_restore;
 pub mod provenance_scan;
 pub mod proxies;
 pub mod publish;
@@ -1126,6 +1127,7 @@ impl Session {
         music_neural::poll(self);
         generate::poll(self);
         motion_graphics::poll(self);
+        provenance_restore::poll(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
         let Some(p) = self.persistence.as_mut() else { return };

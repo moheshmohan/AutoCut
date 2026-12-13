@@ -4101,3 +4101,5 @@
 # Clip provenance backfill (provenance.scan, provenance.atRisk)
 	Scan Clip Provenance	클립 출처 검사
 	Media at Risk	유실 위험이 있는 미디어
+# Clip provenance restore (provenance.restore)
+	Restore Missing Media	누락된 미디어 복원

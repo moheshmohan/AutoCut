@@ -4658,3 +4658,5 @@
 # Clip provenance backfill (provenance.scan, provenance.atRisk)
 	Scan Clip Provenance	クリップの出所をスキャン
 	Media at Risk	失われるおそれのあるメディア
+# Clip provenance restore (provenance.restore)
+	Restore Missing Media	見つからないメディアを復元
