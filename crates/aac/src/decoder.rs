@@ -208,9 +208,24 @@ impl Decoder {
                     if allow_reconfig && !saw_element && self.asc.channel_config == 0 && self.asc.pce.as_ref() != Some(&pce) {
                         let layout = pce.layout();
                         if !layout.is_empty() && layout.iter().map(|e| e.0.channels()).sum::<usize>() <= 64 {
+                            // A PCE that differs only in its comment or associated data does not
+                            // change the audio configuration: the synthesis history is kept (a reset
+                            // clicks), while the new PCE is still taken and the unit parsed again.
+                            let metadata_only = self.asc.pce.as_ref().is_some_and(|old| {
+                                old.element_instance_tag == pce.element_instance_tag
+                                    && old.object_type == pce.object_type
+                                    && old.sf_index == pce.sf_index
+                                    && old.front == pce.front
+                                    && old.side == pce.side
+                                    && old.back == pce.back
+                                    && old.lfe == pce.lfe
+                                    && old.cc == pce.cc
+                            });
                             // `decode` puts the layout back if the access unit then fails
                             self.asc.pce = Some(pce);
-                            self.set_layout(layout);
+                            if !metadata_only {
+                                self.set_layout(layout);
+                            }
                             return self.decode_block(au, false);
                         }
                     }
@@ -651,6 +666,144 @@ mod tests {
         }
         bw.write_bits(ID_END, 3);
         bw.finish()
+    }
+
+    /// A mono program config element (one SCE, tag 0) at 44.1 kHz.
+    fn mono_pce() -> ProgramConfig {
+        ProgramConfig { object_type: 1, sf_index: 4, front: vec![(false, 0)], ..Default::default() }
+    }
+
+    /// A decoder of `pce` whose channel holds synthesis history (overlap 0.5, KBD window).
+    fn with_history(pce: &ProgramConfig) -> Decoder {
+        let mut dec = Decoder::from_config(AudioSpecificConfig { pce: Some(pce.clone()), ..AudioSpecificConfig::lc(4, 0) }).unwrap();
+        dec.channels[0].overlap.fill(0.5);
+        dec.channels[0].prev_shape = WindowShape::Kbd;
+        dec
+    }
+
+    /// An in-band PCE that changes only its comment and associated data keeps the synthesis
+    /// history of a real encoded signal: the output is what the unchanged PCE gives, no click.
+    #[test]
+    fn a_pce_metadata_change_keeps_an_encoded_signal_continuous() {
+        use crate::{Encoder, EncoderConfig};
+        let mut enc = Encoder::new(EncoderConfig::cbr(44_100, 1, 96_000)).unwrap();
+        let signal: Vec<f32> = (0..8192).map(|i| (i as f32 * 0.057).sin() * 0.35).collect();
+        let mut units = enc.encode(&[&signal]);
+        units.extend(enc.flush());
+        assert!(units.len() >= 5);
+        let pce = mono_pce();
+        let config = AudioSpecificConfig { pce: Some(pce.clone()), ..AudioSpecificConfig::lc(4, 0) };
+        let mut unchanged = Decoder::from_config(config.clone()).unwrap();
+        let mut metadata = Decoder::from_config(config).unwrap();
+        for au in &units[..3] {
+            assert_eq!(unchanged.decode(au).unwrap(), metadata.decode(au).unwrap());
+        }
+        // the encoded signal has filled the overlap history
+        assert!(unchanged.channels[0].overlap.iter().any(|s| s.abs() > 1e-5));
+        let with_pce = |p: &ProgramConfig, au: &[u8]| {
+            let mut bits = BitWriter::new();
+            bits.write_bits(ID_PCE, 3);
+            p.write(&mut bits).unwrap();
+            assert_eq!(bits.bit_len() % 8, 0);
+            let mut bytes = bits.finish();
+            bytes.extend_from_slice(au);
+            bytes
+        };
+        let mut changed = pce.clone();
+        changed.comment = b"updated metadata".to_vec();
+        changed.assoc_data = vec![3];
+        let expected = unchanged.decode(&with_pce(&pce, &units[3])).unwrap();
+        let actual = metadata.decode(&with_pce(&changed, &units[3])).unwrap();
+        assert_eq!(metadata.config().pce.as_ref(), Some(&changed));
+        assert!(expected[0].iter().any(|s| s.abs() > 1e-5));
+        assert_eq!(actual, expected, "a comment-only PCE change keeps the signal continuous");
+        for au in &units[4..] {
+            assert_eq!(unchanged.decode(au).unwrap(), metadata.decode(au).unwrap());
+        }
+    }
+
+    /// Moving elements between the front and side lists flattens to the same layout but is a
+    /// structural change: the history is reset.
+    #[test]
+    fn a_structural_pce_change_with_the_same_layout_resets_the_history() {
+        let pce = mono_pce();
+        let mut changed = pce.clone();
+        changed.side = std::mem::take(&mut changed.front);
+        changed.comment = b"new metadata".to_vec();
+        assert_eq!(pce.layout(), changed.layout());
+        let mut dec = with_history(&pce);
+        let pcm = dec.decode(&silent_au(Some(&changed), &[(ID_SCE, 0)])).unwrap();
+        assert_eq!(dec.config().pce.as_ref(), Some(&changed));
+        assert!(pcm[0].iter().all(|&s| s == 0.0));
+    }
+
+    /// Of two PCEs in one access unit, the first accepted change wins (the unit is parsed again
+    /// without reconfiguring).
+    #[test]
+    fn the_first_accepted_pce_change_wins() {
+        let pce = mono_pce();
+        let mut metadata = pce.clone();
+        metadata.comment = b"new metadata".to_vec();
+        metadata.assoc_data = vec![3];
+        let mut structural = pce.clone();
+        structural.front[0].1 = 1;
+        let mut bits = BitWriter::new();
+        bits.write_bits(ID_PCE, 3);
+        metadata.write(&mut bits).unwrap();
+        bits.write_bits(ID_PCE, 3);
+        structural.write(&mut bits).unwrap();
+        assert_eq!(bits.bit_len() % 8, 0);
+        let mut au = bits.finish();
+        au.extend(silent_au(None, &[(ID_SCE, 0)]));
+        let mut dec = with_history(&pce);
+        let pcm = dec.decode(&au).unwrap();
+        assert_eq!(dec.config().pce.as_ref(), Some(&metadata));
+        assert!(pcm[0].iter().all(|&s| s == 0.5));
+    }
+
+    /// The same PCE keeps the history, a changed element tag resets it, and a metadata change in a
+    /// unit that then fails leaves everything as it was.
+    #[test]
+    fn pce_changes_keep_or_reset_the_history() {
+        let pce = mono_pce();
+        let mut unchanged = with_history(&pce);
+        let pcm = unchanged.decode(&silent_au(Some(&pce), &[(ID_SCE, 0)])).unwrap();
+        assert_eq!(pcm.len(), 1);
+        assert!(pcm[0].iter().all(|&s| s == 0.5));
+
+        let mut tagged = pce.clone();
+        tagged.front[0].1 = 1;
+        let mut changed = with_history(&pce);
+        let pcm = changed.decode(&silent_au(Some(&tagged), &[(ID_SCE, 1)])).unwrap();
+        assert_eq!(changed.config().pce.as_ref(), Some(&tagged));
+        assert!(pcm[0].iter().all(|&s| s == 0.0));
+
+        let mut metadata = pce.clone();
+        metadata.comment = b"synthetic PCE".to_vec();
+        let mut damaged = with_history(&pce);
+        let au = silent_au(Some(&metadata), &[(ID_SCE, 1)]);
+        assert!(damaged.decode(&au).is_err());
+        assert_eq!(damaged.config().pce.as_ref(), Some(&pce));
+        assert!(damaged.channels[0].overlap.iter().all(|&s| s == 0.5));
+        assert_eq!(damaged.channels[0].prev_shape, WindowShape::Kbd);
+    }
+
+    /// A comment or associated-data change alone gives the samples the unchanged PCE gives.
+    #[test]
+    fn pce_comment_or_associated_data_keep_the_samples() {
+        let pce = mono_pce();
+        let mut comment = pce.clone();
+        comment.comment = b"synthetic PCE".to_vec();
+        let mut assoc = pce.clone();
+        assoc.assoc_data = vec![3];
+        for metadata in [comment, assoc] {
+            assert_eq!(pce.layout(), metadata.layout());
+            let expected = with_history(&pce).decode(&silent_au(Some(&pce), &[(ID_SCE, 0)])).unwrap();
+            let mut dec = with_history(&pce);
+            let actual = dec.decode(&silent_au(Some(&metadata), &[(ID_SCE, 0)])).unwrap();
+            assert_eq!(dec.config().pce.as_ref(), Some(&metadata));
+            assert_eq!(actual, expected, "{metadata:?}");
+        }
     }
 
     /// A PCE in an access unit that then fails leaves the layout as it was.
