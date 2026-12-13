@@ -133,6 +133,36 @@ fn walk(dir: &std::path::Path, depth: u32, out: &mut Vec<PathBuf>) {
 mod directory_tests {
     use super::walk;
 
+    /// A font file swapped for a FIFO after the folder walk checked it (craft-libs 721402eb09,
+    /// e62cbd08de): the scan and a face's load opened it with a blocking open, which waits for a
+    /// writer forever. Both now skip it at once. The work runs on a thread with a deadline, so
+    /// without the fix the test fails at the deadline instead of hanging.
+    #[test]
+    fn a_font_file_swapped_for_a_fifo_does_not_hang_the_scan_or_a_load() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let root = tempfile::tempdir().unwrap();
+        let fifo = root.path().join("swapped.ttf");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success());
+        assert!(made, "mkfifo made the FIFO");
+        let (tx, rx) = mpsc::channel();
+        let path = fifo.clone();
+        // (A thread still blocked at the deadline is left behind; the test has failed by then.)
+        std::thread::spawn(move || {
+            let faces = super::faces_of_files(vec![path.clone()]).len();
+            let loaded = super::read_capped(&path, 1 << 20).is_ok();
+            let _ = tx.send((faces, loaded));
+        });
+        let got = rx.recv_timeout(Duration::from_secs(20));
+        assert_eq!(got, Ok((0, false)), "the scan and the load skip the FIFO without waiting for a writer");
+        // a regular font file next to it still opens
+        let font = root.path().join("inter.ttf");
+        std::fs::write(&font, super::INTER_REGULAR).unwrap();
+        assert!(!super::faces_of_files(vec![font.clone()]).is_empty());
+        assert!(super::read_capped(&font, super::MAX_FONT_FILE_BYTES).is_ok());
+    }
+
     #[test]
     fn directory_source_does_not_follow_symlinked_font_trees() {
         use std::os::unix::fs::symlink;
@@ -161,15 +191,69 @@ impl FontSource for DirectorySource {
             walk(d, 0, &mut files);
         }
         files.sort();
-        let mut out = Vec::new();
-        for f in files {
-            let Ok(mut file) = std::fs::File::open(&f) else { continue };
-            for n in read_faces(&mut file) {
-                out.push(info_from(n, FaceData::File(f.clone()), "system"));
-            }
-        }
-        out
+        faces_of_files(files)
     }
+}
+
+/// The faces of the font files a walk found. A path that names something other than a regular
+/// file by now (a FIFO swapped in after the walk's check) is skipped without waiting for a writer.
+fn faces_of_files(files: Vec<PathBuf>) -> Vec<FaceInfo> {
+    let mut out = Vec::new();
+    for f in files {
+        let Ok(mut file) = open_font_file(&f) else { continue };
+        for n in read_faces(&mut file) {
+            out.push(info_from(n, FaceData::File(f.clone()), "system"));
+        }
+    }
+    out
+}
+
+/// Opens `path` for reading when it names a regular file. Anything else (a FIFO swapped in for a
+/// font file after the folder walk checked it, a device) is not a font: the open does not wait
+/// for a writer, and the result is an error.
+fn open_font_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let file = open_nonblocking(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    Ok(file)
+}
+
+/// Opens `path` for reading without blocking on a FIFO (`O_NONBLOCK`; it changes nothing for a
+/// regular file). `O_NONBLOCK` has no std constant (no libc dependency here): it is 0o4000 on most
+/// Linux targets, 0x80 on Linux MIPS and on Haiku, 0x4000 on Linux SPARC and 4 on the BSD family,
+/// and the open stays a plain one on any other target.
+fn open_nonblocking(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(target_arch = "mips", target_arch = "mips32r6", target_arch = "mips64", target_arch = "mips64r6")
+        ))]
+        o.custom_flags(0x80);
+        #[cfg(target_os = "haiku")]
+        o.custom_flags(0x80);
+        #[cfg(all(any(target_os = "linux", target_os = "android"), any(target_arch = "sparc", target_arch = "sparc64")))]
+        o.custom_flags(0x4000);
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            not(any(
+                target_arch = "mips",
+                target_arch = "mips32r6",
+                target_arch = "mips64",
+                target_arch = "mips64r6",
+                target_arch = "sparc",
+                target_arch = "sparc64"
+            ))
+        ))]
+        o.custom_flags(0o4000);
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "dragonfly"))]
+        o.custom_flags(0x4);
+    }
+    o.open(path)
 }
 
 fn info_from(n: FaceNames, data: FaceData, origin: &'static str) -> FaceInfo {
@@ -219,11 +303,12 @@ const MAX_FONT_FILE_BYTES: u64 = 512 << 20;
 
 /// The bytes of the file at `path`, at most `max`. A size checked earlier can be stale (the file
 /// may have grown since, or never been checked), so the read itself stops one byte past the limit,
-/// and a longer file is an error.
+/// and a longer file is an error. A path that names something other than a regular file now (a
+/// FIFO) is an error too, and the open does not wait for a writer.
 fn read_capped(path: &std::path::Path, max: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read as _;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
+    open_font_file(path)?.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max {
         return Err(std::io::Error::other(format!("font file is larger than {max} bytes")));
     }
