@@ -229,10 +229,19 @@ fn run(op: &Opcode, img: &mut Image) -> Result<()> {
                     mask[y * w + x] = true;
                 }
             }
+            // the rectangles' areas count as they are read and are refused before marking, or many
+            // full-frame rectangles cost rectangles × picture (#5808)
+            let mut marked = 0usize;
             for _ in 0..rects {
                 let (t, l, b, rt) = (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
-                for y in t.min(h)..b.min(h) {
-                    for x in l.min(w)..rt.min(w) {
+                let (t, b) = (t.min(h), b.min(h));
+                let (l, rt) = (l.min(w), rt.min(w));
+                marked = marked.saturating_add(b.saturating_sub(t).saturating_mul(rt.saturating_sub(l)));
+                if marked > most_bad(img) {
+                    return Err(too_many_bad());
+                }
+                for y in t..b {
+                    for x in l..rt {
                         mask[y * w + x] = true;
                     }
                 }
@@ -422,15 +431,24 @@ fn vignette(r: &mut Reader, img: &mut Image) -> Result<()> {
     Ok(())
 }
 
+/// Most bad pixels a FixBadPixels opcode may name: a real sensor has few bad pixels, and a list
+/// covering much of the picture is not one.
+fn most_bad(img: &Image) -> usize {
+    img.data.len() / 16 + 64
+}
+
+fn too_many_bad() -> Error {
+    Error::Unsupported("bad pixel opcode covering much of the picture".into())
+}
+
 /// Interpolate over `bad` pixels of a Bayer mosaic: the mean of the nearest good pixels of the
 /// same colour (within 2, else 4, … up to 8 pixels).
 fn fix_bad(img: &mut Image, phase: u32, bad: &[usize]) -> Result<()> {
     if bad.is_empty() {
         return Ok(());
     }
-    // a real sensor has few bad pixels; a list covering much of the picture is not one
-    if bad.len() > img.data.len() / 16 + 64 {
-        return Err(Error::Unsupported("bad pixel opcode covering much of the picture".into()));
+    if bad.len() > most_bad(img) {
+        return Err(too_many_bad());
     }
     if img.planes != 1 {
         return Err(Error::Unsupported("bad pixel opcodes on a picture that is not a mosaic".into()));
@@ -875,6 +893,10 @@ mod tests {
         let mut data = flat.clone();
         assert!(run1(5, u(&[7, 1, 0, 1, 1]), &mut data, w, h, 1).is_err());
         assert!(run1(5, u(&[0, u32::MAX, u32::MAX]), &mut data, w, h, 1).is_err());
+        // the rectangles' areas count as they are read, so repeats are refused before marking
+        // (one pixel named 100 times marks only one pixel, but costs 100)
+        assert!(run1(5, [u(&[0, 0, 100]), u(&[0, 0, 1, 1]).repeat(100)].concat(), &mut data, w, h, 1).is_err());
+        assert!(run1(5, [u(&[0, 0, 4]), u(&[0, 0, 1, 1]).repeat(4)].concat(), &mut data, w, h, 1).is_ok());
         // TrimBounds
         let mut data: Vec<f32> = (0..w * h * 3).map(|i| i as f32 / 200.0).collect();
         let (tw, th) = run1(6, u(&[1, 2, 4, 5]), &mut data, w, h, 3).unwrap();
