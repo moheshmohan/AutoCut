@@ -479,6 +479,27 @@ fn timecode_panel_rows_and_modes() {
     }
 }
 
+/// In/Out Duration and Remaining count the Out mark's own frame: In at 1 s and Out at 2 s is
+/// one second and one frame, as everywhere else marks are used (upstream #5798).
+#[test]
+fn timecode_panel_in_out_includes_the_out_frame() {
+    let mut d = Driver::demo();
+    let (rate, df) = {
+        let q = d.app().session.active_sequence().unwrap();
+        (q.settings.frame_rate, q.settings.drop_frame)
+    };
+    let (a, b) = (rate.tick_of(24), rate.tick_of(48));
+    d.exec("markers.markIn", json!({"time": a.0}));
+    d.exec("markers.markOut", json!({"time": b.0}));
+    d.exec("playhead.set", json!({"time": a.0}));
+    d.ok("ui.menu.invoke", json!({"id": "window.panel.Timecode"}));
+    d.ok("ui.set", json!({"panels": {"timecode": {"rows": [{"mode": "inOut"}, {"mode": "remaining"}]}}}));
+    d.frames(3);
+    let span = filmcraft_time::format_time(rate.tick_of(25), rate, df, filmcraft_time::TimeDisplay::Timecode, 48000);
+    assert_eq!(d.label("timecode.row.0"), span, "24 frames between the marks, plus the Out frame");
+    assert_eq!(d.label("timecode.row.1"), span, "from the In mark to the end of the Out frame");
+}
+
 #[test]
 fn events_and_progress_panels() {
     let mut d = Driver::demo();

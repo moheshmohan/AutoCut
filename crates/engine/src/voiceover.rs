@@ -26,7 +26,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use filmcraft_project::{Sequence, TrackId, TrackKind};
+use filmcraft_project::{Sequence, TrackId, TrackKind, marked_end};
 use filmcraft_time::{Tick, TimeRange};
 
 use crate::commands::{CommandSpec, bad, bool_p, f64_p, has_seq, str_p, time_p, u64_p};
@@ -164,7 +164,8 @@ pub struct Recording {
     pub record_start: Tick,
     /// Timeline time of the first captured sample.
     pub capture_start: Tick,
-    /// Out point when punching in (recording ends there).
+    /// End of the marked span when punching in (recording ends there: the Out mark's own frame is
+    /// kept, so this is one frame past the Out mark).
     pub punch_out: Option<Tick>,
     pub format: InputFormat,
     pub channel: u32,
@@ -351,7 +352,7 @@ fn start(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("audio.voiceover.start", "the record track is locked"));
     }
     let sr = seq.settings.sample_rate.max(1);
-    let (mark_in, mark_out) = (seq.mark_in, seq.mark_out);
+    let (mark_in, mark_out, rate) = (seq.mark_in, seq.mark_out, seq.settings.frame_rate);
     let vo = s.prefs.voice_over.clone();
     let punch = mark_in.is_some() && mark_out.is_some_and(|o| Some(o) > mark_in);
     let record_start = if punch { mark_in.unwrap_or_default() } else { time_p(s, p, "").unwrap_or(s.playhead()) };
@@ -360,7 +361,8 @@ fn start(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let preroll = Tick::from_seconds_f64(f64_p(p, "preroll").unwrap_or(vo.preroll_seconds).clamp(0.0, 60.0));
     let capture_start = (record_start - preroll).max(Tick::ZERO);
-    let punch_out = if punch { mark_out } else { None };
+    // the take keeps the Out mark's own frame, so it ends one frame past the mark (upstream #5798)
+    let punch_out = if punch { marked_end(mark_out, rate) } else { None };
     let device = if vo.source.is_empty() { s.prefs.audio_hardware.default_input.clone() } else { vo.source.clone() };
     let format = s.voiceover.input().start(&device, sr).map_err(|e| EngineError::Other(format!("voice-over input: {e}")))?;
     let channel = vo.input_channel.min(format.channels.saturating_sub(1) as u32);

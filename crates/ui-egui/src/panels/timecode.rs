@@ -9,7 +9,7 @@
 //! State: `ui.panels.timecode`.
 
 use egui::{Align2, Rect, Sense, pos2, vec2};
-use filmcraft_project::ItemKind;
+use filmcraft_project::{ItemKind, marked_end};
 use filmcraft_time::{FrameRate, Tick, TimeDisplay, format_time};
 
 use crate::FilmcraftApp;
@@ -83,7 +83,8 @@ pub fn row_text(app: &FilmcraftApp, row: &TimecodeRow) -> (String, String) {
         return ("--:--:--:--".into(), if source == TcSource::Source { tlf!("{mode} · no clip", mode) } else { tlf!("{mode} · no sequence", mode) });
     };
     let fmt = |t: Tick, rate: FrameRate, df: bool| format_time(t, rate, df, row.display, v.sample_rate);
-    let (a, b) = (v.marks.0.unwrap_or(Tick::ZERO), v.marks.1.unwrap_or(v.dur));
+    // the span an Out mark closes keeps the Out frame (upstream #5798)
+    let (a, b) = (v.marks.0.unwrap_or(Tick::ZERO), marked_end(v.marks.1, v.rate).unwrap_or(v.dur));
     let value = match row.mode {
         TcMode::Current => fmt(v.t, v.rate, v.df),
         TcMode::Media => match v.media {

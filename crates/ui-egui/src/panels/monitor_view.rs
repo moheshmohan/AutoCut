@@ -766,7 +766,10 @@ pub fn waveform(
     let dur = (shown.1 - shown.0).0.max(1) as f64;
     let xof = |tk: Tick| area.min.x + (((tk - shown.0).0 as f64 / dur) as f32).clamp(0.0, 1.0) * area.width();
     if mark_in.is_some() || mark_out.is_some() {
-        let (a, b) = (xof(mark_in.unwrap_or(shown.0)), xof(mark_out.unwrap_or(shown.1)));
+        // the shade runs to where the marked span ends: the Out mark's own frame is kept (upstream #5798)
+        let rate = app.session.project.item(item).map(|i| i.frame_rate()).unwrap_or_default();
+        let end = filmcraft_project::marked_end(mark_out, rate);
+        let (a, b) = (xof(mark_in.unwrap_or(shown.0)), xof(end.unwrap_or(shown.1)));
         p.rect_filled(Rect::from_min_max(pos2(a, area.min.y), pos2(b, area.max.y)), 0.0, Color32::from_white_alpha(14));
     }
     let mid = area.center().y;
