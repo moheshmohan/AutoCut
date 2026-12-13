@@ -125,6 +125,12 @@ OMF carries no video at all.
   uses the default, and a sequence or media rate beyond it (an FCPXML `frameDuration` of `1/9223372036854775807s`)
   is reset to the default with a warning: such a rate overflowed the frame arithmetic of every export. Sequence and
   media start timecodes beyond 360 000 000 000 frames are reset the same way (`absurd_start_timecode_is_bounded`).
+  AAF and OMF imports run the same pass.
+- `src/lib.rs` (`sequence_time_tests`), `tests/fcpxml.rs` (`clips_past_the_supported_time_range_are_left_out`):
+  every import (the text formats, AAF and OMF) keeps its sequences within the time range a saved project can be
+  opened with. Marks and a work area outside it are cleared, a clip, transition or caption that runs past it ends
+  there, and one that starts outside it is left out (with the transitions into and out of it), with one warning per
+  sequence. Before, an FCPXML clip at `offset="10000000s"` imported silently and the saved project no longer opened.
 - `src/aaf/tests.rs`: written files checked against the required properties of every class
   written (Header, Identification, Mobs, slots, components, descriptors), weak references
   resolving into the dictionary, source clips resolving to mobs and slots, the Edit Protocol

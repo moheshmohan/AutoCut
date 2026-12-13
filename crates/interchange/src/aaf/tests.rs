@@ -782,3 +782,45 @@ fn nested_mono_gain_preserves_the_inner_edit() {
         assert_eq!(report.mentions("nested audio gains could not be combined"), warn, "{report}");
     }
 }
+
+fn timecodes_mut<'a>(o: &'a mut Obj, out: &mut Vec<&'a mut Obj>) {
+    if o.class == cls::TIMECODE {
+        out.push(o);
+        return;
+    }
+    for (_, v) in &mut o.props {
+        match v {
+            Value::Strong(c) => timecodes_mut(c, out),
+            Value::StrongVec(v) | Value::StrongSet(v, _) => v.iter_mut().for_each(|c| timecodes_mut(c, out)),
+            _ => {}
+        }
+    }
+}
+
+/// AAF imports end with the same bounding pass as the text formats (upstream #2786): a
+/// composition whose timecode starts at `i64::MAX` frames was imported as is, and every export of
+/// the sequence then overflowed adding frame numbers to it. It starts at 0, with a warning.
+#[test]
+fn an_absurd_composition_start_timecode_is_reset() {
+    let (p, s) = project();
+    let (bytes, _) = export(&p, s, &AafOptions::default()).unwrap();
+    let mut rewrote = 0;
+    let absurd = rewritten(&bytes, |h| {
+        for c in compositions_mut(h) {
+            let mut tcs = Vec::new();
+            timecodes_mut(c, &mut tcs);
+            for tc in tcs {
+                tc.set(pid::TC_START, Value::Data(i64::MAX.to_le_bytes().to_vec()));
+                rewrote += 1;
+            }
+        }
+    });
+    assert!(rewrote > 0, "the composition has a timecode");
+    let (imported, _, report) = import(&absurd, &ImportOptions::default()).unwrap();
+    let q = imported.project.sequence(imported.sequences[0]).unwrap();
+    assert_eq!(q.start_timecode, 0);
+    assert!(report.mentions("out-of-range start timecode"), "{report}");
+    assert_eq!(q.check_bounds(), Ok(()));
+    // the sequence exports again
+    export(&imported.project, imported.sequences[0], &AafOptions::default()).unwrap();
+}

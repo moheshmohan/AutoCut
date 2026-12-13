@@ -77,7 +77,8 @@ pub fn export(project: &Project, sequence: ItemId, opts: &AafOptions) -> Result<
 pub fn import(bytes: &[u8], opts: &ImportOptions) -> Result<(Imported, Vec<ExtractedMedia>, Report)> {
     let mut report = Report::default();
     let doc = read::read(bytes, &mut report)?;
-    let (imported, extracted) = comp::to_project(doc, opts, &mut report)?;
+    let (mut imported, extracted) = comp::to_project(doc, opts, &mut report)?;
+    crate::finish_import(&mut imported, &mut report)?;
     Ok((imported, extracted, report))
 }
 
