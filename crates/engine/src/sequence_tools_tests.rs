@@ -639,7 +639,10 @@ fn split_points_the_source_monitor_does_not_show_refuse_the_edit() {
             let picture = s.active_sequence().unwrap().video_tracks.iter().flat_map(|t| &t.items).map(|v| v.source_in).next();
             if restrict {
                 let e = edit.unwrap_err().to_string();
-                assert!(e.contains("outside the Source clip") && picture.is_none(), "{sides:?}: a subclip that restricts trims shows no frame past its range: {e}");
+                assert!(
+                    e.contains("outside the Source clip") && picture.is_none(),
+                    "{sides:?}: a subclip that restricts trims shows no frame past its range: {e}"
+                );
             } else {
                 edit.unwrap();
                 assert_eq!(picture, Some(past), "{sides:?}: a subclip that doesn't restrict trims shows its movie past its range");
