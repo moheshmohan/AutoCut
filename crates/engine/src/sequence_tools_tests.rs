@@ -613,6 +613,41 @@ fn source_split_points_make_l_and_j_cuts() {
     assert!(s.project.item(ItemId(bars)).unwrap().split.audio_in.is_none());
 }
 
+/// A split point the Source monitor doesn't show refuses the edit, whether picture and sound take
+/// one range or two: past a subclip that restricts trims there is no frame of it to place. The
+/// same point on a subclip that doesn't restrict trims is a frame of its movie, and places.
+#[test]
+fn split_points_the_source_monitor_does_not_show_refuse_the_edit() {
+    // both split Ins past the subclip's end (one range), and the Video In alone there (two)
+    for sides in [&["VideoIn", "AudioIn"][..], &["VideoIn"]] {
+        for restrict in [true, false] {
+            let (mut s, bars) = fresh();
+            let r = s.execute("clip.makeSubclip", json!({"item": bars, "startFrame": 10, "endFrame": 90, "restrictTrims": restrict})).unwrap();
+            let subclip = ItemId(r["item"].as_u64().unwrap());
+            let (rate, movie_len, range) = {
+                let (_, movie, range) = s.project.resolve_media(subclip).unwrap();
+                (movie.frame_rate(), movie.duration(), range)
+            };
+            let past = rate.tick_of(95);
+            assert!(range.is_some_and(|r| past >= r.end()) && past < movie_len, "past the subclip's end, inside its movie");
+            s.execute("source.open", json!({"item": subclip.0})).unwrap();
+            for side in sides {
+                s.execute(&format!("markers.markSplit{side}"), json!({"target": "source", "time": past.0})).unwrap();
+            }
+            s.execute("playhead.set", json!({"frame": 0})).unwrap();
+            let edit = s.execute("source.overwrite", json!({}));
+            let picture = s.active_sequence().unwrap().video_tracks.iter().flat_map(|t| &t.items).map(|v| v.source_in).next();
+            if restrict {
+                let e = edit.unwrap_err().to_string();
+                assert!(e.contains("outside the Source clip") && picture.is_none(), "{sides:?}: a subclip that restricts trims shows no frame past its range: {e}");
+            } else {
+                edit.unwrap();
+                assert_eq!(picture, Some(past), "{sides:?}: a subclip that doesn't restrict trims shows its movie past its range");
+            }
+        }
+    }
+}
+
 /// #920: Source Mark In/Out and Mark Split honour `frame` / `seconds` / `timecode`, not only `time`.
 #[test]
 fn source_mark_in_out_and_split_honour_frame_seconds_and_timecode() {

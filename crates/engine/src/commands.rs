@@ -1408,7 +1408,7 @@ fn edit_at_source(s: &mut Session, insert: bool) -> Result<Value> {
     let tg = s.targeting();
     let label = if insert { "Insert" } else { "Overwrite" };
     // split points: each channel takes its own range, offset by the difference of the In points
-    let (vr, ar) = crate::sequence_tools::split_source_ranges(s, item, range);
+    let (vr, ar) = crate::sequence_tools::split_source_ranges(s, item, range)?;
     let base = vr.start.min(ar.start);
     let (vat, aat) = (at + (vr.start - base), at + (ar.start - base));
     let ids = if vr == ar {
