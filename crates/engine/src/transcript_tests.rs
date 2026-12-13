@@ -185,3 +185,39 @@ fn generate_without_a_transcriber() {
     let r = s.execute("transcript.generate", json!({})).unwrap();
     assert!(r["items"].as_array().unwrap().len() >= 2, "{r}");
 }
+
+/// A recording longer than one audio read allows (the media layer caps a buffer at 512 MB; 75
+/// minutes of stereo at 16 kHz is 576 MB) is read in pieces: it used to fail as "none of the
+/// clips has audio to transcribe".
+#[test]
+fn generate_reads_a_long_recording_in_pieces() {
+    let (mut s, _, _) = session();
+    let r = s.execute("file.newBarsAndTone", json!({"seconds": 75.0 * 60.0})).unwrap();
+    let item = r["item"].as_u64().unwrap();
+    let r = s.execute("transcript.generate", json!({"items": [item]})).unwrap();
+    assert_eq!(r["items"][0]["item"], item, "{r}");
+    assert_eq!(r["skipped"], json!([]), "{r}");
+    assert_eq!(r["errors"], json!([]), "{r}");
+}
+
+/// An offline item is read through a slate that keeps the stored audio metadata and returns
+/// silence: transcribing it replaced the item's transcript with nothing. It is refused with the
+/// reason, and the transcript stays.
+#[test]
+fn generate_refuses_offline_audio_without_replacing_its_transcript() {
+    let (mut s, readable, _) = session();
+    let item =
+        s.execute("file.newOfflineFile", json!({"name": "Offline Take", "seconds": 4, "video": false, "audio": true})).unwrap()["item"].as_u64().unwrap();
+    let old = Transcript { language: "en".into(), words: vec![Word::new("keep", Tick::ZERO, Tick::from_seconds_f64(0.5))], ..Default::default() };
+    s.execute("transcript.set", json!({"item": item, "transcript": old})).unwrap();
+
+    let error = s.execute("transcript.generate", json!({"items": [item]})).unwrap_err().to_string();
+
+    assert!(error.contains("Offline Take") && error.contains("offline"), "{error}");
+    assert_eq!(s.project.transcripts[&ItemId(item)].words[0].text, "keep");
+    // with a readable clip beside it, the offline one is listed under `errors`
+    let r =s.execute("transcript.generate", json!({"items": [item, readable.0]})).unwrap();
+    assert_eq!(r["skipped"], json!([item]), "{r}");
+    assert!(r["errors"][0].as_str().is_some_and(|e| e.contains("Offline Take")), "{r}");
+    assert_eq!(s.project.transcripts[&ItemId(item)].words[0].text, "keep");
+}

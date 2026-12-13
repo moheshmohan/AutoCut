@@ -42,6 +42,7 @@ const N_FRAMES: usize = 3000;
 /// Mel frames per timestamp step (0.02 s).
 const FRAMES_PER_TS: usize = 2;
 const SAMPLES_PER_FRAME: usize = crate::mel::HOP;
+const SAMPLE_RATE_USIZE: usize = crate::SAMPLE_RATE as usize;
 const MAX_TOKENS: usize = 224;
 /// More than the total alignment heads in any published Whisper architecture.
 const MAX_ALIGNMENT_HEADS: usize = 4_096;
@@ -350,14 +351,22 @@ impl Transcriber for Whisper {
         let mut m = self.model.lock().unwrap_or_else(|e| e.into_inner());
         let n_mels = m.cfg.num_mel_bins;
         let content_frames = audio.len() / SAMPLES_PER_FRAME;
-        let mut padded = audio.to_vec();
-        padded.extend(std::iter::repeat_n(0.0, N_FRAMES * SAMPLES_PER_FRAME));
+        // the recording plus 30 s of silence, then its spectrogram: gigabytes for a long recording,
+        // so a shortage is an error for this transcription, never an abort of the editor
+        let pad = N_FRAMES * SAMPLES_PER_FRAME;
+        let mut padded = Vec::new();
+        padded
+            .try_reserve_exact(audio.len().saturating_add(pad))
+            .map_err(|e| SpeechError::Model(format!("not enough memory to analyse {} min of audio: {e}", audio.len() / SAMPLE_RATE_USIZE / 60)))?;
+        padded.extend_from_slice(audio);
+        padded.extend(std::iter::repeat_n(0.0, pad));
         if !progress(0.0, "Analysing audio") {
             return Err(SpeechError::Cancelled);
         }
         let trace = std::env::var_os("FILMCRAFT_SPEECH_TRACE").is_some();
         let clock = std::time::Instant::now();
-        let (frames, mel) = crate::mel::log_mel(&padded, n_mels);
+        let (frames, mel) = crate::mel::log_mel(&padded, n_mels).map_err(SpeechError::Model)?;
+        drop(padded);
         if trace {
             eprintln!("mel {:.3}s", clock.elapsed().as_secs_f64());
         }
@@ -481,7 +490,7 @@ impl Transcriber for Whisper {
             }
             let mut padded = audio[a..b].to_vec();
             padded.resize(window, 0.0);
-            let (frames, mel) = crate::mel::log_mel(&padded, n_mels);
+            let (frames, mel) = crate::mel::log_mel(&padded, n_mels).map_err(SpeechError::Model)?;
             let win = Self::window(&mel, n_mels, frames, 0);
             let x = Tensor::from_vec(win, (1, n_mels, N_FRAMES), &m.device).map_err(merr)?;
             let xa = m.encoder.forward(&x).map_err(merr)?;
@@ -557,7 +566,7 @@ impl Whisper {
         for chunk in audio.chunks(window).take(MAX_HEARD_WINDOWS) {
             let mut padded = chunk.to_vec();
             padded.resize(window, 0.0);
-            let (frames, mel) = crate::mel::log_mel(&padded, n_mels);
+            let (frames, mel) = crate::mel::log_mel(&padded, n_mels).map_err(SpeechError::Model)?;
             let win = Self::window(&mel, n_mels, frames, 0);
             let x = Tensor::from_vec(win, (1, n_mels, N_FRAMES), &m.device).map_err(merr)?;
             let xa = m.encoder.forward(&x).map_err(merr)?;

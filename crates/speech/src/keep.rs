@@ -55,15 +55,17 @@ const N_MFCC: usize = 20;
 
 impl Embedder for MfccEmbedder {
     fn embed_many(&self, clips: &[&[f32]]) -> Result<Vec<Vec<f32>>, SpeechError> {
-        Ok(clips.iter().map(|c| mfcc_stats(c)).collect())
+        clips.iter().map(|c| mfcc_stats(c).map_err(SpeechError::Model)).collect()
     }
 }
 
-fn mfcc_stats(audio: &[f32]) -> Vec<f32> {
+/// A clip's voice features; an error when the memory for them is not there (a buffer the system
+/// cannot give fails the analysis instead of aborting the editor).
+fn mfcc_stats(audio: &[f32]) -> Result<Vec<f32>, String> {
     let dim = 2 * (N_MFCC - 1);
-    let (frames, mel) = crate::mel::mel_energies(audio, N_MELS);
+    let (frames, mel) = crate::mel::mel_energies(audio, N_MELS)?;
     if frames == 0 {
-        return vec![0.0; dim];
+        return Ok(vec![0.0; dim]);
     }
     let mut energy = vec![0f32; frames];
     let mut cep = vec![0f32; frames * N_MFCC];
@@ -84,7 +86,7 @@ fn mfcc_stats(audio: &[f32]) -> Vec<f32> {
     let voiced: Vec<usize> = (0..frames).filter(|&f| energy[f] > peak - 30.0).collect();
     let mut v = vec![0f32; dim];
     if voiced.is_empty() {
-        return v;
+        return Ok(v);
     }
     let n = voiced.len() as f32;
     for k in 1..N_MFCC {
@@ -93,7 +95,7 @@ fn mfcc_stats(audio: &[f32]) -> Vec<f32> {
         v[k - 1] = mean;
         v[N_MFCC - 1 + k - 1] = var.sqrt();
     }
-    v
+    Ok(v)
 }
 
 /// What [`analyse`] found: speaker turns, overlapped stretches and each speaker's talk time.
