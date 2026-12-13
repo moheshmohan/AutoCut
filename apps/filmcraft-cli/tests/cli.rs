@@ -480,11 +480,92 @@ fn a_symlinked_project_keeps_its_lock_after_a_save() {
     let link = dir.join("link.fcproj");
     std::os::unix::fs::symlink(&proj, &link).unwrap();
     for name in ["name=first", "name=second"] {
-        let held = hold_lock(&dir, "link.fcproj");
+        let held = hold_lock(&dir, "p.fcproj");
         let mut child = start_waiting_run(&["--project", link.to_str().unwrap(), "--save", "exec", "file.newBin", name]);
         drop(held);
         assert!(child.wait().unwrap().success(), "{name}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A run through a symlink edits the same file as a run through the real path, or through another
+/// link to it, so it waits while either holds the lock.
+#[cfg(unix)]
+#[test]
+fn a_save_through_a_symlink_waits_for_a_save_through_the_real_path() {
+    use std::os::unix::fs::symlink;
+    let (dir, _) = lock_test_project("link-and-real");
+    std::fs::create_dir_all(dir.join("links")).unwrap();
+    // one run through a direct link and one through a chain of two links
+    let direct = dir.join("links/direct.fcproj");
+    symlink("../p.fcproj", &direct).unwrap();
+    let (first, chained) = (dir.join("links/first.fcproj"), dir.join("chained.fcproj"));
+    symlink("../p.fcproj", &first).unwrap();
+    symlink(&first, &chained).unwrap();
+    for (n, through) in [&direct, &chained].into_iter().enumerate() {
+        // what a run through the real path holds while it edits
+        let held = hold_lock(&dir, "p.fcproj");
+        let name = format!("name=through-link-{n}");
+        let mut child = start_waiting_run(&["--project", through.to_str().unwrap(), "--save", "exec", "file.newBin", &name]);
+        drop(held);
+        assert!(child.wait().unwrap().success(), "{through:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A lock file this user can only read (another user's) still makes runs take turns.
+#[cfg(unix)]
+#[test]
+fn a_read_only_lock_file_still_makes_runs_take_turns() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, proj) = lock_test_project("read-only-lock");
+    let file_lock = dir.join(".p.fcproj.lock");
+    std::fs::write(&file_lock, b"").unwrap();
+    std::fs::set_permissions(&file_lock, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let held = std::fs::File::open(&file_lock).unwrap();
+    held.lock().unwrap();
+    let mut child = start_waiting_run(&["--project", &proj, "--save", "exec", "file.newBin", "name=read-only"]);
+    drop(held);
+    assert!(child.wait().unwrap().success());
+    let tree = json_out(&cli(&["--project", &proj, "inspect", "project"])).to_string();
+    assert!(tree.contains("\"read-only\""));
+    let _ = std::fs::set_permissions(&file_lock, std::fs::Permissions::from_mode(0o644));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A lock file the run can't open at all may be held by another run, so the save stops before it
+/// reads the project, says so, and leaves the project as it was.
+#[cfg(unix)]
+#[test]
+fn a_lock_file_the_run_cannot_open_stops_the_save() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, proj) = lock_test_project("unreadable-lock");
+    let file_lock = dir.join(".p.fcproj.lock");
+    std::fs::write(&file_lock, b"").unwrap();
+    std::fs::set_permissions(&file_lock, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // root opens it anyway
+    if std::fs::File::open(&file_lock).is_err() {
+        let out = cli(&["--project", &proj, "--save", "exec", "file.newBin", "name=blocked"]);
+        assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("no edits were made"));
+        let tree = json_out(&cli(&["--project", &proj, "inspect", "project"])).to_string();
+        assert!(!tree.contains("\"blocked\""));
+    }
+    let _ = std::fs::set_permissions(&file_lock, std::fs::Permissions::from_mode(0o644));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Any failure to open the lock file stops the save, not only a permission error: here the lock's
+/// path is a folder, which no user can open as a file.
+#[test]
+fn a_lock_path_that_is_a_folder_stops_the_save() {
+    let (dir, proj) = lock_test_project("folder-lock");
+    std::fs::create_dir(dir.join(".p.fcproj.lock")).unwrap();
+    let out = cli(&["--project", &proj, "--save", "exec", "file.newBin", "name=unlocked"]);
+    assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no edits were made"));
+    let tree = json_out(&cli(&["--project", &proj, "inspect", "project"])).to_string();
+    assert!(!tree.contains("\"unlocked\""));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

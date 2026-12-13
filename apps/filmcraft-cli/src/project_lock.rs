@@ -48,9 +48,29 @@ fn saved_in_place(a: &Args) -> Result<Option<PathBuf>, String> {
     }
 }
 
-/// Lock `project`, calling `waiting` first if another run holds the lock.
+/// The path whose lock a save of `project` takes: one. A run through a symlink and a run through
+/// the real path, or through another link, edit one file, so a link takes the lock of the file it
+/// points to and none of its own: since a save keeps the link, that lock keeps every run on the
+/// file apart. A run that held two locks could deadlock with another: lock names keep only the
+/// first 200 bytes of a file name, so two links whose lock names match each other's targets would
+/// take the same two lock files in opposite orders.
+fn lock_name(project: &Path) -> PathBuf {
+    if std::fs::symlink_metadata(project).is_ok_and(|m| m.file_type().is_symlink())
+        && let Ok(target) = std::fs::canonicalize(project)
+    {
+        return target;
+    }
+    project.to_path_buf()
+}
+
+/// Lock `project`, calling `waiting` first if another run holds the lock. A lock file this user
+/// can't write, another user's, is opened to read: a lock taken through that still keeps runs apart.
 fn lock(project: &Path, waiting: impl FnOnce()) -> std::io::Result<File> {
-    let file = File::options().create(true).truncate(false).read(true).write(true).open(lock_path(project))?;
+    let path = lock_path(project);
+    let file = match File::options().create(true).truncate(false).read(true).write(true).open(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => File::open(&path).map_err(|_| e)?,
+        file => file?,
+    };
     match file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
@@ -62,8 +82,10 @@ fn lock(project: &Path, waiting: impl FnOnce()) -> std::io::Result<File> {
     Ok(file)
 }
 
-/// Take the project's lock before reading it and keep it through the save.
-/// A lock failure is an error: continuing could silently overwrite another run's edits.
+/// Take the project's lock before reading it and keep it through the save. A run through a
+/// symlink takes the lock of the file it points to ([`lock_name`]).
+/// A lock failure is an error: continuing could silently overwrite another run's edits. That
+/// includes a file system that won't lock an open file, where upstream only warns.
 pub fn for_save(a: &Args) -> Result<Option<File>, String> {
     let Some(project) = saved_in_place(a)? else { return Ok(None) };
     if crate::missing_project(&project.to_string_lossy()).is_some()
@@ -73,7 +95,7 @@ pub fn for_save(a: &Args) -> Result<Option<File>, String> {
     }
     let shown = project.display();
     let waiting = || crate::diag(format_args!("filmcraft-cli: waiting for another run saving {shown}"));
-    lock(&project, waiting).map(Some).map_err(|e| format!("can't lock {shown}: {e}; no edits were made"))
+    lock(&lock_name(&project), waiting).map(Some).map_err(|e| format!("can't lock {shown}: {e}; no edits were made"))
 }
 
 #[cfg(test)]
@@ -99,6 +121,48 @@ mod tests {
         let typo = dir.join("p.fcprj");
         assert!(saved_in_place(&args(&["--project", typo.to_str().unwrap(), "--save", "exec"])).unwrap().is_none());
         assert!(saved_in_place(&args(&["--bridge", "127.0.0.1:1", "--project", shown, "--save", "exec"])).unwrap().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_takes_only_the_lock_of_the_file_it_points_to() {
+        let dir = std::env::temp_dir().join(format!("fc-cli-lock-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("links")).unwrap();
+        let real = dir.join("p.fcproj");
+        std::fs::write(&real, b"{}").unwrap();
+        let link = dir.join("links/link.fcproj");
+        std::os::unix::fs::symlink("../p.fcproj", &link).unwrap();
+        let chained = dir.join("chained.fcproj");
+        std::os::unix::fs::symlink(&link, &chained).unwrap();
+        let real_name = std::fs::canonicalize(&real).unwrap();
+        assert_eq!(lock_name(&real), real);
+        assert_eq!(lock_name(&link), real_name);
+        assert_eq!(lock_name(&chained), real_name);
+        // a link to nothing keeps its own name: the save through it is refused anyway
+        let dangling = dir.join("dangling.fcproj");
+        std::os::unix::fs::symlink("missing.fcproj", &dangling).unwrap();
+        assert_eq!(lock_name(&dangling), dangling);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another user's lock file, which this one can only read, is still locked through.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_file_this_user_cannot_write_is_locked_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("fc-cli-lock-read-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("p.fcproj");
+        let file = lock_path(&project);
+        std::fs::write(&file, b"").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let held = lock(&project, || {});
+        assert!(held.is_ok(), "{held:?}");
+        drop(held);
+        let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

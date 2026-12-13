@@ -331,9 +331,11 @@ Runs that save over the project they opened take turns, so parallel scripts don'
 holds an OS lock on `.<name>.lock` next to the project from before it reads the file until it exits;
 the next one says so on stderr, waits, and then edits what the first one saved. A crash releases the
 lock, and the empty file left behind is harmless. Only these CLI runs take the lock: the desktop app,
-`mcp`, and a `file.save` line in a script run without `--save` don't. OS locks can also be unreliable
-over network shares and synced folders. If the lock can't be taken, the run reports an error
-before editing. AutoCut also locks a missing `.fcproj` before automatically creating it, including
+`mcp`, and a `file.save` line in a script run without `--save` don't. A run through a symbolic link
+takes the lock of the file the link points to, so it takes turns with runs through the real path or
+another link; a save keeps the link. Another user's lock file, which this one can only read, is
+locked through a read-only handle. OS locks can also be unreliable over network shares and synced
+folders. If the lock can't be taken, the run reports an error before editing. AutoCut also locks a missing `.fcproj` before automatically creating it, including
 its parent folder when needed; concurrent creators then open the previous creator's saved edits.
 The same guard covers AutoCut-specific CLI workflows. Existing read-only project opens take no lock.
 
