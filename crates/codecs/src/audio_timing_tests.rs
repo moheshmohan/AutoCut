@@ -267,13 +267,24 @@ fn vorbis_long(k: usize) -> bool {
     k != 0 && !(20..23).contains(&k)
 }
 
+/// A stereo Vorbis stream with headers of our own, its packets, and the packets decoded back to
+/// back (see [`synthetic_vorbis`]).
+pub(crate) struct SyntheticVorbis {
+    pub id: Vec<u8>,
+    pub comment: Vec<u8>,
+    pub setup: Vec<u8>,
+    pub packets: Vec<Vec<u8>>,
+    /// The packets decoded back to back, per channel.
+    pub want: Vec<Vec<f32>>,
+    /// Where each packet's samples start in `want` (the first packet returns none).
+    pub starts: Vec<i64>,
+}
+
 /// A stereo Vorbis stream at `rate` with headers of our own (Vorbis I specification §4.2): one
 /// floor of type 1 and one residue whose values are ±1 from a two-entry codebook, so that each
-/// packet decodes to noise of its own. Muxed into Matroska with a `TimestampScale` of `scale` ns
-/// (1 ms, as muxers write it, unless a test needs coarser stamps), and the packets decoded back to
-/// back. The first packet, which returns nothing, is stamped as ffmpeg stamps it
-/// (`half_block_before`), or where its output would begin, with the second.
-fn vorbis_mkv(rate: u32, half_block_before: bool, scale: u64) -> (Arc<[u8]>, Vec<Vec<f32>>) {
+/// packet decodes to noise of its own; [`VORBIS_PACKETS`] packets, long blocks but for
+/// [`vorbis_long`]'s short ones.
+pub(crate) fn synthetic_vorbis(rate: u32) -> SyntheticVorbis {
     // version 0, 2 channels, `rate`, no bitrates, blocks of 2^8 and 2^11, the framing bit
     let id = [b"\x01vorbis".as_slice(), &[0; 4], &[2], &rate.to_le_bytes(), &[0; 12], &[0xB8, 1]].concat();
     let comment = [b"\x03vorbis".as_slice(), &[0; 8], &[1]].concat();
@@ -334,6 +345,15 @@ fn vorbis_mkv(rate: u32, half_block_before: bool, scale: u64) -> (Arc<[u8]>, Vec
         }
     }
     assert!(want[0].len() > 40 * 1024 && want[0].iter().any(|x| x.abs() > 0.01), "the stream decodes");
+    SyntheticVorbis { id, comment, setup, packets, want, starts }
+}
+
+/// [`synthetic_vorbis`] muxed into Matroska with a `TimestampScale` of `scale` ns (1 ms, as muxers
+/// write it, unless a test needs coarser stamps), and the packets decoded back to back. The first
+/// packet, which returns nothing, is stamped as ffmpeg stamps it (`half_block_before`), or where
+/// its output would begin, with the second.
+fn vorbis_mkv(rate: u32, half_block_before: bool, scale: u64) -> (Arc<[u8]>, Vec<Vec<f32>>) {
+    let SyntheticVorbis { id, comment, setup, packets, want, mut starts } = synthetic_vorbis(rate);
     let mut spec = TrackSpec::new(TrackKind::Audio, "A_VORBIS");
     // the three headers, Xiph-laced: their count less one and the sizes of the first two
     spec.codec_private = [&[2, id.len() as u8, comment.len() as u8], id.as_slice(), &comment, &setup].concat();

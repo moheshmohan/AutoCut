@@ -15,6 +15,9 @@
 //! [`VorbisModes`] reads how long each Vorbis packet is (the identification header's block sizes
 //! and the setup header's modes, Vorbis I §4.2.2, §4.2.4 and §4.3.8) without decoding, for any
 //! container that carries Vorbis (Matroska stamps its packets too coarsely to place them).
+//! [`VorbisTiming`] places each packet of an Ogg Vorbis stream from those durations and the
+//! pages' granule positions (§A.2): the first page's negative start, a page holding only the
+//! priming packet, a damaged (raised) first granule, and the final page's end trimming.
 //!
 //! Layer L0: no dependencies beyond `std`, no `unsafe`, builds for `wasm32-unknown-unknown`.
 
@@ -26,7 +29,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io;
 
-pub use vorbis::VorbisModes;
+pub use vorbis::{VorbisModes, VorbisTiming};
 
 /// Random-access, read-only byte source (same shape as the other FilmCraft demuxers').
 pub trait ByteSource {

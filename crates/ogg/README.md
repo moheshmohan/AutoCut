@@ -56,10 +56,24 @@ let packet = ogg.read_packet(&bytes, s, k)?;
   `blocksize(first byte)` gives an audio packet's block size; a packet returns a quarter of the
   previous packet's block plus a quarter of its own (§4.3.8). `filmcraft-codecs` uses it to play
   Matroska Vorbis packets back to back.
+- `VorbisTiming` (also from craft-media): each Ogg Vorbis packet's start and duration from those
+  block sizes (`of`, `with_modes`) or from durations a decoder gives (`of_with_durations`), placed
+  by the pages' granule positions (Vorbis I §A.2): the first page with audio anchors the stream
+  (a negative start is `skip`, at most the first two packets' overlap; a positive one is a time
+  offset, `first`), a page holding only the priming packet places nothing, a raised first granule
+  is damage (`first_damaged`: the page ends where the next starts, or is placed from 0 before a
+  last page), a later jump is trusted (lost pages; `bound_gaps` then bounds the gaps), and the final
+  page trims the end. A packet that is not audio, or whose header the packet ends inside, returns
+  nothing. `filmcraft-codecs` decodes Ogg Vorbis with symphonia and writes each packet at its place,
+  so a lost page is silence and the audio after it keeps its place.
 
 ## Tests
 
 `src/tests.rs` writes synthetic pages: timing with pre-skip and end trimming, packets across pages,
-a corrupted page (CRC), every truncation and 300 mutations. `crates/codecs/tests/ogg_oracle.rs`
+a corrupted page (CRC), every truncation and 300 mutations. `src/vorbis_tests.rs` (craft's, with
+a few more cases) builds Vorbis setup headers bit by bit for `VorbisModes` and lays out pages of
+short and long packets for `VorbisTiming`. `crates/codecs/src/ogg.rs` places a synthetic Vorbis
+stream in Ogg pages: whole, with a lost page, with only the priming packet, and with damaged
+granule positions. `crates/codecs/tests/ogg_oracle.rs`
 compares with FFmpeg's libopus / Vorbis decodes (exact length; SNR ≥ 50 dB CELT, ≥ 10 dB SILK,
 Vorbis 139 dB) and checks random seeks against the continuous decode.

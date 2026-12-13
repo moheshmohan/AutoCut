@@ -7,9 +7,11 @@
 //! of preceding packets first (so a seek gives the same samples as continuous playback).
 //!
 //! Vorbis: decoded once when opened into the shared audio cache (a compressed file's decoded
-//! PCM costs far more than the file itself), aligned to the granule
-//! positions (leading samples before the first page's granule and samples after the last page's
-//! granule are dropped).
+//! PCM costs far more than the file itself), each packet at the place its page's granule position
+//! gives it ([`filmcraft_ogg::VorbisTiming`]): leading samples before the first page's granule and
+//! samples after the last page's granule are dropped, a lost page (or a packet that does not
+//! decode) is silence and the audio after it keeps its place, and a granule position jump past
+//! what the file can hold is taken out ([`filmcraft_ogg::bound_gaps`]). See [`decode_vorbis`].
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -111,7 +113,12 @@ impl OggSource {
                 )
             }
             _ => {
-                let (rate, samples) = decode_vorbis(&file, &bytes, stream)?;
+                let VorbisPcm { rate, samples, damaged } = decode_vorbis(&file, &bytes, stream)?;
+                if damaged {
+                    log::warn!(
+                        "{name}: a damaged granule position (a jump past what the file can hold, or a raised first page) is taken out; the audio after it follows on"
+                    );
+                }
                 let ch = samples.len() as u32;
                 let frames = samples.first().map_or(0, Vec::len) as i64;
                 let pcm_key = crate::audio::fresh_key();
@@ -174,48 +181,119 @@ impl OggSource {
     }
 }
 
-/// Decode a Vorbis stream fully, aligned to its granule positions.
-fn decode_vorbis(file: &OggFile, bytes: &crate::Src, s: usize) -> crate::Result<(u32, Vec<Vec<f32>>)> {
+/// Samples (all channels together) the gaps between an Ogg Vorbis stream's packets (lost pages)
+/// may always add to its decoded PCM, besides as many as its audio holds. The stream is decoded
+/// whole, and [`filmcraft_ogg::bound_gaps`] lets gaps hold one longest packet per byte of the
+/// file, which can ask for far more memory than the audio; past this budget the gaps stay out and
+/// the packets follow on, as they did before (2^25 samples: 128 MiB of f32, about six minutes of
+/// 48 kHz stereo).
+const MAX_VORBIS_GAP_SAMPLES: u64 = 1 << 25;
+
+/// An Ogg Vorbis stream decoded whole.
+struct VorbisPcm {
+    rate: u32,
+    /// Planar samples from the first one to play.
+    samples: Vec<Vec<f32>>,
+    /// A damaged granule position was taken out: a jump past what the file (or the memory budget)
+    /// can hold, or a raised first page.
+    damaged: bool,
+}
+
+/// Decode a Vorbis stream fully, each packet at its place on the stream's timeline.
+///
+/// The places come from [`filmcraft_ogg::VorbisTiming`]: the samples each packet returns (from the
+/// block sizes of its mode and the one before, Vorbis I §4.3.8) placed by the pages' granule
+/// positions (§A.2), with the first page's negative start and the last page's end trimming. A
+/// setup header whose modes our reader does not take (symphonia may) places the packets by what
+/// they decode to instead. Leading packets that decode to nothing (the priming packet) take the
+/// first sounding packet's place, and gaps between places are bounded by the file's size
+/// ([`filmcraft_ogg::bound_gaps`]) and by [`MAX_VORBIS_GAP_SAMPLES`].
+///
+/// symphonia's output of each packet is written at its place into a zeroed buffer as long as the
+/// stream plays, so a lost page stays silent and the audio after it keeps its place (it played
+/// early by the lost length), as does a packet that fails to decode, for its block-size length. A
+/// stream whose only audio packet is the first (which returns nothing), or of which no packet
+/// decodes, is an error: "stream contains no audio".
+fn decode_vorbis(file: &OggFile, bytes: &crate::Src, s: usize) -> crate::Result<VorbisPcm> {
     use symphonia::core::codecs::CODEC_TYPE_VORBIS;
-    let st = &file.streams[s];
-    if st.headers.len() < 3 {
+    let no_audio = || CodecError::Decode("Vorbis: stream contains no audio".into());
+    let st = file.streams.get(s).ok_or_else(|| CodecError::Decode("Vorbis: no such stream".into()))?;
+    let [id, _, setup, ..] = st.headers.as_slice() else {
         return Err(CodecError::Decode("Vorbis: missing header packets".into()));
-    }
-    let vi = filmcraft_ogg::VorbisInfo::parse(&st.headers[0]).ok_or_else(|| CodecError::Decode("Vorbis: bad identification header".into()))?;
-    let mut extra = st.headers[0].clone();
-    extra.extend_from_slice(&st.headers[2]);
+    };
+    let vi = filmcraft_ogg::VorbisInfo::parse(id).ok_or_else(|| CodecError::Decode("Vorbis: bad identification header".into()))?;
+    let mut extra = id.clone();
+    extra.extend_from_slice(setup);
     let mut dec = PacketDecoder::new(CODEC_TYPE_VORBIS, vi.sample_rate, Some(extra))?;
-    let ch = vi.channels.max(1) as usize;
-    let mut out: Vec<Vec<f32>> = vec![Vec::new(); ch];
-    let mut lead: Option<i64> = None;
-    for (i, p) in st.packets.iter().enumerate() {
-        let data = file.read_packet(bytes, s, i).map_err(|e| CodecError::Container(e.to_string()))?;
-        if let Ok(pcm) = dec.decode(&data, 0) {
-            for (c, o) in out.iter_mut().enumerate() {
-                if let Some(src) = pcm.get(c) {
-                    o.extend_from_slice(src);
+    let ch = usize::from(vi.channels.max(1));
+    let read = |i: usize| file.read_packet(bytes, s, i).map_err(|e| CodecError::Container(e.to_string()));
+    // Packets decoded before they are placed: only when the modes do not read, and the places
+    // come from what each packet decodes to.
+    let mut decoded: Option<Vec<Option<Vec<Vec<f32>>>>> = None;
+    let timing = match filmcraft_ogg::VorbisModes::parse(id, setup) {
+        Some(modes) => filmcraft_ogg::VorbisTiming::with_modes(st, &modes),
+        None => {
+            let mut all = Vec::with_capacity(st.packets.len());
+            for i in 0..st.packets.len() {
+                all.push(dec.decode(&read(i)?, 0).ok());
+            }
+            let mut lengths = all.iter().map(|p| p.as_ref().and_then(|pcm| pcm.first()).map_or(0, |c| u32::try_from(c.len()).unwrap_or(u32::MAX)));
+            let timing = filmcraft_ogg::VorbisTiming::of_with_durations(st, |_| lengths.next().unwrap_or(0));
+            decoded = Some(all);
+            timing
+        }
+    };
+    // The presented timeline starts at the first sample to play (a stream cut from a longer one
+    // starts later than 0); decoded samples before it keep negative places. Leading packets that
+    // decode to nothing (the priming packet, on a page of its own or not) take the place of the
+    // first packet that decodes to samples.
+    let mut starts: Vec<i64> = timing.starts.iter().map(|x| x.saturating_sub(timing.first)).collect();
+    let k = timing.durations.iter().position(|&d| d > 0).ok_or_else(no_audio)?;
+    if let Some(&place) = starts.get(k) {
+        starts.iter_mut().take(k).for_each(|x| *x = place);
+    }
+    let durations: Vec<u64> = timing.durations.iter().map(|&d| u64::from(d)).collect();
+    let mut placed = starts.clone();
+    let mut total = timing.total;
+    let jumps = filmcraft_ogg::bound_gaps(&mut placed, &durations, &mut total, bytes.0.len());
+    let mut damaged = timing.first_damaged || jumps.contains(&true);
+    // decoded whole: gaps that would hold more silence than the audio holds samples and the
+    // budget allows stay out, and the packets follow on
+    let content = durations.iter().fold(0u64, |a, &d| a.saturating_add(d));
+    let gaps = u64::try_from(total).unwrap_or(0).saturating_sub(content);
+    if gaps.saturating_mul(ch as u64) > content.saturating_mul(ch as u64).max(MAX_VORBIS_GAP_SAMPLES) {
+        placed = starts;
+        total = timing.total;
+        filmcraft_ogg::bound_gaps(&mut placed, &durations, &mut total, 0);
+        damaged = true;
+    }
+    let frames = usize::try_from(total.max(0)).map_err(|_| CodecError::Decode("Vorbis: stream too long".into()))?;
+    let mut out: Vec<Vec<f32>> = vec![vec![0.0; frames]; ch];
+    let mut sounded = false;
+    for (i, &at) in placed.iter().enumerate() {
+        let pcm = match decoded.as_mut() {
+            Some(all) => all.get_mut(i).and_then(Option::take),
+            None => dec.decode(&read(i)?, 0).ok(),
+        };
+        // a packet that does not decode leaves its place silent
+        let Some(pcm) = pcm else { continue };
+        sounded |= pcm.first().is_some_and(|c| !c.is_empty());
+        // the part of the packet on the presented timeline, from 0 to `frames`
+        let from = usize::try_from(at.saturating_neg()).unwrap_or(0);
+        let to = usize::try_from(at).unwrap_or(0);
+        for (o, src) in out.iter_mut().zip(&pcm) {
+            if let (Some(src), Some(dst)) = (src.get(from..), o.get_mut(to..)) {
+                let n = src.len().min(dst.len());
+                if let (Some(d), Some(s)) = (dst.get_mut(..n), src.get(..n)) {
+                    d.copy_from_slice(s);
                 }
             }
         }
-        if lead.is_none()
-            && let Some(g) = p.granule
-        {
-            // samples decoded through the first granule page beyond its granule precede time 0
-            lead = Some((out[0].len() as i64 - g).max(0));
-        }
     }
-    let lead = lead.unwrap_or(0) as usize;
-    for o in &mut out {
-        o.drain(..lead.min(o.len()));
+    if !sounded {
+        return Err(no_audio());
     }
-    if st.saw_eos
-        && let Some(g) = st.last_granule
-    {
-        for o in &mut out {
-            o.truncate(g.max(0) as usize);
-        }
-    }
-    Ok((vi.sample_rate, out))
+    Ok(VorbisPcm { rate: vi.sample_rate, samples: out, damaged })
 }
 
 impl Drop for OggSource {
@@ -240,7 +318,7 @@ impl MediaSource for OggSource {
         let (head, timing, state) = match &self.kind {
             Kind::Pcm { rate, pcm_key } => {
                 let samples = crate::audio::audio_cache()
-                    .get_or_insert_with(*pcm_key, || decode_vorbis(&self.file, &self.bytes, self.stream).map(|(_, s)| Arc::new(s)))
+                    .get_or_insert_with(*pcm_key, || decode_vorbis(&self.file, &self.bytes, self.stream).map(|p| Arc::new(p.samples)))
                     .map_err(MediaError::from)?;
                 return read_resampled(&samples, *rate, start, frames, sample_rate);
             }
@@ -332,7 +410,7 @@ mod cut_tests {
     }
 
     /// One page holding whole packets (each under 255 bytes).
-    fn page(out: &mut Vec<u8>, flags: u8, granule: i64, seq: u32, packets: &[&[u8]]) {
+    pub(super) fn page(out: &mut Vec<u8>, flags: u8, granule: i64, seq: u32, packets: &[&[u8]]) {
         let start = out.len();
         out.extend_from_slice(b"OggS");
         out.push(0);
@@ -382,5 +460,108 @@ mod cut_tests {
     fn resampled_opus_does_not_depend_on_the_read_cuts() {
         let src = OggSource::open("cuts.opus", opus_file(30).into()).unwrap();
         filmcraft_testkit::cuts::assert_cut_independent("Opus 48 kHz at 47 kHz", 1_000, 20_000, |s, n| src.audio(s, n, 47_000).unwrap().channels);
+    }
+}
+
+/// Ogg Vorbis placed by granule position (craft-libs' Vorbis timing series): the synthetic Vorbis
+/// stream of [`crate::audio_timing_tests::synthetic_vorbis`] in Ogg pages.
+#[cfg(test)]
+mod vorbis_tests {
+    use super::cut_tests::page;
+    use super::*;
+    use crate::audio_timing_tests::{SyntheticVorbis, synthetic_vorbis};
+
+    const RATE: u32 = 48_000;
+
+    /// Where packet `k`'s samples end in `v.want`.
+    fn end_of(v: &SyntheticVorbis, k: usize) -> i64 {
+        v.starts.get(k + 1).copied().unwrap_or(v.want[0].len() as i64)
+    }
+
+    /// The first `count` packets of `v` in an Ogg Vorbis file: the identification header on the
+    /// first page, the comment and setup headers on the second, then `per_page` audio packets a
+    /// page, each page's granule position where its last packet's samples end, the last page the
+    /// end of the stream. `granule` may change a page's granule position; the audio pages in
+    /// `lost` are left out (their sequence numbers too, as a lost page leaves them).
+    fn ogg_file(v: &SyntheticVorbis, count: usize, per_page: usize, lost: &[usize], granule: impl Fn(usize, i64) -> i64) -> Vec<u8> {
+        let mut f = Vec::new();
+        page(&mut f, 0x02, 0, 0, &[&v.id]);
+        page(&mut f, 0, 0, 1, &[&v.comment, &v.setup]);
+        let pages: Vec<&[Vec<u8>]> = v.packets[..count].chunks(per_page).collect();
+        for (p, packets) in pages.iter().enumerate() {
+            if lost.contains(&p) {
+                continue;
+            }
+            let last = p * per_page + packets.len() - 1;
+            let refs: Vec<&[u8]> = packets.iter().map(Vec::as_slice).collect();
+            page(&mut f, if p + 1 == pages.len() { 0x04 } else { 0 }, granule(p, end_of(v, last)), 2 + p as u32, &refs);
+        }
+        f
+    }
+
+    fn all_of(src: &OggSource) -> Vec<Vec<f32>> {
+        let frames = src.info().duration.to_rational_floor(1, i64::from(RATE)) as usize;
+        src.audio(0, frames, RATE).unwrap().channels
+    }
+
+    /// The whole file plays its packets back to back, as they decode.
+    #[test]
+    fn ogg_vorbis_packets_play_where_their_granule_positions_put_them() {
+        let v = synthetic_vorbis(RATE);
+        let src = OggSource::open("whole.ogg", ogg_file(&v, v.packets.len(), 4, &[], |_, g| g).into()).unwrap();
+        assert_eq!(src.info().duration, Tick::from_units(v.want[0].len() as i64, i64::from(RATE)));
+        let got = all_of(&src);
+        for (c, w) in got.iter().zip(&v.want) {
+            assert!(c.iter().zip(w).all(|(a, b)| a == b), "the packets decoded back to back");
+        }
+    }
+
+    /// A lost page (here the third of audio, packets 8 to 11) is silence, and the audio after it
+    /// keeps its place: the packets were appended as they decoded, so everything after a lost
+    /// page played early by its length, and the file was that much shorter.
+    #[test]
+    fn audio_after_a_lost_ogg_vorbis_page_keeps_its_place() {
+        let v = synthetic_vorbis(RATE);
+        let whole = OggSource::open("whole.ogg", ogg_file(&v, v.packets.len(), 4, &[], |_, g| g).into()).unwrap();
+        let lost = OggSource::open("lost.ogg", ogg_file(&v, v.packets.len(), 4, &[2], |_, g| g).into()).unwrap();
+        assert_eq!(lost.info().duration, whole.info().duration, "the file keeps its length");
+        let got = all_of(&lost);
+        let (gap_from, gap_to, after) = (v.starts[8] as usize, v.starts[12] as usize, v.starts[13] as usize);
+        for (c, w) in got.iter().zip(&v.want) {
+            assert!(c[gap_from..gap_to].iter().all(|&x| x == 0.0), "the lost page is silent");
+            assert!(c[..gap_from].iter().zip(&w[..gap_from]).all(|(a, b)| a == b), "the audio before it is untouched");
+            // packet 12 overlaps with packet 7's block, not 11's; from packet 13 on the decode is the same
+            assert!(c[after..].iter().zip(&w[after..]).all(|(a, b)| a == b), "the audio after it keeps its place");
+        }
+    }
+
+    /// A stream whose only audio packet is the first, which only primes the decoder, holds no
+    /// audio: it opened as media of no length.
+    #[test]
+    fn an_ogg_vorbis_stream_whose_only_audio_packet_is_the_first_is_an_error() {
+        let v = synthetic_vorbis(RATE);
+        let err = OggSource::open("one.ogg", ogg_file(&v, 1, 4, &[], |_, g| g).into()).err().expect("a stream without audio fails to open");
+        assert!(err.to_string().contains("no audio"), "{err}");
+        // two packets hold audio
+        assert!(OggSource::open("two.ogg", ogg_file(&v, 2, 4, &[], |_, g| g).into()).is_ok());
+    }
+
+    /// A damaged granule position far past what the file can hold is taken out: the audio after it
+    /// follows on, and the file is not months long (nor is that much silence allocated).
+    #[test]
+    fn a_damaged_ogg_vorbis_granule_position_is_taken_out() {
+        let v = synthetic_vorbis(RATE);
+        let whole = OggSource::open("whole.ogg", ogg_file(&v, v.packets.len(), 4, &[], |_, g| g).into()).unwrap();
+        for jump in [1i64 << 40, filmcraft_ogg::MAX_OPUS_GRANULE] {
+            // the fourth audio page, and every page after it, jumps
+            let src =
+                OggSource::open("jump.ogg", ogg_file(&v, v.packets.len(), 4, &[], |p, g| if p >= 3 { g.saturating_add(jump) } else { g }).into()).unwrap();
+            assert!(src.info().duration <= whole.info().duration, "jump {jump}: lasts {:?}", src.info().duration);
+            assert!(src.info().duration > Tick::ZERO);
+            // only the fourth page jumps
+            let src =
+                OggSource::open("jump.ogg", ogg_file(&v, v.packets.len(), 4, &[], |p, g| if p == 3 { g.saturating_add(jump) } else { g }).into()).unwrap();
+            assert!(src.info().duration <= whole.info().duration, "jump {jump} on one page: lasts {:?}", src.info().duration);
+        }
     }
 }

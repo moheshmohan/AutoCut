@@ -1,10 +1,10 @@
-//! Vorbis packet durations, from the Vorbis I specification: the block sizes of the identification
-//! header (§4.2.2), the modes at the end of the setup header (§4.2.4) and the samples a packet
-//! returns (§4.3.8). No decoder tables are built: a container that stamps packets too coarsely to
-//! place them (Matroska) or an Ogg reader that places them by granule position needs only how long
-//! each packet is.
+//! Vorbis packet durations and stream timing, from the Vorbis I specification: the block sizes of
+//! the identification header (§4.2.2), the modes at the end of the setup header (§4.2.4), the
+//! samples a packet returns (§4.3.8) and the Ogg granule positions (§A.2). No decoder tables are
+//! built: a container that stamps packets too coarsely to place them (Matroska) or an Ogg reader
+//! that places them by granule position ([`VorbisTiming`]) needs only how long each packet is.
 
-use super::VorbisInfo;
+use super::{MAX_OPUS_GRANULE, Packet, Stream, VorbisInfo};
 
 /// The most modes a setup header can declare (a 6-bit count plus one).
 const MAX_MODES: usize = 64;
@@ -74,6 +74,196 @@ impl VorbisModes {
         let bits = ilog(u32::try_from(self.long.len().saturating_sub(1)).unwrap_or(u32::MAX)).min(7);
         let mode = u32::from(first >> 1) & ((1u32 << bits) - 1);
         self.long.get(usize::try_from(mode).ok()?).map(|&l| (bits, l))
+    }
+}
+
+/// Vorbis I §A.2 timing of a Vorbis stream, in samples at the stream's sample rate.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VorbisTiming {
+    /// Granule position of the first sample each packet returns. A packet's samples run from its
+    /// start for its duration; positions before 0 are samples to discard.
+    pub starts: Vec<i64>,
+    /// Samples each packet returns (§4.3.8): 0 for the first audio packet, which only primes the
+    /// decoder, and for packets that are not audio; otherwise a quarter of the previous audio
+    /// packet's block size plus a quarter of its own.
+    pub durations: Vec<u32>,
+    /// Samples to discard at the start: the first page's granule position states fewer samples
+    /// than its packets return (a negative starting position, at most the first two audio
+    /// packets' overlap).
+    pub skip: u32,
+    /// Granule position of the first sample to play: 0, or the positive start offset of a stream
+    /// that does not begin at time zero.
+    pub first: i64,
+    /// Playable samples from `first`, with the final page's end trimming applied.
+    pub total: i64,
+    /// The first page's granule position is damaged: it lies above where the next page places
+    /// that page's end, or above the final page's granule position when only two pages place
+    /// the stream. The first page's packets are then placed to end where the next page starts,
+    /// or from 0 when the next page is the last.
+    pub first_damaged: bool,
+}
+
+impl VorbisTiming {
+    /// Timing of the Vorbis stream `stream`, from its identification and setup headers and the
+    /// granule positions of its pages; `None` when the stream has no valid Vorbis headers.
+    ///
+    /// A granule position outside `0..=MAX_OPUS_GRANULE` is treated like a missing one, as
+    /// [`OpusTiming::of`](super::OpusTiming::of) does.
+    pub fn of(stream: &Stream) -> Option<VorbisTiming> {
+        let modes = VorbisModes::parse(stream.headers.first()?, stream.headers.get(2)?)?;
+        Some(VorbisTiming::with_modes(stream, &modes))
+    }
+
+    /// Timing of `stream` with modes already read, for example from a stream whose headers came
+    /// from elsewhere.
+    pub fn with_modes(stream: &Stream, modes: &VorbisModes) -> VorbisTiming {
+        // Granule positions come straight from the file, so the arithmetic saturates.
+        let mut previous: Option<u32> = None;
+        // samples the first two audio packets return, the most a negative start can discard
+        let mut overlap = 0i64;
+        let mut audio = 0u8;
+        let durations: Vec<u32> = stream
+            .packets
+            .iter()
+            .map(|p| {
+                let Some(size) = modes.packet_blocksize(p.prefix, p.size) else { return 0 };
+                let n = previous.map_or(0, |prev| prev / 4 + size / 4);
+                previous = Some(size);
+                if audio < 2 {
+                    audio += 1;
+                    overlap = overlap.saturating_add(i64::from(n));
+                }
+                n
+            })
+            .collect();
+        VorbisTiming::place(stream, durations, overlap)
+    }
+
+    /// Timing of `stream` with the samples each packet returns given by `duration`, called once
+    /// per packet in stream order; a decoder passes the durations it decodes to, including those it
+    /// gives a packet it conceals, as [`OpusTiming::of_with_durations`](super::OpusTiming::of_with_durations)
+    /// takes them. A negative start may discard at most the samples of the first two packets.
+    pub fn of_with_durations(stream: &Stream, duration: impl FnMut(&Packet) -> u32) -> VorbisTiming {
+        let durations: Vec<u32> = stream.packets.iter().map(duration).collect();
+        let overlap = durations.iter().take(2).fold(0i64, |a, &d| a.saturating_add(i64::from(d)));
+        VorbisTiming::place(stream, durations, overlap)
+    }
+
+    /// Places the packets of `stream`, which return `durations` samples, from the pages' granule
+    /// positions (§A.2); a negative start discards at most `overlap` samples.
+    fn place(stream: &Stream, durations: Vec<u32>, overlap: i64) -> VorbisTiming {
+        // Granule positions come straight from the file, so the arithmetic saturates.
+        let n = durations.len().min(stream.packets.len());
+        let dur = |k: usize| durations.get(k).map_or(0, |&d| i64::from(d));
+        let granule_of = |k: usize| stream.packets.get(k).and_then(|p| p.granule).filter(|g| (0..=MAX_OPUS_GRANULE).contains(g));
+        let eos = |k: usize| stream.packets.get(k).is_some_and(|p| p.eos);
+        let mut ends: Vec<i64> = vec![0; n];
+        let mut cursor: Option<i64> = None;
+        let mut trimmed_end: Option<i64> = None;
+        let mut start: Option<i64> = None;
+        // pages with a granule position so far, the granule position of a page holding only the
+        // priming packet, and the last packet of the first page that placed the stream
+        let (mut pages, mut primed, mut placed_at) = (0usize, None::<i64>, None::<usize>);
+        let mut first_damaged = false;
+        let mut i = 0;
+        while i < n {
+            // packets completing on the same page: i..=j, the last carries the page's granule
+            let mut j = i;
+            while j < n && granule_of(j).is_none() {
+                j += 1;
+            }
+            let last = j.min(n - 1);
+            let sum = (i..=last).fold(0i64, |a, k| a.saturating_add(dur(k)));
+            // A final page after the first whose granule position is below the first page's: the
+            // first page's granule position is damaged, so that page is placed from 0.
+            if let Some(g) = granule_of(j)
+                && eos(j)
+                && pages == 1
+                && cursor.or(primed).is_some_and(|c| g < c)
+            {
+                let mut e = 0i64;
+                for (k, end) in ends.iter_mut().enumerate().take(i) {
+                    e = e.saturating_add(dur(k));
+                    *end = e;
+                }
+                cursor = Some(e);
+                start = Some(0);
+                first_damaged = true;
+            }
+            // a page holding only the priming packet places nothing, so it is not counted
+            if granule_of(j).is_some() && !(cursor.is_none() && sum == 0 && !eos(j)) {
+                pages += 1;
+            }
+            let end = match (granule_of(j), cursor) {
+                // trailing packets without a granule (a truncated file): continue from the cursor
+                (None, c) => c.unwrap_or(0).saturating_add(sum),
+                // end trimming on the final page: keep the positions the packets would have
+                (Some(g), Some(c)) if eos(j) && g < c.saturating_add(sum) => {
+                    trimmed_end = Some(g);
+                    c.saturating_add(sum)
+                }
+                // a page that returns no samples (only the priming packet) does not place the stream
+                (Some(g), None) if sum == 0 && !eos(j) => {
+                    if let Some(page) = ends.get_mut(i..=last) {
+                        page.fill(g);
+                    }
+                    primed = Some(g);
+                    i = j + 1;
+                    continue;
+                }
+                // the first page with audio: its granule places the stream, which may start before
+                // or after 0 (§A.2)
+                (Some(g), None) => {
+                    placed_at = Some(j);
+                    let s = g.saturating_sub(sum);
+                    start = Some(s);
+                    if eos(j) && s < 0 {
+                        // one page holds the whole stream: a granule below the samples it returns
+                        // trims the end, not the start
+                        trimmed_end = Some(g);
+                        start = Some(0);
+                        sum
+                    } else {
+                        g
+                    }
+                }
+                // a discontinuity: trust the granule
+                (Some(g), Some(_)) => g,
+            };
+            let mut e = end;
+            for k in (i..=last).rev() {
+                if let Some(slot) = ends.get_mut(k) {
+                    *slot = e;
+                }
+                e = e.saturating_sub(dur(k));
+            }
+            cursor = Some(end);
+            i = j + 1;
+        }
+        // A first page placed after where the next page starts (the granule positions come back
+        // down after it) has a damaged granule position: it ends where the next page starts.
+        // A page holding only the priming packet places nothing, so it is not checked.
+        if let Some(j) = placed_at.filter(|&j| j + 1 < n)
+            && let (Some(&here), Some(&next)) = (ends.get(j), ends.get(j + 1))
+        {
+            let back = here.saturating_sub(next.saturating_sub(dur(j + 1)));
+            if back > 0 {
+                for end in ends.iter_mut().take(j + 1) {
+                    *end = end.saturating_sub(back);
+                }
+                start = start.map(|s| s.saturating_sub(back));
+                first_damaged = true;
+            }
+        }
+        let starts: Vec<i64> = ends.iter().zip(&durations).map(|(e, &d)| e.saturating_sub(i64::from(d))).collect();
+        let origin = start.unwrap_or(0);
+        // a negative start discards samples, never more than the first two audio packets overlap
+        let skip = origin.saturating_neg().clamp(0, overlap.max(0));
+        let first = origin.saturating_add(skip).max(0);
+        let end = trimmed_end.or(cursor).unwrap_or(0);
+        let total = end.saturating_sub(first).max(0);
+        VorbisTiming { starts, durations, skip: u32::try_from(skip).unwrap_or(u32::MAX), first, total, first_damaged }
     }
 }
 

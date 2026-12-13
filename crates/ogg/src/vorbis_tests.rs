@@ -1,4 +1,4 @@
-//! Vorbis modes on synthetic headers.
+//! Vorbis modes and timing on synthetic headers and packets.
 
 use super::vorbis::*;
 use super::*;
@@ -271,4 +271,173 @@ fn lookup_values_are_the_integer_root_of_the_entries() {
     assert_eq!(lookup1_values(80, 4), 2);
     assert_eq!(lookup1_values(1 << 24, 1), 1 << 24);
     assert_eq!(lookup1_values(1 << 24, 65_535), 1);
+}
+
+const SHORT: u8 = 0b00;
+const LONG: u8 = 0b10;
+
+/// A Vorbis stream whose packets are laid out in `pages`: each page is its packets' first bytes and
+/// the page's granule position; the last page is the end of the stream.
+fn stream(pages: &[(&[u8], i64)]) -> Stream {
+    let mut packets = Vec::new();
+    for (k, &(firsts, granule)) in pages.iter().enumerate() {
+        for (i, &first) in firsts.iter().enumerate() {
+            let last = i + 1 == firsts.len();
+            packets.push(Packet {
+                parts: Vec::new(),
+                size: 10,
+                granule: last.then_some(granule),
+                page: k as u32,
+                eos: k + 1 == pages.len(),
+                prefix: [first, 0],
+            });
+        }
+    }
+    Stream {
+        serial: 1,
+        codec: Codec::Vorbis,
+        // three modes, so mode 3 is one the header does not have
+        headers: vec![identification(), b"\x03vorbis".to_vec(), setup(&[false, true, true])],
+        packets,
+        pages: pages.len() as u32,
+        last_granule: pages.last().map(|p| p.1),
+        saw_eos: true,
+    }
+}
+
+#[test]
+fn the_first_packet_primes_and_the_rest_overlap_by_quarter_blocks() {
+    let t = VorbisTiming::of(&stream(&[(&[SHORT, LONG], 576), (&[LONG, LONG, SHORT], 3200)])).unwrap();
+    assert_eq!(t.durations, [0, 64 + 512, 1024, 1024, 512 + 64]);
+    assert_eq!(t.starts, [0, 0, 576, 1600, 2624]);
+    assert_eq!((t.skip, t.first, t.total), (0, 0, 3200));
+}
+
+#[test]
+fn a_negative_start_discards_leading_samples() {
+    let t = VorbisTiming::of(&stream(&[(&[SHORT, LONG], 476), (&[LONG, SHORT], 2076)])).unwrap();
+    assert_eq!(t.starts[1], -100);
+    assert_eq!((t.skip, t.first), (100, 0));
+    assert_eq!(t.total, 2076);
+}
+
+#[test]
+fn packets_that_are_not_audio_do_not_shrink_the_leading_discard() {
+    let t = VorbisTiming::of(&stream(&[(&[0xFF, SHORT, LONG], 476), (&[LONG, SHORT], 2076)])).unwrap();
+    assert_eq!(&t.durations[..3], [0, 0, 576]);
+    assert_eq!(t.starts[2], -100);
+    assert_eq!((t.skip, t.first, t.total), (100, 0, 2076));
+}
+
+#[test]
+fn a_packet_too_short_for_its_window_flags_returns_nothing() {
+    // 64 modes: six bits of mode number, so a long block's two window flags reach the second byte
+    let mut modes = vec![false; 64];
+    modes[1] = true;
+    let mut s = stream(&[(&[SHORT, LONG, SHORT], 1000)]);
+    s.headers[2] = setup(&modes);
+    s.packets[1].size = 1;
+    let t = VorbisTiming::of(&s).unwrap();
+    assert_eq!(t.durations, [0, 0, 128], "the cut long packet is skipped and the next one follows the first");
+    s.packets[1].size = 2;
+    let t = VorbisTiming::of(&s).unwrap();
+    assert_eq!(t.durations, [0, 64 + 512, 512 + 64]);
+}
+
+#[test]
+fn a_positive_start_is_a_time_offset() {
+    let t = VorbisTiming::of(&stream(&[(&[SHORT, LONG], 44_676), (&[LONG, SHORT], 46_276)])).unwrap();
+    assert_eq!((t.skip, t.first), (0, 44_100));
+    assert_eq!(t.starts[1], 44_100);
+    assert_eq!(t.total, 46_276 - 44_100);
+}
+
+#[test]
+fn a_page_with_only_the_priming_packet_does_not_place_the_stream() {
+    let negative = VorbisTiming::of(&stream(&[(&[SHORT], 0), (&[LONG], 476), (&[LONG, SHORT], 2076)])).unwrap();
+    assert_eq!(negative.starts[1], -100);
+    assert_eq!((negative.skip, negative.first, negative.total), (100, 0, 2076));
+    assert!(!negative.first_damaged, "a priming page above a negative start is not damage");
+    assert_eq!(negative.starts[0], 0);
+    let offset = VorbisTiming::of(&stream(&[(&[SHORT], 0), (&[LONG], 44_676), (&[LONG, SHORT], 46_276)])).unwrap();
+    assert_eq!(offset.starts[1], 44_100);
+    assert_eq!((offset.skip, offset.first, offset.total), (0, 44_100, 2176));
+}
+
+#[test]
+fn the_final_page_trims_the_end() {
+    let full = VorbisTiming::of(&stream(&[(&[SHORT, LONG], 576), (&[LONG, SHORT], 2176)])).unwrap();
+    let trimmed = VorbisTiming::of(&stream(&[(&[SHORT, LONG], 576), (&[LONG, SHORT], 2000)])).unwrap();
+    assert_eq!(trimmed.starts, full.starts, "trimming moves no packet");
+    assert_eq!(trimmed.total, full.total - 176);
+}
+
+#[test]
+fn one_page_shorter_than_its_packets_trims_the_end() {
+    let t = VorbisTiming::of(&stream(&[(&[SHORT, LONG, SHORT], 1000)])).unwrap();
+    assert_eq!((t.skip, t.first, t.total), (0, 0, 1000));
+    assert_eq!(t.starts[1], 0);
+}
+
+#[test]
+fn a_first_page_above_the_next_page_ends_where_it_starts() {
+    let t = VorbisTiming::of(&stream(&[(&[SHORT, LONG], 5000), (&[LONG, LONG], 2624), (&[SHORT], 3200)])).unwrap();
+    assert!(t.first_damaged);
+    assert_eq!(t.starts, [0, 0, 576, 1600, 2624]);
+    assert_eq!((t.skip, t.first, t.total), (0, 0, 3200));
+    let sound = VorbisTiming::of(&stream(&[(&[SHORT, LONG], 576), (&[LONG, LONG], 2624), (&[SHORT], 3200)])).unwrap();
+    assert!(!sound.first_damaged);
+}
+
+#[test]
+fn a_first_page_above_the_final_page_is_placed_from_zero() {
+    let t = VorbisTiming::of(&stream(&[(&[SHORT, LONG], 5000), (&[LONG, LONG, SHORT], 2500)])).unwrap();
+    assert!(t.first_damaged);
+    assert_eq!(t.starts, [0, 0, 576, 1600, 2624]);
+    assert_eq!((t.skip, t.first, t.total), (0, 0, 2500), "the final page still trims the end");
+}
+
+#[test]
+fn a_priming_page_does_not_hide_a_first_page_above_the_final_page() {
+    let s = stream(&[(&[SHORT], 0), (&[LONG, LONG], 5000), (&[LONG, SHORT], 2500)]);
+    let mut given = [0, 576, 1024, 1024, 576].into_iter();
+    let t = VorbisTiming::of_with_durations(&s, |_| given.next().unwrap_or(0));
+    assert!(t.first_damaged);
+    assert_eq!(t.starts, [0, 0, 576, 1600, 2624]);
+    assert_eq!((t.skip, t.first, t.total), (0, 0, 2500));
+}
+
+#[test]
+fn given_durations_place_packets_as_the_block_sizes_do() {
+    let s = stream(&[(&[SHORT, LONG], 476), (&[LONG, LONG, SHORT], 3100)]);
+    let mut given = [0, 576, 1024, 1024, 576].into_iter();
+    let t = VorbisTiming::of_with_durations(&s, |_| given.next().unwrap_or(0));
+    assert_eq!(t, VorbisTiming::of(&s).unwrap());
+    // a concealed packet keeps the duration the decoder gives it
+    let mut concealed = [0, 576, 1024, 1024, 576].into_iter();
+    let mut s = s;
+    s.packets[3].prefix = [0xFF, 0];
+    let t = VorbisTiming::of_with_durations(&s, |_| concealed.next().unwrap_or(0));
+    assert_eq!(t.durations[3], 1024);
+    assert_eq!(t.starts, [-100, -100, 476, 1500, 2524]);
+}
+
+#[test]
+fn hostile_granules_and_packets_do_not_overflow() {
+    for g in [i64::MIN, -2, i64::MAX, MAX_OPUS_GRANULE] {
+        let t = VorbisTiming::of(&stream(&[(&[SHORT, LONG], g), (&[0xFF, 0b110, LONG], g)])).unwrap();
+        assert_eq!(t.starts.len(), 5);
+        assert_eq!(&t.durations[2..4], [0, 0], "a non-audio packet and an unknown mode return nothing");
+        assert!(t.total >= 0);
+    }
+    let mut no_setup = stream(&[(&[SHORT], 0)]);
+    no_setup.headers.truncate(2);
+    assert_eq!(VorbisTiming::of(&no_setup), None);
+    // no packets, and packets without any granule position
+    let mut empty = stream(&[(&[SHORT], 0)]);
+    empty.packets.clear();
+    assert_eq!(VorbisTiming::of(&empty).map(|t| t.total), Some(0));
+    let mut no_granules = stream(&[(&[SHORT, LONG, LONG], 0)]);
+    no_granules.packets.iter_mut().for_each(|p| p.granule = None);
+    assert_eq!(VorbisTiming::of(&no_granules).map(|t| t.total), Some(576 + 1024));
 }
