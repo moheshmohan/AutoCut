@@ -220,7 +220,8 @@ fn item_audio(s: &Session, item: ItemId) -> std::result::Result<Option<Vec<f32>>
     let audio_info = src.audio_info();
     let channels = audio_info.map_or(1, |audio| audio.channels);
     let source_rate = audio_info.map_or(filmcraft_media::MAX_AUDIO_SAMPLE_RATE, |audio| audio.sample_rate);
-    let chunk = audio_chunk_frames(rate, source_rate, channels).ok_or_else(|| format!("{name}: invalid audio format ({source_rate} Hz, {channels} channels)"))?;
+    let chunk =
+        audio_chunk_frames(rate, source_rate, channels).ok_or_else(|| format!("{name}: invalid audio format ({source_rate} Hz, {channels} channels)"))?;
     let mut out: Vec<f32> = Vec::new();
     out.try_reserve_exact(usize::try_from(len).unwrap_or(0)).map_err(|e| format!("{name}: not enough memory for its audio ({e})"))?;
     let mut start = 0i64;

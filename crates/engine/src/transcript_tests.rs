@@ -232,7 +232,7 @@ fn generate_refuses_offline_audio_without_replacing_its_transcript() {
     assert!(error.contains("Offline Take") && error.contains("offline"), "{error}");
     assert_eq!(s.project.transcripts[&ItemId(item)].words[0].text, "keep");
     // with a readable clip beside it, the offline one is listed under `errors`
-    let r =s.execute("transcript.generate", json!({"items": [item, readable.0]})).unwrap();
+    let r = s.execute("transcript.generate", json!({"items": [item, readable.0]})).unwrap();
     assert_eq!(r["skipped"], json!([item]), "{r}");
     assert!(r["errors"][0].as_str().is_some_and(|e| e.contains("Offline Take")), "{r}");
     assert_eq!(s.project.transcripts[&ItemId(item)].words[0].text, "keep");
