@@ -495,7 +495,7 @@ fn multicam_from_clips_selected_in_the_timeline() {
     // one video clip and an audio-only one, selected in the Timeline: Merge Clips takes them
     s.state.active_sequence = Some(edit);
     let wav = dir.join("room.wav");
-    std::fs::write(&wav, crate::voiceover::write_wav_f32(&vec![0.0; 48_000 * 2], 48_000)).unwrap();
+    std::fs::write(&wav, crate::voiceover::write_wav_f32(&vec![0.0; 48_000 * 2], 48_000).unwrap()).unwrap();
     let audio = import(&mut s, &[wav.as_path()])[0];
     s.set_playhead(FrameRate::FPS_24.tick_of(200));
     s.execute("source.open", json!({"item": audio.0})).unwrap();

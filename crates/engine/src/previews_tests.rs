@@ -307,6 +307,27 @@ fn wav_header_matches_the_whole_file_writer_and_refuses_what_does_not_fit() {
     // 2^29 frames of 8 bytes is 4 GiB: the format's 32-bit sizes cannot hold it
     assert!(crate::previews::wav_header_f32(1 << 29, 48_000).is_none());
     assert!(crate::previews::wav_header_f32(u64::MAX, 48_000).is_none());
+    assert_eq!(crate::previews::try_write_wav_f32(&x, 44_100).as_deref(), Some(&whole[..]));
+}
+
+/// The mono voice-over WAV keeps its sizes exact up to the 32-bit limit and refuses past it, so
+/// a recording of more than about six hours is an error, not a file whose sizes wrapped to a few
+/// seconds (checked on the header alone: no 4 GiB buffer is made).
+#[test]
+fn mono_wav_sizes_never_wrap() {
+    let largest = (u64::from(u32::MAX) - 36) / 4;
+    let h = crate::voiceover::wav_header_mono_f32(largest, 48_000).unwrap();
+    let riff = u32::from_le_bytes([h[4], h[5], h[6], h[7]]);
+    let data = u32::from_le_bytes([h[40], h[41], h[42], h[43]]);
+    assert_eq!((u64::from(data), u64::from(riff)), (largest * 4, largest * 4 + 36));
+    for too_many in [largest + 1, 1 << 30, u64::MAX] {
+        assert!(crate::voiceover::wav_header_mono_f32(too_many, 48_000).is_none(), "{too_many}");
+    }
+    // a hostile rate does not overflow the byte rate
+    assert!(crate::voiceover::wav_header_mono_f32(10, u32::MAX).is_some());
+    let wav = crate::voiceover::write_wav_f32(&[0.25, -0.5], 48_000).unwrap();
+    assert_eq!(&wav[..44], &crate::voiceover::wav_header_mono_f32(2, 48_000).unwrap()[..]);
+    assert_eq!(wav.len(), 44 + 8);
 }
 
 #[test]

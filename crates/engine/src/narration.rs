@@ -1116,7 +1116,7 @@ fn preview(s: &mut Session, p: &Value) -> Result<Value> {
     let rate = audio.sample_rate;
     let mut path = Value::Null;
     if let Some(dest) = str_p(p, "path") {
-        let bytes = crate::voiceover::write_wav_f32(&audio.samples, rate);
+        let bytes = crate::voiceover::write_wav_f32(&audio.samples, rate).map_err(|e| EngineError::Other(format!("{dest}: {e}")))?;
         s.services.write_file(dest, &bytes).map_err(|e| EngineError::Other(format!("{dest}: {e}")))?;
         path = json!(dest);
     }
@@ -1148,7 +1148,7 @@ pub(crate) fn write_and_import(s: &mut Session, p: &Value, samples: &[f32], rate
     if !cfg!(target_arch = "wasm32") {
         std::fs::create_dir_all(&dir).map_err(|e| EngineError::Other(format!("{dir}: {e}")))?;
     }
-    let bytes = crate::voiceover::write_wav_f32(samples, rate);
+    let bytes = crate::voiceover::write_wav_f32(samples, rate).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     s.services.write_file(&path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     let sha = crate::provenance::sha256_hex(&bytes);
     let item = crate::commands::import_bytes(s, &path, bytes.into(), None)?;

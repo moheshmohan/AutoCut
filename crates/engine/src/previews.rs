@@ -880,15 +880,23 @@ pub(crate) fn wav_header_f32(frames: u64, rate: u32) -> Option<[u8; 44]> {
     Some(v)
 }
 
-/// 32-bit float stereo WAV (WAVE_FORMAT_IEEE_FLOAT) from interleaved samples.
-pub fn write_wav_f32(interleaved: &[f32], rate: u32) -> Vec<u8> {
-    let frames = (interleaved.len() / 2) as u64;
-    let mut v = wav_header_f32(frames, rate).map(|h| h.to_vec()).unwrap_or_default();
-    v.reserve(interleaved.len() * 4);
+/// 32-bit float stereo WAV (WAVE_FORMAT_IEEE_FLOAT) from interleaved samples, or None when they
+/// don't fit a WAV file's 32-bit sizes (past about 4 GiB) or the memory for them isn't there.
+pub fn try_write_wav_f32(interleaved: &[f32], rate: u32) -> Option<Vec<u8>> {
+    let header = wav_header_f32((interleaved.len() / 2) as u64, rate)?;
+    let mut v = Vec::new();
+    v.try_reserve_exact(header.len().checked_add(interleaved.len().checked_mul(4)?)?).ok()?;
+    v.extend_from_slice(&header);
     for s in interleaved {
         v.extend_from_slice(&s.to_le_bytes());
     }
-    v
+    Some(v)
+}
+
+/// [`try_write_wav_f32`] for buffers known to fit (tests, short renders): empty, never a file
+/// without its header, when they don't.
+pub fn write_wav_f32(interleaved: &[f32], rate: u32) -> Vec<u8> {
+    try_write_wav_f32(interleaved, rate).unwrap_or_default()
 }
 
 /// Read the interleaved stereo samples of a file written by [`write_wav_f32`].

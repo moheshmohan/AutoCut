@@ -222,26 +222,38 @@ pub fn cue_times(capture_start: Tick, record_start: Tick) -> Vec<Tick> {
     v
 }
 
-/// Mono 32-bit float WAV.
-pub fn write_wav_f32(samples: &[f32], rate: u32) -> Vec<u8> {
-    let data_len = samples.len() * 4;
-    let mut v = Vec::with_capacity(44 + data_len);
-    v.extend_from_slice(b"RIFF");
-    v.extend_from_slice(&((36 + data_len) as u32).to_le_bytes());
-    v.extend_from_slice(b"WAVEfmt ");
-    v.extend_from_slice(&16u32.to_le_bytes());
-    v.extend_from_slice(&3u16.to_le_bytes());
-    v.extend_from_slice(&1u16.to_le_bytes());
-    v.extend_from_slice(&rate.to_le_bytes());
-    v.extend_from_slice(&(rate * 4).to_le_bytes());
-    v.extend_from_slice(&4u16.to_le_bytes());
-    v.extend_from_slice(&32u16.to_le_bytes());
-    v.extend_from_slice(b"data");
-    v.extend_from_slice(&(data_len as u32).to_le_bytes());
+/// The 44-byte header of a mono 32-bit float WAV (WAVE_FORMAT_IEEE_FLOAT) of `samples` samples,
+/// or None when its data would not fit the format's 32-bit sizes (past about 4 GiB: some six hours
+/// at 48 kHz). The sizes used to wrap there, and the file read back as a few seconds of audio.
+pub(crate) fn wav_header_mono_f32(samples: u64, rate: u32) -> Option<[u8; 44]> {
+    let data_len = u32::try_from(samples.checked_mul(4)?).ok().filter(|&n| n <= u32::MAX - 36)?;
+    let mut v = [0u8; 44];
+    v[0..4].copy_from_slice(b"RIFF");
+    v[4..8].copy_from_slice(&(36 + data_len).to_le_bytes());
+    v[8..16].copy_from_slice(b"WAVEfmt ");
+    v[16..20].copy_from_slice(&16u32.to_le_bytes());
+    v[20..22].copy_from_slice(&3u16.to_le_bytes()); // IEEE float
+    v[22..24].copy_from_slice(&1u16.to_le_bytes());
+    v[24..28].copy_from_slice(&rate.to_le_bytes());
+    v[28..32].copy_from_slice(&rate.saturating_mul(4).to_le_bytes());
+    v[32..34].copy_from_slice(&4u16.to_le_bytes());
+    v[34..36].copy_from_slice(&32u16.to_le_bytes());
+    v[36..40].copy_from_slice(b"data");
+    v[40..44].copy_from_slice(&data_len.to_le_bytes());
+    Some(v)
+}
+
+/// Mono 32-bit float WAV. An error when the samples don't fit a WAV file's 32-bit sizes.
+pub fn write_wav_f32(samples: &[f32], rate: u32) -> std::result::Result<Vec<u8>, String> {
+    let header = wav_header_mono_f32(samples.len() as u64, rate)
+        .ok_or_else(|| format!("{} s of audio is too long for one WAV file (4 GiB at most)", samples.len() as u64 / u64::from(rate.max(1))))?;
+    let mut v = Vec::new();
+    v.try_reserve_exact(44 + samples.len() * 4).map_err(|e| format!("not enough memory for the WAV file: {e}"))?;
+    v.extend_from_slice(&header);
     for s in samples {
         v.extend_from_slice(&s.to_le_bytes());
     }
-    v
+    Ok(v)
 }
 
 // ------------------------------------------------------------------------------------- commands
@@ -501,7 +513,7 @@ fn stop(s: &mut Session, p: &Value) -> Result<Value> {
         std::fs::create_dir_all(&dir).map_err(|e| EngineError::Other(format!("{dir}: {e}")))?;
     }
     let samples = s.voiceover.captured.get(skip..).ok_or_else(|| bad("audio.voiceover.stop", "invalid recording trim range"))?;
-    let bytes = write_wav_f32(samples, sr as u32);
+    let bytes = write_wav_f32(samples, sr as u32).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     s.services.write_file(&path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     // import + place as one undo step; the take is the user's own recording: no recipe makes it
     // again, so its record says so (and its bytes' SHA-256)
