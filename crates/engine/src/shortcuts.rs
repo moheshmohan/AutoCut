@@ -488,6 +488,16 @@ struct Snapshot {
     modified: bool,
 }
 
+/// Where an unreadable `active.json` at `path` is kept: `active.json.unreadable`, or
+/// `active.json.unreadable-<n>` when earlier ones are there (not a `.json` name, so it is never
+/// listed as a preset); `None` when the first 1000 names are taken.
+fn unreadable_aside(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    (0..1000u32)
+        .map(|n| path.with_file_name(if n == 0 { format!("{name}.unreadable") } else { format!("{name}.unreadable-{n}") }))
+        .find(|aside| !aside.exists())
+}
+
 /// The active key bindings and their editing history.
 #[derive(Clone, Debug)]
 pub struct Shortcuts {
@@ -504,6 +514,9 @@ pub struct Shortcuts {
     dir: Option<PathBuf>,
     /// The editor dialog's starting point (Cancel restores it).
     session_start: Option<Snapshot>,
+    /// `active.json` could not be read and could not be moved aside either: it is not written
+    /// over for the rest of the session ([`Self::set_dir`]).
+    keep_active: bool,
 }
 
 impl Default for Shortcuts {
@@ -524,6 +537,7 @@ impl Shortcuts {
             external: Vec::new(),
             dir: None,
             session_start: None,
+            keep_active: false,
         };
         s.bindings = s.builtin(DEFAULT_PRESET).unwrap_or_default();
         s
@@ -680,11 +694,24 @@ impl Shortcuts {
         Some(dir.join(file))
     }
 
-    /// Use the per-user data directory: loads the active set saved there (if any).
+    /// Use the per-user data directory: loads the active set saved there (if any). An `active.json`
+    /// that can't be read (damaged, or from a newer format) is moved aside to
+    /// `active.json.unreadable` (numbered when one is there already) and the defaults are used, so
+    /// the next change, which writes a fresh `active.json`, doesn't replace the user's shortcuts
+    /// silently; when it can't be moved either, it is left alone and not written over.
     pub fn set_dir(&mut self, data_dir: &Path) {
         self.dir = Some(data_dir.to_path_buf());
+        self.keep_active = false;
         let Some(path) = self.presets_dir().map(|d| d.join(ACTIVE_FILE)) else { return };
-        let Ok(bytes) = std::fs::read(&path) else { return };
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => {
+                log::warn!("{}: {e}", path.display());
+                self.set_aside_unreadable(&path);
+                return;
+            }
+        };
         match serde_json::from_slice::<PresetFile>(&bytes) {
             Ok(f) => {
                 self.preset = f.name.clone();
@@ -699,7 +726,28 @@ impl Shortcuts {
                 }
                 self.revision += 1;
             }
-            Err(e) => log::warn!("{}: {e}", path.display()),
+            Err(e) => {
+                log::warn!("{}: {e}", path.display());
+                self.set_aside_unreadable(&path);
+            }
+        }
+    }
+
+    /// Moves the unreadable `active.json` at `path` aside (see [`Self::set_dir`]); when that fails
+    /// the file stays and this session doesn't write over it.
+    fn set_aside_unreadable(&mut self, path: &Path) {
+        match unreadable_aside(path) {
+            Some(aside) => match std::fs::rename(path, &aside) {
+                Ok(()) => log::warn!("the keyboard shortcuts could not be read; kept as {} and the defaults are used", aside.display()),
+                Err(e) => {
+                    log::warn!("keeping the unreadable {} (it could not be moved aside: {e})", path.display());
+                    self.keep_active = true;
+                }
+            },
+            None => {
+                log::warn!("keeping the unreadable {} (no free name to move it aside)", path.display());
+                self.keep_active = true;
+            }
         }
     }
 
@@ -709,6 +757,10 @@ impl Shortcuts {
 
     fn persist(&self) {
         let Some(dir) = self.presets_dir() else { return };
+        if self.keep_active {
+            log::warn!("not saving keyboard shortcuts: {} could not be read or moved aside", dir.join(ACTIVE_FILE).display());
+            return;
+        }
         let f = self.file(&self.preset, self.modified);
         if let Err(e) = std::fs::create_dir_all(&dir)
             .and_then(|_| filmcraft_format::atomic_write(&dir.join(ACTIVE_FILE), &serde_json::to_vec_pretty(&f).unwrap_or_default()))

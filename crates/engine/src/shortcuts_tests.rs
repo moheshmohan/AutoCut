@@ -327,6 +327,35 @@ fn a_preset_named_active_does_not_replace_the_active_set() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An `active.json` that can't be read is logged and the defaults are used, but it is kept: moved
+/// aside to `active.json.unreadable` (numbered when one is there) before the next change writes a
+/// fresh `active.json`. It used to be overwritten by that change, losing the user's shortcuts.
+#[test]
+fn an_unreadable_active_set_is_kept_aside_not_overwritten() {
+    let dir = temp_dir("active-unreadable");
+    let presets = dir.join("Keyboard Shortcuts");
+    std::fs::create_dir_all(&presets).unwrap();
+    let active = presets.join("active.json");
+    let damaged = b"{\"format\": \"filmcraft-shortcuts\", \"bindings\": [ truncated".to_vec();
+    std::fs::write(&active, &damaged).unwrap();
+    let mut s = Shortcuts::new();
+    s.set_dir(&dir);
+    assert_eq!(s.bindings, Shortcuts::new().bindings, "the defaults are used");
+    assert_eq!(std::fs::read(presets.join("active.json.unreadable")).unwrap(), damaged, "the unreadable file is kept aside");
+    // the next change writes a fresh active set and leaves the kept one alone
+    s.set("edit.undo", "F7", None, true, true).unwrap();
+    assert!(active.is_file(), "a fresh active set is saved");
+    assert_eq!(std::fs::read(presets.join("active.json.unreadable")).unwrap(), damaged);
+    assert!(!s.user_presets().iter().any(|n| n.contains("unreadable")), "the kept file is not listed as a preset");
+    // a second unreadable one gets its own name
+    std::fs::write(&active, b"not json").unwrap();
+    let mut t = Shortcuts::new();
+    t.set_dir(&dir);
+    assert_eq!(std::fs::read(presets.join("active.json.unreadable-1")).unwrap(), b"not json");
+    assert_eq!(std::fs::read(presets.join("active.json.unreadable")).unwrap(), damaged);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn presets_named_active_get_their_own_files() {
     let dir = temp_dir("active-paths");
