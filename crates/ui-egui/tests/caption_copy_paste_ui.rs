@@ -83,3 +83,27 @@ fn copy_paste_duplicates_a_caption() {
     assert_eq!(caps[1].2, "again");
     assert!(caps[1].0 > caps[0].1);
 }
+
+/// Cmd-click on a selected caption in the Timeline takes it out of the selection (it used to send
+/// `add`, which never deselects); Shift-click only adds (upstream bc98468ff).
+#[test]
+fn cmd_click_toggles_a_caption_and_shift_click_adds() {
+    let mut d = Driver::demo();
+    let a = d.exec("captions.add", json!({"seconds": 1.0, "durationSeconds": 1.0, "text": "one"}))["caption"].as_u64().expect("id");
+    let b = d.exec("captions.add", json!({"seconds": 3.0, "durationSeconds": 1.0, "text": "two"}))["caption"].as_u64().expect("id");
+    d.frames(2);
+    let click = |d: &mut Driver, id: u64, modifiers: Value| {
+        d.ok("ui.click", json!({"id": format!("timeline.caption.{id}"), "modifiers": modifiers}));
+        d.frames(2);
+    };
+    let selected = |d: &mut Driver| d.harness.state().session.state.caption_selection.iter().map(|c| c.0).collect::<Vec<_>>();
+    click(&mut d, a, json!({}));
+    click(&mut d, b, json!({"shift": true}));
+    assert_eq!(selected(&mut d), [a, b], "Shift-click adds");
+    click(&mut d, b, json!({"shift": true}));
+    assert_eq!(selected(&mut d), [a, b], "Shift-click on a selected caption keeps it");
+    click(&mut d, a, json!({"command": true}));
+    assert_eq!(selected(&mut d), [b], "Cmd-click takes a selected caption out");
+    click(&mut d, a, json!({"command": true}));
+    assert_eq!(selected(&mut d), [b, a], "and puts it back");
+}

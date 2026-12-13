@@ -247,3 +247,22 @@ fn a_sequence_from_a_clip_takes_its_interpreted_rate() {
     let m = s.project.item(ItemId(picture)).and_then(|i| i.as_media()).unwrap();
     assert!(crate::commands::default_seq_settings_for(m).preset.ends_with(&FrameRate::FPS_25.label()), "the preset names the rate used");
 }
+
+/// Interpret Footage on a subclip interprets its master clip, the footage it shows (the Project
+/// panel's item menu offers it on a subclip, as Premiere does); upstream 69ac9eda8.
+#[test]
+fn interpret_footage_on_a_subclip_interprets_its_master_clip() {
+    let mut s = Session::default();
+    let item = matte(&mut s, (1, 1));
+    s.execute("source.open", json!({"item": item.0})).unwrap();
+    s.execute("project.setMarks", json!({"item": item.0, "in": 0, "out": filmcraft_time::TICKS_PER_SECOND})).unwrap();
+    let r = s.execute("clip.makeSubclip", json!({})).unwrap();
+    let sub = ItemId(r["item"].as_u64().unwrap());
+    s.execute("project.select", json!({"items": [sub.0]})).unwrap();
+    assert!(s.is_enabled("clip.interpretFootage"), "a selected subclip has footage to interpret");
+    s.execute("clip.interpretFootage", json!({"items": [sub.0], "pixelAspect": [2, 1]})).unwrap();
+    assert_eq!(s.project.item(item).unwrap().as_media().unwrap().interpret.par, Some((2, 1)));
+    // the subclip and its master named together interpret the master once
+    s.execute("clip.interpretFootage", json!({"items": [sub.0, item.0], "pixelAspect": "file"})).unwrap();
+    assert_eq!(s.project.item(item).unwrap().as_media().unwrap().interpret.par, None);
+}

@@ -208,8 +208,10 @@ fn captions(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         let num = ui.add(egui::Button::new(egui::RichText::new(format!("{}", n + 1)).size(11.0).color(t.text_dim)).frame(false));
                         app.auto.add(&format!("text.captions.{}.goto", c.id.0), num.rect, "Go to caption");
                         if num.clicked() {
-                            if ui.input(|i| i.modifiers.command || i.modifiers.shift) {
-                                actions.push(("captions.select".into(), json!({"captions": [c.id.0], "add": true})));
+                            // Shift adds the caption; Cmd toggles it, so a selected one leaves
+                            let (toggle, add) = ui.input(|i| (i.modifiers.command, i.modifiers.command || i.modifiers.shift));
+                            if add {
+                                actions.push(("captions.select".into(), json!({"captions": [c.id.0], "add": true, "toggle": toggle})));
                             } else {
                                 actions.push(("captions.goTo".into(), json!({"caption": c.id.0})));
                             }

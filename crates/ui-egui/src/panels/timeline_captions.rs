@@ -280,9 +280,11 @@ fn interact_block(
         actions.push(("captions.goTo".into(), json!({"caption": c.id.0})));
         return;
     }
+    // Shift-click adds a caption; Cmd-click toggles it, so a selected one leaves the selection
+    // (upstream bc98468ff)
     if resp.clicked() {
-        let add = ctx.input(|i| i.modifiers.command || i.modifiers.shift);
-        actions.push(("captions.select".into(), json!({"captions": [c.id.0], "add": add})));
+        let (toggle, add) = ctx.input(|i| (i.modifiers.command, i.modifiers.command || i.modifiers.shift));
+        actions.push(("captions.select".into(), json!({"captions": [c.id.0], "add": add, "toggle": toggle})));
     }
     if tr.locked {
         return;

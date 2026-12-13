@@ -474,3 +474,25 @@ fn caption_style_preset_commands_reject_hostile_parameters_without_mutation() {
     assert!(s.caption_style_presets.all().is_empty());
     assert_eq!(s.active_sequence().unwrap().caption_tracks[0].style, original_style);
 }
+
+/// `toggle` takes a selected caption out of the selection and puts another in, leaving the other
+/// captions and the clip selection as they are (the Timeline's Cmd-click; upstream bc98468ff).
+#[test]
+fn select_toggle_removes_a_selected_caption_and_keeps_the_rest() {
+    let mut s = demo();
+    s.execute("captions.newTrack", json!({"format": "Subtitle"})).unwrap();
+    let add = |s: &mut Session, at: f64| {
+        s.execute("captions.add", json!({"track": "C1", "text": "Hi", "time": Tick::from_seconds_f64(at).0, "durationSeconds": 1.0})).unwrap()["caption"]
+            .as_u64()
+            .unwrap()
+    };
+    let (a, b) = (add(&mut s, 1.0), add(&mut s, 3.0));
+    let clip = s.active_sequence().unwrap().video_tracks[0].items[0].id;
+    s.execute("timeline.select", json!({"clips": [clip.0]})).unwrap();
+    s.execute("captions.select", json!({"captions": [a, b], "add": true})).unwrap();
+    s.execute("captions.select", json!({"captions": [a], "add": true, "toggle": true})).unwrap();
+    assert_eq!(s.state.caption_selection, vec![ClipId(b)], "the toggled caption left the selection");
+    assert!(s.state.selection.contains(&clip), "the clip stays selected");
+    s.execute("captions.select", json!({"captions": [a], "add": true, "toggle": true})).unwrap();
+    assert_eq!(s.state.caption_selection, vec![ClipId(b), ClipId(a)], "and toggles back in");
+}
