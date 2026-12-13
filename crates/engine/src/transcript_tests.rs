@@ -186,6 +186,22 @@ fn generate_without_a_transcriber() {
     assert!(r["items"].as_array().unwrap().len() >= 2, "{r}");
 }
 
+/// A Project panel selection with no media in it (the sequence itself, selected to open it) is not
+/// something to transcribe: `transcript.generate` reads the open sequence as it does with nothing
+/// selected, instead of refusing with "nothing to transcribe".
+#[test]
+fn a_selected_sequence_transcribes_the_open_sequence() {
+    let (mut s, item, _) = session();
+    let seq = s.state.active_sequence.unwrap();
+    let items = |r: &serde_json::Value| r["items"].as_array().unwrap().iter().map(|i| i["item"].as_u64().unwrap()).collect::<Vec<_>>();
+    s.state.project_selection = Vec::new();
+    let unselected = s.execute("transcript.generate", json!({})).unwrap();
+    s.state.project_selection = vec![seq];
+    let selected = s.execute("transcript.generate", json!({})).unwrap();
+    assert!(items(&selected).contains(&item.0), "the open sequence's media: {selected}");
+    assert_eq!(items(&selected), items(&unselected));
+}
+
 /// A recording longer than one audio read allows (the media layer caps a buffer at 512 MB; 75
 /// minutes of stereo at 16 kHz is 576 MB) is read in pieces: it used to fail as "none of the
 /// clips has audio to transcribe".

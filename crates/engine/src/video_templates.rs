@@ -971,7 +971,7 @@ fn caption_sources(s: &mut Session, m: &Manifest, applied: &tapply::Applied, lab
     for t in only.audio_tracks.iter_mut() {
         t.items.retain(|c| applied.caption_clips.contains(&c.id));
     }
-    let words = filmcraft_edit::transcript::sequence_words(&only, &s.project.transcripts);
+    let words = filmcraft_edit::transcript::sequence_words(&only, &s.project.transcripts, |item| s.project.resolve_media(item).map(|(root, _, _)| root));
     let rules = filmcraft_edit::transcript::CaptionRules {
         max_chars: spec.max_chars as usize,
         lines: spec.lines as usize,

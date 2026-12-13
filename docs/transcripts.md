@@ -14,7 +14,10 @@ the control channel and MCP agents can do the same.
 - The **sequence transcript** is derived, never stored (`filmcraft_edit::transcript::sequence_words`):
   audio tracks are read top first; a word is heard through the first enabled clip whose range
   covers the word's midpoint (duplicates of the same dialogue on lower tracks read once); disabled,
-  reversed and frame-hold clips contribute nothing.
+  reversed and frame-hold clips contribute nothing. A clip of a subclip reads the transcript of the
+  subclip's media item; the clip's source range, which counts in that media's time, picks the
+  words, so words outside it don't show. Transcribing or importing a transcript for a subclip
+  stores it on its media item, so every subclip of that media shares it.
 - Speaker names come from the clip transcripts, so renaming "Speaker 1" in every transcript renames
   it across the sequence.
 
@@ -126,5 +129,3 @@ Apple-silicon laptop CPU).
   background job (progress, cancellable).
 - Overlapping speech is labelled with one speaker; two very similar voices (two of Kokoro's male
   voices, cosine up to 0.73) can merge into one.
-- Track items that refer to a subclip are looked up by the subclip's id, so a transcript made for
-  the parent media is not shown through subclip clips yet.
