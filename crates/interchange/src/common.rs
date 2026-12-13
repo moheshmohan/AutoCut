@@ -627,7 +627,8 @@ pub(crate) fn settings_for(rate: FrameRate, width: u32, height: u32, drop_frame:
 /// its "no next item" sentinel).
 pub(crate) fn scaled(d: Tick, speed: f64) -> Tick {
     let s = speed.abs();
-    if s == s.round() && s < 1e6 { Tick(d.0 * s as i64) } else { Tick((d.0 as f64 * s).round() as i64) }
+    // saturating: a duration read from a file times a speed from the same file can exceed an i64 of ticks
+    if s == s.round() && s < 1e6 { Tick(d.0.saturating_mul(s as i64)) } else { Tick((d.0 as f64 * s).round() as i64) }
 }
 
 /// Timeline duration of a source duration at `speed`.
@@ -640,6 +641,8 @@ pub(crate) fn unscaled(d: Tick, speed: f64) -> Tick {
 }
 
 /// Overwrite `item` onto `track` (EDL record semantics): whatever was under it is trimmed/split.
+/// A reversed clip plays from its source out down to `source_in`, so its left piece keeps the high
+/// end of the source and its right piece the low end.
 pub(crate) fn overwrite(track: &mut Track, item: TrackItem, alloc: &mut dyn FnMut() -> u64) {
     let (s, e) = (item.start, item.end());
     let mut out = Vec::with_capacity(track.items.len() + 2);
@@ -651,12 +654,17 @@ pub(crate) fn overwrite(track: &mut Track, item: TrackItem, alloc: &mut dyn FnMu
         if o.start < s {
             let mut l = o.clone();
             l.duration = s - o.start;
+            if o.reverse {
+                l.source_in = o.source_in + scaled(o.end() - s, o.speed);
+            }
             out.push(l);
         }
         if o.end() > e {
             let mut r = o.clone();
             r.id = ClipId(alloc());
-            r.source_in = o.source_in + scaled(e - o.start, o.speed);
+            if !o.reverse {
+                r.source_in = o.source_in + scaled(e - o.start, o.speed);
+            }
             r.start = e;
             r.duration = o.end() - e;
             out.push(r);
@@ -928,5 +936,45 @@ mod tests {
         assert_eq!(base_item(&p, missing_parent), ItemId(123456789));
         assert_eq!(item_media(&p, missing_parent), None);
         assert_eq!(item_path(&p, missing_parent), None);
+    }
+
+    /// An event laid over the middle of a reversed clip leaves both remaining pieces showing the
+    /// source frames the whole clip showed there.
+    #[test]
+    fn overwriting_a_reversed_clip_keeps_its_frames_in_place() {
+        let mut b = Builder::new("reverse");
+        let item = ItemId(1);
+        let rate = FrameRate::FPS_24;
+        for speed in [1.0, 2.0] {
+            let mut rev = b.clip(item, TrackKind::Video, "A", Tick::ZERO, rate.tick_of(100), rate.tick_of(1000));
+            rev.reverse = true;
+            rev.speed = speed;
+            let original = rev.clone();
+            let mut track = Track::new(TrackId(1), TrackKind::Video, "V1".into());
+            track.items.push(rev);
+            let over = b.clip(item, TrackKind::Video, "B", rate.tick_of(40), rate.tick_of(20), Tick::ZERO);
+            let over_id = over.id;
+            overwrite(&mut track, over, &mut || b.p.alloc_id());
+            let pieces: Vec<_> = track.items.iter().filter(|i| i.id != over_id).collect();
+            assert_eq!(pieces.len(), 2);
+            for piece in pieces {
+                for f in [0, 1, 39, 60, 61, 99] {
+                    let t = rate.tick_of(f);
+                    if piece.start <= t && t < piece.end() {
+                        assert_eq!(piece.source_time_at(t), original.source_time_at(t), "speed {speed}, frame {f}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A huge duration at an integral speed saturates instead of overflowing (an EDL with a record-out
+    /// timecode of 2147483647 hours and an `M2 ... 72.0` speed change panicked here).
+    #[test]
+    fn scaled_saturates() {
+        assert_eq!(scaled(Tick(i64::MAX / 2), 3.0), Tick(i64::MAX));
+        assert_eq!(scaled(Tick(i64::MIN / 2), 3.0), Tick(i64::MIN));
+        assert_eq!(scaled(Tick(1000), 3.0), Tick(3000));
+        assert_eq!(scaled(Tick(1000), 0.5), Tick(500));
     }
 }
