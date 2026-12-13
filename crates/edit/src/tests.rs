@@ -1,5 +1,5 @@
 use super::*;
-use filmcraft_project::{Label, Project, SequenceSettings, TrackKind};
+use filmcraft_project::{Caption, CaptionFormat, CaptionTrack, Label, Project, SequenceSettings, TrackKind};
 use filmcraft_time::FrameRate;
 use proptest::prelude::*;
 
@@ -76,6 +76,22 @@ impl Fx {
     }
     fn spans(&self, track: TrackId) -> Vec<(i64, i64)> {
         self.seq.track(track).unwrap().items.iter().map(|i| (R.frame_at(i.start), R.frame_at(i.duration))).collect()
+    }
+    fn add_caption_track(&mut self, name: &str, format: CaptionFormat) -> TrackId {
+        let tid = TrackId(self.next);
+        self.next += 1;
+        let ct = CaptionTrack::new(tid, name.into(), format);
+        self.seq.caption_tracks.push(ct);
+        tid
+    }
+    fn add_caption(&mut self, track: TrackId, start: i64, dur: i64, text: &str) -> ClipId {
+        let mut n = self.next;
+        let id = captions::add_caption(&mut self.seq, track, f(start), f(dur), text, &mut Self::ctx(&mut n)).unwrap();
+        self.next = n;
+        id
+    }
+    fn caption_spans(&self, track: TrackId) -> Vec<(i64, i64, String)> {
+        self.seq.caption_track(track).unwrap().captions.iter().map(|c| (R.frame_at(c.start), R.frame_at(c.duration), c.text.clone())).collect()
     }
 }
 
@@ -242,6 +258,107 @@ fn ripple_delete_closes_the_time_free_on_every_track() {
 }
 
 #[test]
+fn ripple_delete_sync_locked_caption_tracks() {
+    // 1. Basic ripple delete with before, inside, overlapping, and after captions.
+    let mut fx = Fx::new();
+    let v1 = fx.v(0);
+    let a1 = fx.a(0);
+    let c1 = fx.add_caption_track("C1", CaptionFormat::Subtitle);
+
+    let _v0 = fx.put(v1, 0, 10, 0);
+    let v1_clip = fx.put(v1, 10, 10, 0);
+    let _v2 = fx.put(v1, 20, 10, 0);
+    let _a0 = fx.put(a1, 0, 10, 0);
+    let a1_clip = fx.put(a1, 10, 10, 0);
+    let _a2 = fx.put(a1, 20, 10, 0);
+
+    fx.add_caption(c1, 2, 6, "before");
+    fx.add_caption(c1, 12, 4, "inside");
+    fx.add_caption(c1, 18, 6, "overlap");
+    fx.add_caption(c1, 26, 4, "after");
+
+    ripple_delete_items(&mut fx.seq, &[v1_clip, a1_clip]).unwrap();
+
+    assert_eq!(
+        fx.caption_spans(c1),
+        vec![(2, 6, "before".into()), (10, 4, "overlap".into()), (16, 4, "after".into()),],
+        "captions follow ripple delete on sync-locked track"
+    );
+
+    // 2. Locked caption track and sync_lock=false caption track remain untouched.
+    let mut fx = Fx::new();
+    let v1 = fx.v(0);
+    let c_locked = fx.add_caption_track("C_Locked", CaptionFormat::Subtitle);
+    let c_unsynced = fx.add_caption_track("C_Unsynced", CaptionFormat::Subtitle);
+    fx.seq.caption_track_mut(c_locked).unwrap().locked = true;
+    fx.seq.caption_track_mut(c_unsynced).unwrap().sync_lock = false;
+
+    fx.seq.caption_track_mut(c_locked).unwrap().captions.push(Caption {
+        id: ClipId(50001),
+        start: f(15),
+        duration: f(10),
+        text: "locked".into(),
+        speaker: None,
+        cue_id: None,
+        settings: String::new(),
+    });
+    fx.seq.caption_track_mut(c_unsynced).unwrap().captions.push(Caption {
+        id: ClipId(50002),
+        start: f(15),
+        duration: f(10),
+        text: "unsynced".into(),
+        speaker: None,
+        cue_id: None,
+        settings: String::new(),
+    });
+
+    let _v0 = fx.put(v1, 0, 10, 0);
+    let v1_clip = fx.put(v1, 10, 10, 0);
+    let _v2 = fx.put(v1, 20, 10, 0);
+    ripple_delete_items(&mut fx.seq, &[v1_clip]).unwrap();
+
+    assert_eq!(fx.caption_spans(c_locked), vec![(15, 10, "locked".into())]);
+    assert_eq!(fx.caption_spans(c_unsynced), vec![(15, 10, "unsynced".into())]);
+
+    // 3. Multiple separated spans: right-to-left ripple updates captions correctly for each span.
+    let mut fx = Fx::new();
+    let v1 = fx.v(0);
+    let c1 = fx.add_caption_track("C1", CaptionFormat::Subtitle);
+    let _v0 = fx.put(v1, 0, 10, 0);
+    let v1_clip = fx.put(v1, 10, 10, 0);
+    let _v2 = fx.put(v1, 20, 10, 0);
+    let v3_clip = fx.put(v1, 30, 10, 0);
+    let _v4 = fx.put(v1, 40, 10, 0);
+
+    fx.add_caption(c1, 5, 3, "c0");
+    fx.add_caption(c1, 12, 4, "c1_inside");
+    fx.add_caption(c1, 22, 6, "c2_between");
+    fx.add_caption(c1, 32, 4, "c3_inside");
+    fx.add_caption(c1, 42, 6, "c4_after");
+
+    ripple_delete_items(&mut fx.seq, &[v1_clip, v3_clip]).unwrap();
+    assert_eq!(fx.caption_spans(c1), vec![(5, 3, "c0".into()), (12, 6, "c2_between".into()), (22, 6, "c4_after".into()),]);
+
+    // 4. A later span can already ripple captions before an earlier media conflict aborts.
+    let mut fx = Fx::new();
+    let (v1, a1) = (fx.v(0), fx.a(0));
+    let c1 = fx.add_caption_track("C1", CaptionFormat::Subtitle);
+    let _v0 = fx.put(v1, 0, 10, 0);
+    let v1_clip = fx.put(v1, 10, 10, 0);
+    let _v2 = fx.put(v1, 20, 10, 0);
+    let v3_clip = fx.put(v1, 30, 10, 0);
+    let _v4 = fx.put(v1, 40, 10, 0);
+    fx.put(a1, 12, 5, 0);
+    fx.add_caption(c1, 2, 4, "cap_before");
+    fx.add_caption(c1, 12, 4, "cap_inside");
+    fx.add_caption(c1, 42, 4, "cap_after");
+
+    let before = fx.seq.clone();
+    assert_eq!(ripple_delete_items(&mut fx.seq, &[v1_clip, v3_clip]), Err(EditError::SyncLockConflict("A1".into())));
+    assert_eq!(fx.seq, before, "conflict restores the complete sequence after a later span was processed");
+}
+
+#[test]
 fn close_gap_works() {
     let mut fx = Fx::new();
     let v1 = fx.v(0);
@@ -333,6 +450,54 @@ fn ripple_trim_shifts_following() {
     assert_eq!(fx.spans(a1), vec![(34, 5)]);
     trim(&mut fx.seq, a, Edge::In, TrimMode::Ripple, f(2), &mut Fx::ctx(&mut n)).unwrap();
     assert_eq!(fx.spans(v1), vec![(0, 12), (12, 10)]);
+}
+
+#[test]
+fn ripple_trim_moves_sync_locked_caption_tracks() {
+    // V1: a [0,10), b [10,20). C1 has a caption over b and one before the cut; C_Locked and C_Unsynced stay put.
+    let setup = || {
+        let mut fx = Fx::new();
+        let v1 = fx.v(0);
+        let a = fx.put(v1, 0, 10, 0);
+        let b = fx.put(v1, 10, 10, 0);
+        let c1 = fx.add_caption_track("C1", CaptionFormat::Subtitle);
+        fx.add_caption(c1, 2, 4, "before");
+        fx.add_caption(c1, 12, 4, "over b");
+        let locked = fx.add_caption_track("C_Locked", CaptionFormat::Subtitle);
+        fx.add_caption(locked, 12, 4, "locked");
+        fx.seq.caption_track_mut(locked).unwrap().locked = true;
+        let unsynced = fx.add_caption_track("C_Unsynced", CaptionFormat::Subtitle);
+        fx.add_caption(unsynced, 12, 4, "unsynced");
+        fx.seq.caption_track_mut(unsynced).unwrap().sync_lock = false;
+        (fx, a, b, c1, locked, unsynced)
+    };
+    let untouched = |fx: &Fx, locked, unsynced| {
+        assert_eq!(fx.caption_spans(locked), vec![(12, 4, "locked".into())]);
+        assert_eq!(fx.caption_spans(unsynced), vec![(12, 4, "unsynced".into())]);
+    };
+
+    // trim(): a longer tail opens a gap, a shorter tail closes it, and the head edge does the same
+    let (mut fx, a, b, c1, locked, unsynced) = setup();
+    let mut n = fx.next;
+    trim(&mut fx.seq, a, Edge::Out, TrimMode::Ripple, f(4), &mut Fx::ctx(&mut n)).unwrap();
+    assert_eq!(fx.caption_spans(c1), vec![(2, 4, "before".into()), (16, 4, "over b".into())], "longer tail");
+    trim(&mut fx.seq, a, Edge::Out, TrimMode::Ripple, -f(6), &mut Fx::ctx(&mut n)).unwrap();
+    assert_eq!(fx.caption_spans(c1), vec![(2, 4, "before".into()), (10, 4, "over b".into())], "shorter tail");
+    trim(&mut fx.seq, b, Edge::In, TrimMode::Ripple, f(2), &mut Fx::ctx(&mut n)).unwrap();
+    assert_eq!(fx.caption_spans(c1), vec![(2, 4, "before".into()), (8, 4, "over b".into())], "shorter head");
+    trim(&mut fx.seq, b, Edge::In, TrimMode::Ripple, -f(1), &mut Fx::ctx(&mut n)).unwrap();
+    assert_eq!(fx.caption_spans(c1), vec![(2, 4, "before".into()), (9, 4, "over b".into())], "longer head");
+    untouched(&fx, locked, unsynced);
+
+    // ripple_trim_group(): the same, for one clip and for a group
+    let (mut fx, a, _b, c1, locked, unsynced) = setup();
+    let mut n = fx.next;
+    ripple_trim_group(&mut fx.seq, &[a], Edge::Out, f(3), &mut Fx::ctx(&mut n)).unwrap();
+    assert_eq!(fx.caption_spans(c1), vec![(2, 4, "before".into()), (15, 4, "over b".into())], "longer tail");
+    ripple_trim_group(&mut fx.seq, &[a], Edge::Out, -f(5), &mut Fx::ctx(&mut n)).unwrap();
+    assert_eq!(fx.caption_spans(c1), vec![(2, 4, "before".into()), (10, 4, "over b".into())], "shorter tail");
+    untouched(&fx, locked, unsynced);
+    fx.seq.check().unwrap();
 }
 
 #[test]
@@ -657,6 +822,114 @@ fn rate_stretch_and_speed() {
     assert!((s - 0.5).abs() < 1e-9);
     set_speed(&mut fx.seq, a, 2.0, false, true, &mut Fx::ctx(&mut n)).unwrap();
     assert_eq!(fx.spans(v1), vec![(0, 5)]);
+}
+
+#[test]
+fn speed_change_with_ripple_moves_sync_locked_captions() {
+    use filmcraft_project::{Caption, CaptionFormat, CaptionTrack};
+    for speed in [2.0, 0.5] {
+        let mut fx = Fx::new();
+        let v1 = fx.v(0);
+        let a = fx.put(v1, 0, 10, 0);
+        let later = fx.put(v1, 10, 10, 0);
+        let mut tr = CaptionTrack::new(TrackId(900), "c".into(), CaptionFormat::Subtitle);
+        tr.captions.push(Caption { id: ClipId(1), start: f(12), duration: f(2), text: "x".into(), speaker: None, cue_id: None, settings: String::new() });
+        fx.seq.caption_tracks.push(tr);
+        let mut n = fx.next;
+        set_speed(&mut fx.seq, a, speed, false, true, &mut Fx::ctx(&mut n)).unwrap();
+        let clip_moved = fx.seq.find_item(later).unwrap().1.start - f(10);
+        assert_ne!(clip_moved, Tick::ZERO);
+        let caption_moved = fx.seq.find_caption(ClipId(1)).unwrap().1.start - f(12);
+        assert_eq!(caption_moved, clip_moved, "speed {speed}: the caption did not move with the later clip");
+    }
+}
+
+#[test]
+fn speed_change_with_ripple_retimes_the_captions_over_the_clip() {
+    // a 10-frame clip with two-frame captions at 0, 3, 6 and 8, and one at 12 after the clip:
+    // the speed change plays the same material faster or slower, so the captions over the clip
+    // are retimed with it (none is deleted) and the later one moves with the later clips
+    use filmcraft_project::{Caption, CaptionFormat, CaptionTrack};
+    let half = |n: i64| Tick(f(n).0 / 2);
+    for (speed, expected) in [
+        (2.0, vec![(f(0), half(2)), (half(3), half(2)), (f(3), half(2)), (f(4), half(2)), (f(7), f(2))]),
+        (0.5, vec![(f(0), f(4)), (f(6), f(4)), (f(12), f(4)), (f(16), f(4)), (f(22), f(2))]),
+    ] {
+        let mut fx = Fx::new();
+        let v1 = fx.v(0);
+        let a = fx.put(v1, 0, 10, 0);
+        fx.put(v1, 10, 10, 0);
+        let mut tr = CaptionTrack::new(TrackId(900), "c".into(), CaptionFormat::Subtitle);
+        for (i, start) in [0, 3, 6, 8, 12].into_iter().enumerate() {
+            tr.captions.push(Caption {
+                id: ClipId(1 + i as u64),
+                start: f(start),
+                duration: f(2),
+                text: "x".into(),
+                speaker: None,
+                cue_id: None,
+                settings: String::new(),
+            });
+        }
+        fx.seq.caption_tracks.push(tr);
+        let mut n = fx.next;
+        set_speed(&mut fx.seq, a, speed, false, true, &mut Fx::ctx(&mut n)).unwrap();
+        let got: Vec<(Tick, Tick)> = fx.seq.caption_tracks[0].captions.iter().map(|c| (c.start, c.duration)).collect();
+        assert_eq!(got, expected, "speed {speed}");
+    }
+}
+
+#[test]
+fn linked_speed_change_retimes_each_caption_with_its_own_clip() {
+    // a split edit: picture [0,10), its sound [0,14), later clips after both, and a caption at
+    // [12,14) over the sound only. At 2x the sound plays in [0,7) and at 0.5x in [0,28), so the
+    // caption is retimed to [6,7) or [24,28) with it, whichever member of the group comes first.
+    use filmcraft_project::{Caption, CaptionFormat, CaptionTrack};
+    for (speed, order, expected) in [(2.0, false, (f(6), f(1))), (2.0, true, (f(6), f(1))), (0.5, false, (f(24), f(4))), (0.5, true, (f(24), f(4)))] {
+        let mut fx = Fx::new();
+        let (v1, a1) = (fx.v(0), fx.a(0));
+        let a = fx.put(v1, 0, 10, 0);
+        fx.put(v1, 10, 10, 0);
+        let sound = fx.put(a1, 0, 14, 0);
+        fx.put(a1, 14, 10, 0);
+        let mut tr = CaptionTrack::new(TrackId(900), "c".into(), CaptionFormat::Subtitle);
+        tr.captions.push(Caption { id: ClipId(1), start: f(12), duration: f(2), text: "x".into(), speaker: None, cue_id: None, settings: String::new() });
+        fx.seq.caption_tracks.push(tr);
+        let group = if order { [sound, a] } else { [a, sound] };
+        let mut n = fx.next;
+        set_speed_group(&mut fx.seq, &group, speed, false, true, &mut Fx::ctx(&mut n)).unwrap();
+        let c = fx.seq.find_caption(ClipId(1)).unwrap().1;
+        assert_eq!((c.start, c.duration), expected, "speed {speed}, sound first: {order}");
+    }
+    // the sound starts 10 frames before the picture: sound [0,50), picture [10,60), captions at
+    // [0,8), [8,12) and [12,20). At 0.5x the sound plays in [0,100), and the captions stay in
+    // order with it, none lost
+    for order in [false, true] {
+        let mut fx = Fx::new();
+        let (v1, a1) = (fx.v(0), fx.a(0));
+        let a = fx.put(v1, 10, 50, 0);
+        fx.put(v1, 60, 10, 0);
+        let sound = fx.put(a1, 0, 50, 0);
+        fx.put(a1, 50, 10, 0);
+        let mut tr = CaptionTrack::new(TrackId(900), "c".into(), CaptionFormat::Subtitle);
+        for (i, (start, len)) in [(0, 8), (8, 4), (12, 8)].into_iter().enumerate() {
+            tr.captions.push(Caption {
+                id: ClipId(1 + i as u64),
+                start: f(start),
+                duration: f(len),
+                text: "x".into(),
+                speaker: None,
+                cue_id: None,
+                settings: String::new(),
+            });
+        }
+        fx.seq.caption_tracks.push(tr);
+        let group = if order { [sound, a] } else { [a, sound] };
+        let mut n = fx.next;
+        set_speed_group(&mut fx.seq, &group, 0.5, false, true, &mut Fx::ctx(&mut n)).unwrap();
+        let got: Vec<(Tick, Tick)> = fx.seq.caption_tracks[0].captions.iter().map(|c| (c.start, c.duration)).collect();
+        assert_eq!(got, vec![(f(0), f(16)), (f(16), f(8)), (f(24), f(16))], "sound first: {order}");
+    }
 }
 
 #[test]
