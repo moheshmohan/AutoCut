@@ -194,12 +194,13 @@ pub fn parse(text: &str) -> Result<AleDoc, String> {
     Ok(doc)
 }
 
-/// Start and end (exclusive) of a data row, in ticks at the heading's rate.
+/// Start and end (exclusive) of a data row, in ticks at the heading's rate. A label with `;` counts
+/// drop-frame, the way drop-frame timecode is written, so a drop-frame clip's range reads back as the
+/// frames it spans; a `:` label is non-drop.
 pub fn row_range(doc: &AleDoc, row: usize) -> Option<(Tick, Tick)> {
     let rate = doc.rate()?;
-    let a = parse_timecode(doc.get(row, "Start")?, rate, false, 0).ok()?;
-    let b = parse_timecode(doc.get(row, "End")?, rate, false, 0).ok()?;
-    Some((rate.tick_of(a), rate.tick_of(b)))
+    let frame = |label: &str| parse_timecode(label, rate, label.contains(';'), 0).ok().map(|f| rate.tick_of(f));
+    Some((frame(doc.get(row, "Start")?)?, frame(doc.get(row, "End")?)?))
 }
 
 #[cfg(test)]
@@ -208,6 +209,28 @@ mod tests {
     use filmcraft_media::{AudioStreamInfo, MediaInfo, MediaKind, VideoStreamInfo};
     use filmcraft_project::{ItemKind, Label, MediaClip};
     use filmcraft_time::TimeRange;
+
+    /// A `;` label reads drop-frame, so a drop-frame clip's Start and End read back as the frames
+    /// they name (read non-drop, one hour came back 108 frames late); a `:` label stays non-drop
+    /// (craft-libs 2fa284c640).
+    #[test]
+    fn drop_frame_labels_read_back_drop_frame() {
+        // (FPS, Start, End, start frame, end frame)
+        let cases = [
+            ("29.97", "00;00;59;29", "00;01;00;02", 1799, 1800),
+            ("29.97", "01;00;00;00", "01;00;00;10", 107_892, 107_902),
+            ("29.97", "00:00:59:29", "00:01:00:02", 1799, 1802),
+            ("25", "01:00:00:00", "01:00:00:10", 90_000, 90_010),
+        ];
+        for (fps, start, end, a, b) in cases {
+            let doc = parse(&format!("Heading\nFPS\t{fps}\n\nColumn\nName\tStart\tEnd\n\nData\nA\t{start}\t{end}\n")).unwrap();
+            let rate = doc.rate().unwrap();
+            assert_eq!(row_range(&doc, 0), Some((rate.tick_of(a), rate.tick_of(b))), "{start} {end}");
+        }
+        // a label the drop-frame count skips names no frame
+        let doc = parse("Heading\nFPS\t29.97\n\nColumn\nName\tStart\tEnd\n\nData\nA\t00;01;00;00\t00;01;00;10\n").unwrap();
+        assert_eq!(row_range(&doc, 0), None);
+    }
 
     #[test]
     fn non_positive_or_non_finite_fps_is_rejected() {
