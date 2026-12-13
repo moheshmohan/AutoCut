@@ -54,7 +54,10 @@ while let Some(p) = d.next_packet()? {        // file order, all tracks
   elements and clusters; mismatches go to `MkvFile::crc_errors` (not fatal). **Void** skipped.
 - **Damage:** undecodable/oversized elements trigger a byte scan for the next plausible level-1
   element (Cluster whose first child is Timestamp, or a sized metadata element); a truncated final
-  block is dropped. Problems are listed in `MkvFile::warnings`.
+  block is dropped. Problems are listed in `MkvFile::warnings`. An integer element over 8 bytes,
+  which EBML does not allow (RFC 8794 §7.1, §7.2), reads as absent: its field keeps the default,
+  or what an earlier copy of the element set (a Cluster's `Timestamp` then stays 0, as when it has
+  none). `ebml::uint` and `ebml::int` return `None` for data over `ebml::MAX_INT_LEN` (8) bytes.
 - **Seeking** (`Demuxer::seek(track, time_ns)`): uses the sample index when present; otherwise Cues
   (refined by scanning the cued cluster for the exact keyframe); otherwise builds the index by
   scanning all clusters. `Demuxer::keyframe_index(track)` returns the keyframe list.
@@ -109,7 +112,8 @@ encodings.
 - Unit: EBML VINTs (known/unknown sizes, IDs, signed lace deltas), typed values, CRC-32, all lacing
   modes, codec mapping, a hand-built file (unknown-size Segment/Clusters, header stripping,
   BlockGroups, Colour + mastering metadata, Chapters, Tags, Attachments, CRC-32 pass/fail, Cue-less
-  seek), and mux → demux round trips for every lacing mode.
+  seek, and each integer element made over 8 bytes, which must read as if it were not there), and
+  mux → demux round trips for every lacing mode.
 - Oracle (`tests/oracle.rs`, skipped without ffmpeg/ffprobe; fixtures in `target/fixtures/matroska`):
   H.264+AAC, VP9+Opus WebM, FLAC, Vorbis, SRT+ASS subtitles, WebVTT WebM, Cues at front, a
   streamed (pipe) file without Cues, HEVC with HDR colour, ProRes+PCM, MJPEG+AC-3, AV1. Every packet

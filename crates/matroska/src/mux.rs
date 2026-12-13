@@ -644,7 +644,7 @@ mod tests {
             let mut out = Vec::new();
             el_sint(&mut out, REFERENCE_BLOCK, v);
             assert_eq!(out[..2], [0xFB, 0x80 | (out.len() - 2) as u8]);
-            assert_eq!(crate::ebml::int(&out[2..]), v, "{v}");
+            assert_eq!(crate::ebml::int(&out[2..]), Some(v), "{v}");
             out[2..].to_vec()
         };
         assert_eq!(body(0), [0]);

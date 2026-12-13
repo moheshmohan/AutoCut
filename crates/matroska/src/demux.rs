@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::ebml::{self, Children, Lacing, Size, parse_lacing, read_id, read_size};
+use crate::ebml::{self, Children, Lacing, MAX_INT_LEN, Size, parse_lacing, read_id, read_size};
 use crate::error::{Error, Result};
 use crate::ids::*;
 use crate::meta::*;
@@ -277,6 +277,14 @@ impl<'a, S: ByteSource + ?Sized> Io<'a, S> {
         Self { src, len, avail: len, cache }
     }
 
+    /// The data of the integer element from `start` to `end`, cut to one byte past the longest
+    /// integer: enough for `ebml::uint` and `ebml::int` to see that an over-long one is, and capped
+    /// while still a `u64`, so a 32-bit build reads an element over 4 GiB as over-long rather than
+    /// as the low bits of its length.
+    fn peek_int(&mut self, start: u64, end: u64) -> Result<&[u8]> {
+        self.peek(start, end.saturating_sub(start).min(MAX_INT_LEN as u64 + 1) as usize)
+    }
+
     /// Up to `n` (≤ WIN) bytes at `pos` (fewer at EOF).
     fn peek(&mut self, pos: u64, n: usize) -> Result<&[u8]> {
         let n = n.min(WIN);
@@ -522,7 +530,7 @@ fn block_addition<S: ByteSource + ?Sized>(io: &mut Io<'_, S>, start: u64, end: u
                 let ce = c.end(me);
                 let len = ce.saturating_sub(c.data_start());
                 match c.id {
-                    BLOCK_ADD_ID => id = ebml::uint(io.peek(c.data_start(), len.min(8) as usize)?),
+                    BLOCK_ADD_ID => id = ebml::uint(io.peek_int(c.data_start(), ce)?).unwrap_or(id),
                     BLOCK_ADDITIONAL => data = u32::try_from(len).ok().filter(|&n| n > 0).map(|n| (c.data_start(), n)),
                     _ => {}
                 }
@@ -576,9 +584,9 @@ fn parse_block_elem<S: ByteSource + ?Sized>(io: &mut Io<'_, S>, h: &Hdr, end: u6
                 match c.id {
                     BLOCK => block = parse_block(io, c.data_start(), ce - c.data_start(), lookup)?,
                     BLOCK_ADDITIONS => addition = block_addition(io, c.data_start(), ce)?,
-                    BLOCK_DURATION => dur = Some(ebml::uint(io.peek(c.data_start(), (ce - c.data_start()) as usize)?)),
+                    BLOCK_DURATION => dur = ebml::uint(io.peek_int(c.data_start(), ce)?).or(dur),
                     REFERENCE_BLOCK => has_ref = true,
-                    DISCARD_PADDING => pad = Some(ebml::int(io.peek(c.data_start(), (ce - c.data_start()) as usize)?)),
+                    DISCARD_PADDING => pad = ebml::int(io.peek_int(c.data_start(), ce)?).or(pad),
                     _ => {}
                 }
                 pos = ce;
@@ -687,7 +695,7 @@ fn scan_cluster<S: ByteSource + ?Sized>(
         }
         let ce = c.end(lim);
         match c.id {
-            TIMESTAMP => ts = cluster_timestamp(ebml::uint(io.peek(c.data_start(), (ce - c.data_start()) as usize)?)),
+            TIMESTAMP => ts = ebml::uint(io.peek_int(c.data_start(), ce)?).map_or(ts, cluster_timestamp),
             SIMPLE_BLOCK | BLOCK_GROUP => {
                 if let Some(b) = parse_block_elem(io, &c, ce, ts, lookup)? {
                     budget.take(&b.frames)?;
@@ -746,10 +754,10 @@ fn open_impl<S: ByteSource + ?Sized>(src: &S, opts: &OpenOptions, cache: &mut Ca
     for e in Children::new(&hdr) {
         match e.id {
             DOC_TYPE => doc_type = ebml::string(e.data),
-            DOC_TYPE_VERSION => dtv = ebml::uint(e.data),
-            DOC_TYPE_READ_VERSION => dtrv = ebml::uint(e.data),
-            EBML_MAX_ID_LENGTH if ebml::uint(e.data) > 4 => return Err(Error::Unsupported("EBMLMaxIDLength > 4".into())),
-            EBML_MAX_SIZE_LENGTH if ebml::uint(e.data) > 8 => return Err(Error::Unsupported("EBMLMaxSizeLength > 8".into())),
+            DOC_TYPE_VERSION => dtv = ebml::uint(e.data).unwrap_or(dtv),
+            DOC_TYPE_READ_VERSION => dtrv = ebml::uint(e.data).unwrap_or(dtrv),
+            EBML_MAX_ID_LENGTH if ebml::uint(e.data).is_some_and(|v| v > 4) => return Err(Error::Unsupported("EBMLMaxIDLength > 4".into())),
+            EBML_MAX_SIZE_LENGTH if ebml::uint(e.data).is_some_and(|v| v > 8) => return Err(Error::Unsupported("EBMLMaxSizeLength > 8".into())),
             _ => {}
         }
     }
@@ -1060,7 +1068,7 @@ impl Walker<'_> {
                             FILE_NAME => a.name = ebml::string(d),
                             FILE_MEDIA_TYPE => a.media_type = ebml::string(d),
                             FILE_DESCRIPTION => a.description = Some(ebml::string(d)),
-                            FILE_UID => a.uid = ebml::uint(d),
+                            FILE_UID => a.uid = ebml::uint(d).unwrap_or(a.uid),
                             _ => {}
                         }
                     }
@@ -1466,8 +1474,8 @@ impl<S: ByteSource> Demuxer<S> {
                 self.pos = he;
                 match h.id {
                     TIMESTAMP => {
-                        let v = cluster_timestamp(ebml::uint(io.peek(h.data_start(), (he - h.data_start()) as usize)?));
-                        self.cluster = Some(InCluster { ts: v, end: c.end });
+                        let ts = ebml::uint(io.peek_int(h.data_start(), he)?).map_or(c.ts, cluster_timestamp);
+                        self.cluster = Some(InCluster { ts, end: c.end });
                     }
                     SIMPLE_BLOCK | BLOCK_GROUP => {
                         if let Some(b) = parse_block_elem(&mut io, &h, he, c.ts, lookup)? {
