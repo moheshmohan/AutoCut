@@ -4082,3 +4082,5 @@
 	Media at Risk	Media berisiko
 # Clip provenance restore (provenance.restore)
 	Restore Missing Media	Pulihkan media yang hilang
+# File dialogs shown as sheets (macOS); a dialog whose host thread ended without an answer
+	The file dialog could not be shown	Dialog file tidak dapat ditampilkan

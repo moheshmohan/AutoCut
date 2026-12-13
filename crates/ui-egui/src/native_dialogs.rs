@@ -3,7 +3,8 @@
 //! A dialog is asked for with [`FilmcraftApp::pick`]: what to show ([`FileDialog`]) and what to do
 //! with the chosen paths. A host that can show dialogs without blocking ([`HostHooks::run_dialog`]:
 //! the desktop app on Linux, where the XDG portal call would otherwise hold the UI thread until the
-//! user chooses, and GNOME offers to force-quit the window after about five seconds) gets the
+//! user chooses, and GNOME offers to force-quit the window after about five seconds; and on macOS,
+//! where it shows sheets, see below) gets the
 //! dialog and answers on a channel; the frame loop keeps running, and the continuation runs on the
 //! frame the answer arrives ([`FilmcraftApp::poll_native_dialog`]). Without it the host's
 //! synchronous pickers (`pick_files`, `pick_save_as`, …) are called and the continuation runs at
@@ -19,7 +20,16 @@
 //!   stored state (`app.ui.…`, an egui temporary); when the user has closed that dialog meanwhile
 //!   there is nothing to write into and the path is dropped.
 //!
-//! One dialog is open at a time; asking for another one meanwhile is refused.
+//! One dialog is open at a time; asking for another one meanwhile is refused. While a dialog is
+//! open the app is modal (upstream #2018): the window system's input is dropped (as in
+//! `--control-input-only`) and native-menu commands are refused, so nothing outside the sheet
+//! starts or changes work. Quit still quits, as on macOS: a close request goes through the normal
+//! flow, and its Save / Don't Save / Cancel prompt takes the window's input again. Agents keep
+//! working: the control channel and synthetic input are untouched.
+//!
+//! On macOS the desktop app shows every dialog as a sheet (rfd's async API): a synchronous picker
+//! ran the panel modally inside the UI pass, and a Finder drag onto it re-entered winit's event
+//! handler, whose re-entrancy guard aborts the app (upstream #2018).
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
@@ -169,8 +179,11 @@ impl FilmcraftApp {
                 ctx.request_repaint_after(Duration::from_millis(100));
                 return;
             }
-            // the host's dialog ended without an answer (its thread failed): as if cancelled
-            Err(TryRecvError::Disconnected) => Vec::new(),
+            // the host's dialog ended without an answer (its thread failed): as if cancelled, but said
+            Err(TryRecvError::Disconnected) => {
+                self.ui.status = tl!("The file dialog could not be shown").into();
+                Vec::new()
+            }
         };
         let Some(pending) = self.native_dialog.take() else { return };
         if let Err(e) = (pending.then)(self, paths) {

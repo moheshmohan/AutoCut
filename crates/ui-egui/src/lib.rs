@@ -2171,6 +2171,11 @@ impl FilmcraftApp {
                 if self.control_input_only && id != "app.quit" {
                     continue;
                 }
+                // the app is modal while a file dialog is open: menu commands do nothing (upstream
+                // #2018), but Quit still quits, as on macOS
+                if self.native_dialog_open() && id != "app.quit" {
+                    continue;
+                }
                 if let Err(e) = menus::activate_native(self, &ctx, &id) {
                     self.ui.status = e;
                 }
@@ -2424,6 +2429,14 @@ fn synthesize_mac_ctrl_click(armed: &mut bool, raw_input: &mut egui::RawInput) {
     }
 }
 
+/// Drop the window system's input (`--control-input-only`, or while a native file dialog is open).
+/// Screenshot responses and all viewport lifecycle and geometry metadata stay.
+fn drop_native_input(raw_input: &mut egui::RawInput) {
+    raw_input.events.retain(|event| matches!(event, egui::Event::Screenshot { .. }));
+    raw_input.hovered_files.clear();
+    raw_input.dropped_files.clear();
+}
+
 impl eframe::App for FilmcraftApp {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.native_window_focused = Some(raw_input.focused);
@@ -2432,10 +2445,15 @@ impl eframe::App for FilmcraftApp {
             synthesize_mac_ctrl_click(&mut self.mac_ctrl_click_armed, raw_input);
         }
         if self.control_input_only {
-            // Preserve screenshot responses and all viewport lifecycle/geometry metadata.
-            raw_input.events.retain(|event| matches!(event, egui::Event::Screenshot { .. }));
-            raw_input.hovered_files.clear();
-            raw_input.dropped_files.clear();
+            drop_native_input(raw_input);
+        }
+        // While a native file dialog is open the app is modal (upstream #2018): the window system's
+        // input is dropped exactly as in `--control-input-only` mode, so drops, clicks and shortcuts
+        // outside the sheet do nothing. Agent-driven synthetic input below and the control channel
+        // keep working, and a close request (not an event) still reaches `intercept_quit`: Quit
+        // works. The Quit prompt that request opens stays clickable, or Quit could not be answered.
+        if self.native_dialog_open() && self.ui.clip_dialog.as_ref().is_none_or(|d| d.command != "app.quit") {
+            drop_native_input(raw_input);
         }
         if self.control_input_only || !self.synthetic.is_empty() {
             // Native modifiers cannot replace those requested by a control gesture. A queued

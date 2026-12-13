@@ -3988,3 +3988,5 @@
 	Media at Risk	Медиафайлы под угрозой
 # Clip provenance restore (provenance.restore)
 	Restore Missing Media	Восстановить отсутствующие медиафайлы
+# File dialogs shown as sheets (macOS); a dialog whose host thread ended without an answer
+	The file dialog could not be shown	Не удалось показать диалог выбора файла
