@@ -467,22 +467,26 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
             match c.tag_name().name() {
                 "clipitem" | "generatoritem" => {
                     if let Some((ti_item, refs)) = self.clip_item(c, kind, rate, frame) {
-                        if let Some(key) = self.clip_cut_off.take() {
-                            self.cut_off.push((seq_id, ti_item.id, key));
-                        }
-                        let xml_id = node_key(c);
-                        self.xml_clip_ids.insert((seq_id, xml_id), ti_item.id);
-                        if !refs.is_empty() {
-                            self.links.push(PendingLink { seq: seq_id, kind, track: ti, clip: ti_item.id, refs });
-                        }
+                        let clip = ti_item.id;
+                        let cut_off = self.clip_cut_off.take();
                         let t = &mut seq.tracks_mut(kind)[ti];
                         if t.items.iter().any(|o| o.start < ti_item.end() && ti_item.start < o.end()) {
                             self.report.warn("overlapping clip items on one track; the later one was moved to a new track");
                             if self.b.place(seq, kind, ti + 1, ti_item).is_none() {
                                 self.report.warn(format!("FCP7 {kind:?} track exceeds the {MAX_IMPORTED_TRACKS}-track import limit; clip was skipped"));
+                                continue;
                             }
                         } else {
                             t.items.push(ti_item);
+                        }
+                        // Only a placed clip can be a link target (a skipped one left its partner in a
+                        // one-member link group) or an offline placeholder to replace later (AV210).
+                        if let Some(key) = cut_off {
+                            self.cut_off.push((seq_id, clip, key));
+                        }
+                        self.xml_clip_ids.insert((seq_id, node_key(c)), clip);
+                        if !refs.is_empty() {
+                            self.links.push(PendingLink { seq: seq_id, kind, track: ti, clip, refs });
                         }
                     }
                 }
