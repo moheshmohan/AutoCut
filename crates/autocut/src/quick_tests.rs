@@ -1189,3 +1189,15 @@ fn a_short_is_made_like_a_reference() {
     let kept: Vec<&str> = out["reference"]["kept"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert!(kept.iter().any(|k| k.starts_with("seconds: 20")) && kept.iter().any(|k| k.starts_with("template")), "{kept:?}");
 }
+
+/// One frame comes from the sequence's frame rate, so captions past the last clip (which count in
+/// `duration` but not in `durationFrames`) don't stretch it; hostile rates give none.
+#[test]
+fn a_frame_is_one_frame_of_the_sequence_rate() {
+    let rate = |r: FrameRate| serde_json::to_value(r).unwrap();
+    assert_eq!(frame_ticks(&rate(FrameRate::FPS_25)), Some(TICKS_PER_SECOND / 25));
+    assert_eq!(frame_ticks(&rate(FrameRate::FPS_23_976)), Some(TICKS_PER_SECOND * 1001 / 24000));
+    for bad in [json!({}), json!({"num": 0, "den": 1}), json!({"num": 25, "den": -1}), json!({"num": 1, "den": i64::MAX}), json!(null)] {
+        assert_eq!(frame_ticks(&bad), None, "{bad}");
+    }
+}

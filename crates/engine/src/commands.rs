@@ -5294,8 +5294,9 @@ pub fn inspect_sequence(s: &Session, id: ItemId, q: &filmcraft_project::Sequence
             "transitions": t.transitions.iter().map(|x| json!({"id": x.id.0, "effect": x.effect.effect, "start": x.start.0, "duration": x.duration.0, "from": x.from.map(|c| c.0), "to": x.to.map(|c| c.0), "reverse": x.reverse, "sound": x.sound.as_ref().map(|s| json!({"kind": s.kind.id(), "gain": s.gain_db, "intensity": s.intensity, "seed": s.seed, "length": s.length.map(|l| l.0)})), "align": filmcraft_edit::transitions::bounds(t, x).map(|b| filmcraft_edit::transitions::alignment(x, b.1, rate.frame_duration()).id()), "params": x.effect.params.iter().map(|(k, v)| (k.clone(), serde_json::to_value(&v.value).unwrap_or_default())).collect::<serde_json::Map<_, _>>()})).collect::<Vec<_>>(),
         })
     };
-    // the frames export renders, a partial last frame included
-    let (f0, f1) = filmcraft_export::frame_span(rate, TimeRange::new(Tick::ZERO, q.duration()));
+    // the frames export renders, a partial last frame included (captions past the last clip are
+    // not exported: they count in `duration` but not here)
+    let (f0, f1) = filmcraft_export::frame_span(rate, TimeRange::new(Tick::ZERO, q.export_end(Tick::ZERO)));
     json!({
         "id": id.0,
         "name": s.project.item(id).map(|i| i.name.clone()),

@@ -103,6 +103,11 @@ Captions are set in Inter SemiBold (OFL, bundled) by the text engine (`crates/te
 kerning, bidi); italics/bold markup is not yet drawn differently. The captions of a nested sequence
 are part of the nest's picture: they are drawn wherever the nest is shown, in the Program monitor
 and in every export, whether or not the outer sequence shows or burns in its own.
+Without an Out point (and for Entire Sequence), an export ends with the last video or audio
+clip: captions that run past it are cut there instead of adding black frames, and a caption
+sidecar stops at the same point. Where no clip is left after the export's start (a sequence with
+only captions, or an In point placed in the captions past the last clip), it ends with the
+captions. An Out point or a custom range exports whatever it covers.
 
 A track style's `xOffset` (`captions.setStyle`, a share of the frame width) moves the captions
 sideways, e.g. onto the middle of a platform's safe span (YouTube Shorts' right margin is wider

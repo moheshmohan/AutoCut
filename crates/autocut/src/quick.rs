@@ -89,6 +89,15 @@ fn secs_of_ticks(v: &Value) -> Option<f64> {
     v.as_i64().map(|t| t as f64 / TICKS_PER_SECOND as f64).filter(|f| f.is_finite())
 }
 
+/// One frame of a frame rate as `sequence.inspect` writes it (`{"num", "den"}`), in ticks. `None`
+/// for a missing or non-positive rate, or a frame that would not fit.
+fn frame_ticks(rate: &Value) -> Option<i64> {
+    let num = rate["num"].as_i64().filter(|n| *n > 0)?;
+    let den = rate["den"].as_i64().filter(|d| *d > 0)?;
+    let t = i128::from(TICKS_PER_SECOND).checked_mul(i128::from(den))? / i128::from(num);
+    i64::try_from(t).ok().filter(|t| *t > 0)
+}
+
 /// At most `n` characters of `s`.
 fn chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
@@ -1763,8 +1772,10 @@ pub async fn drop_repeats(
     }
     let info = run(ex, "sequence.inspect", json!({"item": seq})).await.ok()?;
     let before = secs_of_ticks(&info["duration"]).unwrap_or(0.0);
+    // one frame of the sequence: from its frame rate, else the export's frames over the timeline
+    // (captions past the last clip count in `duration` but not in `durationFrames`)
     let frames = info["durationFrames"].as_i64().filter(|f| *f > 0)?;
-    let frame = info["duration"].as_i64().filter(|d| *d > 0).map(|d| (d / frames).max(1))?;
+    let frame = frame_ticks(&info["settings"]["frame_rate"]).or_else(|| info["duration"].as_i64().filter(|d| *d > 0).map(|d| (d / frames).max(1)))?;
     spans.sort_by_key(|x| std::cmp::Reverse(x.0));
     let mut taken = Vec::new();
     let mut removed: Vec<u64> = Vec::new();
