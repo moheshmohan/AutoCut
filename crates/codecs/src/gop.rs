@@ -4,7 +4,7 @@
 //! from the preceding sync sample, and cache every decoded frame (keyed by pts). Playback requests
 //! for the next frames therefore hit the cache or continue the running decoder without re-seeking.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 use std::time::Duration;
@@ -155,6 +155,10 @@ fn decode_start(s: &dyn VideoSamples, i: usize) -> usize {
     key
 }
 
+/// How many disposable samples skipped in a run are remembered, the most recent in decode order. A
+/// long or malformed GOP with no output must not grow the history without bound.
+const SKIP_HISTORY: usize = 128;
+
 struct State {
     decoder: Option<Box<dyn VideoDecoder>>,
     /// The decoder only produces intra pictures: frames decode independently and in parallel.
@@ -165,7 +169,11 @@ struct State {
     next: usize,
     start: usize,
     /// Highest pts the running decoder has output since it started (pictures leave in pts order).
+    /// Earlier pictures can still be in flight when a later disposable sample is skipped.
     out_max: i64,
+    /// Disposable samples this run skipped instead of feeding (decode order, at most
+    /// [`SKIP_HISTORY`]): the decoder never saw them, so waiting for one would not produce it.
+    skipped: VecDeque<usize>,
     /// Decoded frames by presentation pts (bounded).
     frames: BTreeMap<i64, Arc<VideoFrame>>,
     /// The cached frames that were decoded in draft mode: served to draft requests only.
@@ -184,6 +192,16 @@ struct State {
 }
 
 impl State {
+    /// Whether sample `i` (presentation `pts`) has been fed to the running decoder without being
+    /// output yet, so continuing the run produces it. A skipped disposable picture was never fed
+    /// (a cancelled catch-up can be followed by a request for one): it needs a restart. When a skip
+    /// aged out of the history, an earlier index restarts rather than waiting for a picture that
+    /// might never have been submitted.
+    fn waiting_for(&self, i: usize, pts: i64) -> bool {
+        let known = self.skipped.len() < SKIP_HISTORY || self.skipped.front().is_some_and(|&oldest| i >= oldest);
+        self.start <= i && pts > self.out_max && known && self.skipped.binary_search(&i).is_err()
+    }
+
     /// Give up the decoder (and the spare intra decoders): the next request that has to decode
     /// makes a new one and restarts at a sync sample. Returned so they are dropped off the lock.
     fn release_decoder(&mut self, pool: &Pool) -> Vec<Box<dyn VideoDecoder>> {
@@ -638,6 +656,7 @@ impl GopCache {
                 next: usize::MAX,
                 start: 0,
                 out_max: i64::MIN,
+                skipped: VecDeque::new(),
                 frames: BTreeMap::new(),
                 drafts: Default::default(),
                 bytes: 0,
@@ -876,7 +895,7 @@ impl GopCache {
         // Decoding on through a short stretch into the next GOP is cheaper than a restart, and
         // playback wants those frames anyway.
         let near = st.next <= key && key - st.next <= CONTINUE_THROUGH;
-        let continuing = running && (st.next > key || near) && (i >= st.next || (st.start <= i && want_pts > st.out_max));
+        let continuing = running && (st.next > key || near) && (i >= st.next || st.waiting_for(i, want_pts));
         if !continuing {
             SEEKS.fetch_add(1, Ordering::Relaxed);
             key = random_access_at_or_before(s, key, |data| st.decoder.as_ref().and_then(|d| d.is_random_access(data)))?;
@@ -886,6 +905,7 @@ impl GopCache {
             st.next = key;
             st.start = key;
             st.out_max = i64::MIN;
+            st.skipped.clear();
         }
         let limit = (i.max(st.next) + 64).min(n);
         let late = late_before.unwrap_or(i64::MIN).min(want_pts);
@@ -911,6 +931,10 @@ impl GopCache {
             let data = s.read(k)?;
             if k != i && s.pts(k) < late && st.decoder.as_ref().is_some_and(|d| d.is_disposable(&data)) {
                 st.next += 1;
+                if st.skipped.len() >= SKIP_HISTORY {
+                    st.skipped.pop_front();
+                }
+                st.skipped.push_back(k);
                 SKIPPED.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -1048,6 +1072,8 @@ mod tests {
 
     /// `n` samples, a sync sample every `gop`, pts = 1000 · index (no reordering).
     struct Samples {
+        /// Raise the flag when this sample is read (a cancel arriving mid-decode).
+        cancel_on_read: Option<(usize, Arc<std::sync::atomic::AtomicBool>)>,
         n: usize,
         gop: usize,
         delay: usize,
@@ -1126,6 +1152,11 @@ mod tests {
             (i < self.n).then_some(i)
         }
         fn read(&self, i: usize) -> crate::Result<Vec<u8>> {
+            if let Some((at, flag)) = &self.cancel_on_read
+                && i == *at
+            {
+                flag.store(true, Ordering::Relaxed);
+            }
             Ok(vec![i as u8])
         }
         fn make_decoder(&self) -> crate::Result<Box<dyn VideoDecoder>> {
@@ -1142,7 +1173,7 @@ mod tests {
     }
 
     fn samples(n: usize, gop: usize, delay: usize, intra: bool) -> Samples {
-        Samples { n, gop, delay, intra, resets: Default::default(), decodes: Default::default() }
+        Samples { n, gop, delay, intra, cancel_on_read: None, resets: Default::default(), decodes: Default::default() }
     }
 
     fn index_of(f: &VideoFrame) -> usize {
@@ -1364,6 +1395,27 @@ mod tests {
         let s2 = samples(300, 250, 3, false);
         let c2 = GopCache::new(None);
         assert!((0..12).all(|i| !is_draft(&c2.frame(&s2, i * 1000).expect("frame"))));
+    }
+
+    #[test]
+    fn cancelled_catch_up_does_not_wait_for_a_skipped_picture() {
+        // Cancel after reading disposable sample 5 but before the delayed decoder has output a
+        // frame. A scrub back to 5 must feed it, not wait for it.
+        let mut s = samples(300, 250, 4, false);
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        s.cancel_on_read = Some((5, flag.clone()));
+        let c = GopCache::new(None);
+        let r = filmcraft_media::cancel::with_cancel(&flag, || c.frame_late(&s, 41_000, Some(41_000)));
+        assert!(matches!(r, Err(CodecError::Cancelled)));
+        assert_eq!(s.decodes.load(Ordering::Relaxed), 3);
+        // Picture 4, already fed, is still in flight and comes out without a restart. Picture 5
+        // was skipped, never fed, and needs a seek.
+        assert_eq!(index_of(&c.frame(&s, 4_000).expect("pending picture")), 4);
+        assert_eq!(s.resets.load(Ordering::Relaxed), 1);
+        assert_eq!(s.decodes.load(Ordering::Relaxed), 3 + 4);
+        assert_eq!(index_of(&c.frame(&s, 5_000).expect("skipped picture")), 5);
+        assert_eq!(s.resets.load(Ordering::Relaxed), 2);
+        assert_eq!(s.decodes.load(Ordering::Relaxed), 3 + 4 + 6 + 4);
     }
 
     #[test]
