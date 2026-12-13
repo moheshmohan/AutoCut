@@ -853,7 +853,10 @@ fn empty_state(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             app.ui.status = e.to_string();
         }
     }
-    // OS files dropped on an empty Timeline: import already happened; create a sequence from the first item
+    // OS files dropped on an empty Timeline: import already happened; create a sequence from the
+    // first item and place the rest back to back, each from the end of what is placed so far: the
+    // length the placement gave a clip (a still's is the Still Image Default Duration), not its
+    // media's, so stills neither overlap nor leave gaps (upstream 8aeaccfdb)
     if let Some((items, p)) = app.pending_timeline_drop.clone()
         && rect.contains(p)
         && let Some((first, rest)) = items.split_first()
@@ -862,13 +865,11 @@ fn empty_state(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         if let Err(e) = app.session.execute("file.newSequence", json!({"fromItem": first.0})) {
             app.ui.status = e.to_string();
         } else {
-            let mut t = app.session.project.item(*first).map(|i| i.duration()).unwrap_or(Tick::ZERO);
+            let end = |app: &FilmcraftApp| app.session.active_sequence().map_or(Tick::ZERO, |q| q.duration());
             for item in rest {
-                let params = json!({"item": item.0, "time": t.0, "insert": false});
+                let params = json!({"item": item.0, "time": end(app).0, "insert": false});
                 if let Err(e) = app.session.execute("timeline.place", params) {
                     app.ui.status = e.to_string();
-                } else {
-                    t = Tick(t.0.saturating_add(app.session.project.item(*item).map(|i| i.duration().0.max(0)).unwrap_or(0)));
                 }
             }
         }
@@ -1256,24 +1257,13 @@ fn request_sequence_peaks(app: &mut FilmcraftApp, item: ItemId) -> Option<Arc<Ve
         let mixed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let seq = project.sequence(item)?;
             let sr = seq.settings.sample_rate.max(1);
-            // one peak per 256 samples at 48 kHz, whatever the sequence's own rate
-            let bucket = ((256u64 * sr as u64) / 48_000).max(1) as usize;
-            let total = seq.duration().to_units_floor(sr as i64).max(0).min(MAX_PEAKS.saturating_mul(bucket) as i64) as usize;
-            let chunk = (bucket * 750).max(1);
-            let mut out = Vec::with_capacity((total / bucket + 1).min(INITIAL_PEAKS));
+            // one peak per 256 samples at 48 kHz, whatever the sequence's own rate (grid_peaks)
+            let samples = seq.duration().to_units_floor(i64::from(sr)).max(0);
             let stream = filmcraft_render::MixStream::new();
-            let mut s = 0usize;
-            while s < total {
-                let n = chunk.min(total - s);
-                let buf = filmcraft_render::audio::mix_sequence(&project, seq, s as i64, n, &provider, &stream);
-                let ch = buf.channels.first()?;
-                for c in ch.chunks(bucket) {
-                    let (lo, hi) = c.iter().fold((0f32, 0f32), |(l, h), v| (l.min(*v), h.max(*v)));
-                    out.push((lo, hi));
-                }
-                s += n;
-            }
-            Some(out)
+            grid_peaks(sr, samples, |start, n| {
+                let buf = filmcraft_render::audio::mix_sequence(&project, seq, start, n, &provider, &stream);
+                buf.channels.into_iter().next()
+            })
         }));
         if let Ok(Some(out)) = mixed {
             peaks.lock().unwrap_or_else(|e| e.into_inner()).insert(pkey, Arc::new(out));
@@ -1291,6 +1281,39 @@ fn request_sequence_peaks(app: &mut FilmcraftApp, item: ItemId) -> Option<Arc<Ve
 /// Allocation limits for file-derived waveform durations.
 const MAX_PEAKS: usize = 1 << 24;
 const INITIAL_PEAKS: usize = 1 << 16;
+
+/// Min/max peaks of `samples` samples at `sr`, `read(start, n)` giving `n` of them from `start`,
+/// on the grid media peaks use: one per 256 samples at 48 kHz, whatever the rate. Peak `k` holds
+/// the samples from `k·256·sr/48000` to the next peak's, so a painter that reads 256/48000 s a
+/// peak finds a sound where it is at 44.1 kHz too, not later and later (it used to mix
+/// `floor(256·sr/48000)`-sample buckets: about 3 s of drift an hour; upstream 8b62b2a5d).
+/// `None` when a read fails.
+fn grid_peaks(sr: u32, samples: i64, mut read: impl FnMut(i64, usize) -> Option<Vec<f32>>) -> Option<Vec<(f32, f32)>> {
+    let sr = u64::from(sr.max(1));
+    let edge = |k: u64| k.saturating_mul(256).saturating_mul(sr) / 48_000;
+    let total = u64::try_from(samples).unwrap_or(0).min(edge(MAX_PEAKS as u64));
+    let chunk = edge(750).max(1);
+    let mut out = Vec::with_capacity(usize::try_from(total / edge(1).max(1) + 1).unwrap_or(0).min(INITIAL_PEAKS));
+    let (mut peak, mut next, mut at) = ((0f32, 0f32), edge(1).max(1), 0u64);
+    while at < total {
+        let n = usize::try_from(chunk.min(total - at)).ok()?;
+        // a short read is silence where it falls short
+        let block = read(i64::try_from(at).ok()?, n)?;
+        for v in block.into_iter().chain(std::iter::repeat(0.0)).take(n) {
+            while at >= next {
+                out.push(peak);
+                peak = (0.0, 0.0);
+                next = edge(out.len() as u64 + 1).max(next + 1);
+            }
+            peak = (peak.0.min(v), peak.1.max(v));
+            at += 1;
+        }
+    }
+    if total > 0 {
+        out.push(peak);
+    }
+    Some(out)
+}
 
 /// Min/max peaks (one per 256 samples at 48 kHz) of audio stream `stream` of `src`, `dur` long.
 fn source_peaks(src: &dyn filmcraft_media::MediaSource, stream: usize, dur: Tick) -> Vec<(f32, f32)> {
@@ -3855,5 +3878,33 @@ mod ruler_tests {
             filmcraft_time::Tick(i64::MAX / 8),
         );
         assert!(super::source_peaks(&src, 0, filmcraft_time::Tick(i64::MAX / 8)).len() <= super::MAX_PEAKS);
+    }
+
+    /// A nested sequence's peaks sit on the 48 kHz grid the painter reads at any rate: a click a
+    /// minute in lands in the peak a minute in at 44.1 kHz as at 48 kHz (upstream 8b62b2a5d).
+    #[test]
+    fn nested_peaks_keep_a_sound_in_place_at_44_1_khz() {
+        for sr in [44_100u32, 48_000] {
+            let click = i64::from(sr) * 60;
+            let peaks =
+                super::grid_peaks(sr, i64::from(sr) * 61, |start, n| Some((start..start + n as i64).map(|i| if i == click { 1.0 } else { 0.0 }).collect()))
+                    .unwrap();
+            let at = peaks.iter().position(|(_, hi)| *hi > 0.5).expect("the click has a peak");
+            assert_eq!(at, 60 * 48_000 / 256, "at {sr} Hz the click is a minute in");
+            assert_eq!(peaks.len(), (61 * 48_000_usize).div_ceil(256), "61 s of peaks at {sr} Hz");
+        }
+    }
+
+    /// Hostile lengths: a negative or huge sample count never sizes a huge buffer, and a failed
+    /// read is `None`.
+    #[test]
+    fn grid_peaks_bounds_hostile_lengths_and_reports_a_failed_read() {
+        assert_eq!(super::grid_peaks(44_100, -5, |_, _| None), Some(Vec::new()));
+        // a zero rate is taken as 1 Hz (no division by zero): each sample is longer than a peak
+        assert_eq!(super::grid_peaks(0, 10, |_, n| Some(vec![0.5; n])).map(|p| p.len()), Some(10));
+        assert_eq!(super::grid_peaks(48_000, 1_000, |_, _| None), None);
+        // a short read is silence where it falls short
+        let p = super::grid_peaks(48_000, 512, |_, _| Some(vec![1.0; 10])).unwrap();
+        assert_eq!(p, vec![(0.0, 1.0), (0.0, 0.0)]);
     }
 }

@@ -245,7 +245,7 @@ impl Layout {
     pub fn hit(&self, x: f32, y: f32) -> usize {
         let d = |l: &Line| {
             if self.vertical {
-                let dx = if x < l.x - l.ascent * 0.5 { l.x - l.ascent * 0.5 - x } else { (x - l.x - l.width - l.ascent * 0.5).max(0.0) };
+                let dx = if x < l.x { l.x - x } else { (x - l.x - l.width).max(0.0) };
                 line_dist(l, y) + dx
             } else {
                 line_dist(l, y)
@@ -254,7 +254,14 @@ impl Layout {
         let Some(l) = self.lines.iter().min_by(|a, b| d(a).total_cmp(&d(b))) else {
             return 0;
         };
-        l.carets.iter().min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs())).map_or(l.range.start, |c| c.0)
+        // a vertical line is one cell stacked down its column: the caret goes by y, before the
+        // cell in its upper half and after it in its lower half (picking by x chose whichever
+        // stop was nearest across the column; upstream 785789793)
+        if self.vertical {
+            if y < l.baseline + (l.descent - l.ascent) / 2.0 { l.range.start } else { l.range.end }
+        } else {
+            l.carets.iter().min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs())).map_or(l.range.start, |c| c.0)
+        }
     }
     /// Selection highlight rectangles `[x0, y0, x1, y1]` for the byte range `a..b`.
     pub fn selection_rects(&self, a: usize, b: usize) -> Vec<[f32; 4]> {
@@ -1069,8 +1076,10 @@ mod tests {
         let one = layout("abcdef", &st(40.0), &p);
         assert!(one.bounds[3] - one.bounds[1] > 3.0 * (one.bounds[2] - one.bounds[0]), "{:?}", one.bounds);
         // hit testing finds the character in the second column
-        let (x, b, _) = l.caret(4);
-        assert_eq!(l.hit(x + 1.0, b - 5.0), 4);
+        // (the upper half of a cell puts the caret before it, the lower half after it)
+        let (x, b, line) = l.caret(4);
+        assert_eq!(l.hit(x + 1.0, b - l.lines[line].ascent + 1.0), 4);
+        assert_eq!(l.hit(x + 1.0, b + l.lines[line].descent - 1.0), 5);
         // differs from horizontal layout in the cache
         let h = layout("abc\nde", &st(40.0), &ParagraphStyle::default());
         assert_eq!(h.lines.len(), 2);

@@ -176,6 +176,29 @@ fn still_dropped_on_empty_timeline_creates_a_sequence() {
     assert_eq!(clip_counts(&h), (1, 0), "status: {}", h.state().ui.status);
 }
 
+/// Stills dropped together on the empty Timeline follow each other end to end at the Still Image
+/// Default Duration, not their media length: with a 2 s default there are no gaps or overlaps
+/// between them (upstream 8aeaccfdb).
+#[test]
+fn stills_dropped_on_the_empty_timeline_follow_each_other_at_the_still_duration() {
+    let mut h = empty_harness();
+    h.state_mut().session.prefs.timeline.still_image_duration = 2.0;
+    h.state_mut().session.prefs.timeline.still_image_unit = "seconds".into();
+    let panel = control_rect(&h, "panel.Timeline");
+    pointer_to(&mut h, panel.center());
+    for name in ["drop_empty_a.png", "drop_empty_b.png", "drop_empty_c.png"] {
+        h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(still(name))));
+    }
+    step(&mut h);
+    h.input_mut().dropped_files.clear();
+    step(&mut h);
+    assert_eq!(clip_counts(&h), (3, 0), "status: {}", h.state().ui.status);
+    let q = h.state().session.active_sequence().unwrap();
+    let mut spans: Vec<(i64, i64)> = q.video_tracks.iter().flat_map(|t| t.items.iter()).map(|i| (i.start.0, i.end().0)).collect();
+    spans.sort();
+    assert!(spans.windows(2).all(|w| w[0].1 == w[1].0), "end to end: {spans:?}");
+}
+
 #[test]
 fn with_drop_import_off_empty_timeline_does_not_create_a_sequence() {
     let mut h = empty_harness();

@@ -458,7 +458,6 @@ fn start_file_drag(app: &mut FilmcraftApp, ui: &egui::Ui, e: &Entry) {
     let mut paths: Vec<String> = if app.session.browser.selection.contains(&e.path) { app.session.browser.selection.clone() } else { vec![e.path.clone()] };
     paths.retain(|path| can_drag_file(path));
     // files already in the project are dragged as they are; only the others are imported
-    let known: Vec<ItemId> = paths.iter().filter_map(|p| mb::item_for_path(&app.session, p)).collect();
     let fresh: Vec<String> = paths.iter().filter(|p| mb::item_for_path(&app.session, p).is_none()).cloned().collect();
     let before = app.session.history.undo.len();
     let mut items: Vec<u64> = Vec::new();
@@ -466,7 +465,9 @@ fn start_file_drag(app: &mut FilmcraftApp, ui: &egui::Ui, e: &Entry) {
         let Ok(r) = app.session.execute("mediaBrowser.import", json!({"paths": fresh, "bin": app.import_bin().0, "includeProjects": false})) else { return };
         items = r["items"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
     }
-    let all = file_drag_items(&known, &items);
+    // in the order the files were dragged, known or just imported (upstream 8aeaccfdb)
+    let in_order: Vec<ItemId> = paths.iter().filter_map(|p| mb::item_for_path(&app.session, p)).collect();
+    let all = file_drag_items(&in_order, &items);
     let Some(first) = all.first().copied() else { return };
     // the drop targets place the whole Project selection when the dragged item is one of it
     if all.len() > 1 {
@@ -480,9 +481,17 @@ fn start_file_drag(app: &mut FilmcraftApp, ui: &egui::Ui, e: &Entry) {
     }
 }
 
-/// Every item a Media Browser drag carries: the selected files already in the project, then the newly imported ones.
-fn file_drag_items(known: &[ItemId], imported: &[u64]) -> Vec<ItemId> {
-    known.iter().copied().chain(imported.iter().map(|i| ItemId(*i))).collect()
+/// Every item a Media Browser drag carries: the dragged files' items in the drag's order (`in_order`,
+/// found by path once the new ones are imported), then any imported item a path does not lead back
+/// to, each once. Before, the files already in the project went first whatever the drag order.
+fn file_drag_items(in_order: &[ItemId], imported: &[u64]) -> Vec<ItemId> {
+    let mut all: Vec<ItemId> = Vec::with_capacity(in_order.len().saturating_add(imported.len()));
+    for item in in_order.iter().copied().chain(imported.iter().map(|i| ItemId(*i))) {
+        if !all.contains(&item) {
+            all.push(item);
+        }
+    }
+    all
 }
 
 /// After a file drag ends: keep the import when it landed on a panel that takes items.
@@ -884,5 +893,13 @@ mod tests {
         assert_eq!(all, vec![ItemId(7), ItemId(11), ItemId(12)]);
         assert_eq!(file_drag_items(&[], &[3]), vec![ItemId(3)]);
         assert!(file_drag_items(&[], &[]).is_empty());
+    }
+
+    /// The drag's order is kept: a file new to the project dragged before a known one stays first,
+    /// and an import found by its path is not listed twice (upstream 8aeaccfdb).
+    #[test]
+    fn dragged_files_keep_their_order() {
+        assert_eq!(file_drag_items(&[ItemId(11), ItemId(7), ItemId(12)], &[11, 12]), vec![ItemId(11), ItemId(7), ItemId(12)]);
+        assert_eq!(file_drag_items(&[ItemId(7)], &[11, 7]), vec![ItemId(7), ItemId(11)]);
     }
 }
