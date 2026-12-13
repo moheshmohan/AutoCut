@@ -940,10 +940,11 @@ fn move_kf(s: &mut Session, p: &Value) -> Result<Value> {
             let Ok(i) = par.keyframes.binary_search_by_key(&t, |k| k.time) else { return false };
             let mut k = par.keyframes.remove(i);
             if let Some(nt) = nt {
-                // keep keyframe order: clamp between the neighbours
-                let lo = i.checked_sub(1).map(|j| par.keyframes[j].time + Tick(1)).unwrap_or(Tick::ZERO);
+                // keep keyframe order: clamp between the neighbours. Keyframes from a project file
+                // can repeat a time or be out of order, so the bounds can cross: `clamp` would panic.
+                let lo = i.checked_sub(1).and_then(|j| par.keyframes.get(j)).map(|n| n.time + Tick(1)).unwrap_or(Tick::ZERO);
                 let hi = par.keyframes.get(i).map(|n| n.time - Tick(1)).unwrap_or(Tick(i64::MAX));
-                k.time = nt.clamp(lo, hi);
+                k.time = nt.clamp(lo, hi.max(lo));
             }
             if let Some(v) = nv {
                 k.value = ParamValue::Float(v);

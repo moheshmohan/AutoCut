@@ -528,3 +528,30 @@ fn audio_transition_schema_lists_edge_params_and_reverse() {
         assert!(params.contains(key), "schema `{params}` is missing {key}");
     }
 }
+
+/// Track keyframes from a project file can repeat a time or be out of order. Moving one of them
+/// clamped its new time between neighbours whose bounds crossed, and `clamp` panicked.
+#[test]
+fn moving_a_keyframe_between_repeated_or_unsorted_neighbours_does_not_panic() {
+    // a repeated time (the middle keyframe's neighbours end up one tick apart), and keyframes out
+    // of order (its earlier neighbour is later than its next one)
+    for times in [[sec(2.0), sec(2.0), sec(2.0) + 1], [sec(3.0), sec(2.0), sec(2.5)]] {
+        let mut s = demo();
+        for (n, x) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+            s.execute("mixer.setKeyframe", json!({"strip": "A1", "time": sec(x), "value": -(n as f64)})).unwrap();
+        }
+        // what a hand-edited or damaged project could hold
+        let seq = s.state.active_sequence.unwrap();
+        let mut p = (*s.project).clone();
+        let lane = p.sequence_mut(seq).unwrap().audio_tracks[0].mixer.lanes.get_mut(LANE_VOLUME).unwrap();
+        for (k, t) in lane.keyframes.iter_mut().zip(times) {
+            k.time = Tick(t);
+        }
+        // the binary search for the middle time lands on the middle keyframe in both cases
+        assert_eq!(lane.keyframes.binary_search_by_key(&Tick(times[1]), |k| k.time), Ok(1));
+        s.project = std::sync::Arc::new(p);
+        let r = s.execute("mixer.moveKeyframe", json!({"strip": "A1", "time": times[1], "newTime": sec(5.0)}));
+        assert!(r.is_ok(), "{times:?}: {r:?}");
+        assert_eq!(a1(&s).lane_keyframes(LANE_VOLUME).len(), 3, "{times:?}: the keyframe is moved, not lost");
+    }
+}
