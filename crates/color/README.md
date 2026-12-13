@@ -133,7 +133,7 @@ Lumetri's controls work on a 0…1 signal. `GradeSpace` picks it from the workin
 |---|---|---|
 | Rec. 709 | sRGB curve, clamped back to 0…1 | SDR white |
 | Rec. 2100 PQ | `PQ⁻¹(c·203/10000) / PQ⁻¹(W/10000)` (SMPTE ST 2084) | HDR White `W` cd/m² |
-| Rec. 2100 HLG | `F = c·203/W`, `Y = BT.2020 luma(F)`, `E = F·Y^((1−γ)/γ)`, signal = HLG OETF(E), γ = 1.2 + 0.42·log10(W/1000) (BT.2100 inverse OOTF, note 5f) | display peak `W` |
+| Rec. 2100 HLG | `F = c·203/W`, `Y = BT.2020 luma(F)`, `E = F·Y^((1−γ)/γ)`, signal = HLG OETF(E), γ = `hlg_system_gamma(W)` = 1.2·1.111^log2(W/1000) (the BT.2100 inverse OOTF with BT.2390's extended system gamma, as HLG input and export use) | display peak `W` |
 
 `W` is Lumetri's HDR White (Basic Correction) or HDR Range (Curves), default 1000 cd/m². HDR
 values above `W` are signals above 1 and are kept (PQ to 10 000 cd/m², HLG to signal 1.5). Checked
