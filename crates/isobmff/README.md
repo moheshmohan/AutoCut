@@ -41,6 +41,16 @@ let bytes = mp4.read_sample(&file, v, key)?;    // raw sample (AVCC/HVCC length-
 - **Uncompressed PCM** (`lpcm`, `sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `raw `, `ipcm`, `fpcm`) is
   merged to one `Sample` per chunk (`pcm_chunked = true`), with `duration` in frames. This avoids one
   table entry per audio frame.
+- **Fragmented files cut short** (a crashed recording, a browser's `MediaRecorder`, a camera that
+  lost power) open with the samples they hold: a `moof` the file ends inside is left out, each track
+  ends at the last sample of the last `moof` whose bytes are in the file, and in that `moof` a run of
+  default-size samples lists only those the file holds. A file that ends inside a box or a box header,
+  or lacks media data of its last fragment, counts as cut: each track then lasts from its first
+  sample's decode time until the last sample it holds stops being shown (a cut that loses B-frames
+  can hold a picture shown after them), and the movie as long as its longest track, not as long as
+  `mdhd` and `mvhd` declare. Four zero bytes after the last box are the QuickTime terminator, not a
+  cut; any other trailer shorter than a box header is. A box that claims to run past the end of the
+  file ends the scan. (From craft-libs' craft-media, 4ad95c1765 to 93d2a48bba.)
 
 ### Parsed boxes
 `ftyp`, `moov/mvhd`, `trak/tkhd`, `edts/elst` (v0/v1), `tref`, `mdia/mdhd` (v0/v1, ISO and Mac language
@@ -157,6 +167,10 @@ let bytes = w.finish_faststart()?.into_inner(); // or finish() for moov-at-end
   and that timecode, the AAC priming edit, ipcm and fMP4 output are correct. `chapters_are_listed_by_ffprobe`
   checks that `ffprobe -show_chapters` lists the chapters the muxer writes (count, starts, ends, UTF-8
   titles) in MP4 and MOV.
+- Cut fragmented files (`tests/fragment_cut.rs`): a fragmented file cut at every length after its
+  `moov` lists the samples it holds and lasts as long as they are shown (with B-frames, a `uuid` box,
+  and a last fragment of default-size runs); damage before the end still fails; the QuickTime
+  terminator is not a cut; a box sized to the top of the range ends the scan.
 - Mutation fuzzing (`tests/fuzz.rs`) uses a deterministic seed to mutate and truncate synthetic and
   ffmpeg files, and checks that nothing panics.
 
