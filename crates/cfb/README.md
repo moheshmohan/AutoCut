@@ -54,7 +54,8 @@ chain is contiguous. Sibling trees are balanced binary search trees in [MS-CFB] 
 
 `src/tests.rs`: round trips for both versions with empty, mini, boundary (63/64/65, 4095/4096/4097
 bytes) and multi-sector streams and up to 40 siblings; red-black invariants of every sibling tree;
-a 7.5 MB stream that needs DIFAT sectors; Unicode and case-insensitive names; truncation at every
+a 7.5 MB stream that needs DIFAT sectors; Unicode and case-insensitive names (by the simple uppercase
+mapping, so Greek iota-subscript letters fold to their precomposed capitals); truncation at every
 29 bytes and 1500 random mutations never panic and only return complete streams; stream and mini
 chains looping inside their size, a FAT sector listed twice, a root chain looping past its size
 and the stream cap each have a test.
