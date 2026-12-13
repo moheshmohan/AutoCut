@@ -12,13 +12,21 @@
 //! TOC-derived durations, the pre-skip, and end trimming of the final page, so a player can seek
 //! to any 48 kHz sample.
 //!
+//! [`VorbisModes`] reads how long each Vorbis packet is (the identification header's block sizes
+//! and the setup header's modes, Vorbis I §4.2.2, §4.2.4 and §4.3.8) without decoding, for any
+//! container that carries Vorbis (Matroska stamps its packets too coarsely to place them).
+//!
 //! Layer L0: no dependencies beyond `std`, no `unsafe`, builds for `wasm32-unknown-unknown`.
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
+mod vorbis;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::io;
+
+pub use vorbis::VorbisModes;
 
 /// Random-access, read-only byte source (same shape as the other FilmCraft demuxers').
 pub trait ByteSource {
@@ -765,6 +773,10 @@ pub struct VorbisInfo {
     pub channels: u8,
     pub sample_rate: u32,
     pub bitrate_nominal: i32,
+    /// The short block size in samples (`1 << exponent`, the low four bits of byte 28).
+    pub blocksize_0: u32,
+    /// The long block size in samples (the high four bits of byte 28).
+    pub blocksize_1: u32,
 }
 
 impl VorbisInfo {
@@ -776,9 +788,13 @@ impl VorbisInfo {
             channels: h[11],
             sample_rate: u32::from_le_bytes([h[12], h[13], h[14], h[15]]),
             bitrate_nominal: i32::from_le_bytes([h[20], h[21], h[22], h[23]]),
+            blocksize_0: 1 << (h[28] & 0x0F),
+            blocksize_1: 1 << (h[28] >> 4),
         })
     }
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vorbis_tests;

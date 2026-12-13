@@ -11,7 +11,8 @@ as an external fixture generator and test oracle.
 | RFC 3533 (2003) | pages, lacing, packet continuation, CRC-32, logical bitstreams |
 | RFC 7845 (2016) | Ogg Opus: `OpusHead` / `OpusTags`, granule positions, pre-skip, end trimming (§4) |
 | RFC 6716 (2012) §3.1 | Opus TOC byte: packet durations |
-| Vorbis I specification (2020-07-04), §4.2.2 and Appendix A | Vorbis identification header, Ogg mapping |
+| Vorbis I specification (2020-07-04), §4.2.2 and Appendix A | Vorbis identification header (with the block sizes), Ogg mapping |
+| Vorbis I specification (2020-07-04), §2.1.4, §3.2.1, §4.2.4, §4.3.1, §4.3.8 | `VorbisModes`: the setup header walked to its modes, each packet's block size and the samples it returns |
 
 ## Use
 
@@ -47,6 +48,14 @@ let packet = ogg.read_packet(&bytes, s, k)?;
   ends after the second page starts (or, before a last page, after the stream's end) was raised
   by damage: it is placed to end where the second page starts (from 0 before a last page) instead
   of anchoring the stream.
+
+- `VorbisModes` (from upstream craft-libs' craft-media, ported): the two block sizes from the
+  identification header and the block flag of each mode from the end of the setup header, reached
+  by passing over the codebooks, floors, residues and mappings without building decoder tables
+  (references to codebooks, floors and residues are checked, floor 1 X values must be distinct).
+  `blocksize(first byte)` gives an audio packet's block size; a packet returns a quarter of the
+  previous packet's block plus a quarter of its own (§4.3.8). `filmcraft-codecs` uses it to play
+  Matroska Vorbis packets back to back.
 
 ## Tests
 
