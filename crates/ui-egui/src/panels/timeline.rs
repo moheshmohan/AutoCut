@@ -2103,10 +2103,15 @@ pub fn locate(app: &FilmcraftApp, clip: u64, edge: Option<&str>) -> Option<(f32,
     let (tid, it) = seq.find_item(ClipId(clip))?;
     let row = layout.rows.iter().find(|r| r.track == tid)?;
     let y = row.rect.center().y;
+    // an edge point sits 2 pt inside the clip, at most a quarter of its width in, so on a clip
+    // under 4 pt wide In stays before Out; `In` / `Out` as the hit test names them are accepted
+    // too (upstream #5622)
+    let (left, right) = (layout.x_of(it.start), layout.x_of(it.end()));
+    let inset = 2.0_f32.min(((right - left) * 0.25).max(0.0));
     let x = match edge {
-        Some("in") => layout.x_of(it.start) + 2.0,
-        Some("out") => layout.x_of(it.end()) - 2.0,
-        _ => (layout.x_of(it.start) + layout.x_of(it.end())) / 2.0,
+        Some("in" | "In") => left + inset,
+        Some("out" | "Out") => right - inset,
+        _ => (left + right) / 2.0,
     };
     Some((x, y))
 }

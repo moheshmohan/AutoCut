@@ -843,6 +843,21 @@ fn label_presets_import_export_and_delete() {
     assert!(s.execute("labels.deletePreset", json!({"name": "Team"})).is_err());
 }
 
+/// A label's built-in name and every name a built-in preset gives it are shipped (translated in
+/// the Label menus); a name the user typed is not, even when it is another label's (#5569).
+#[test]
+fn shipped_label_names_are_the_builtin_and_preset_ones() {
+    use filmcraft_project::Label;
+    for p in settings::LabelPreset::builtins() {
+        for (l, pl) in Label::ALL.iter().zip(&p.labels) {
+            assert!(settings::is_shipped_label_name(*l, &pl.name), "{}: {} for {l:?}", p.name, pl.name);
+        }
+    }
+    assert!(settings::is_shipped_label_name(Label::Rose, Label::Rose.name()));
+    assert!(!settings::is_shipped_label_name(Label::Rose, "Wedding B-roll"));
+    assert!(!settings::is_shipped_label_name(Label::Rose, Label::Violet.name()), "another label's name is typed");
+}
+
 /// The built-in presets: Default (the labels as shipped), Bright and Roles, each with 16 distinct
 /// names and valid colours (Bright's and Roles' clearly different); Roles puts the label defaults
 /// on matching roles.

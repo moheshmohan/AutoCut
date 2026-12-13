@@ -103,7 +103,8 @@ impl Numbered {
 }
 
 /// The frames of the sequence `first` belongs to, from `first.number` to the highest number among
-/// `siblings` (file names in its directory): each frame's path, or `None` for a missing number.
+/// `siblings` (file names in its directory): each frame's path, or `None` for a missing number. The
+/// first frame is always `first`'s own file, whatever else in `siblings` has its number.
 pub fn sequence_frames(first: &Numbered, siblings: &[String]) -> Vec<Option<String>> {
     // Ignore numbering accidents before sizing or indexing. In particular, a large offset
     // must not wrap to an in-range index on a 32-bit host.
@@ -124,8 +125,10 @@ pub fn sequence_frames(first: &Numbered, siblings: &[String]) -> Vec<Option<Stri
             *frame = Some(format!("{}{}", first.dir, name));
         }
     }
-    if frames[0].is_none() {
-        frames[0] = Some(first.path(first.number));
+    // the chosen file itself, not another of its number (`shot_0001.PNG` beside `shot_0001.png`
+    // on a case-sensitive volume; upstream 4b883d88c)
+    if let Some(frame) = frames.first_mut() {
+        *frame = Some(first.path(first.number));
     }
     frames
 }
@@ -340,6 +343,16 @@ mod tests {
         let first = Numbered::parse("/shots/frame1.png").unwrap();
         let siblings = ["frame1.png", "frame3.png", "frame4294967299.png"].map(str::to_owned);
         assert_eq!(sequence_frames(&first, &siblings), [Some("/shots/frame1.png".into()), None, Some("/shots/frame3.png".into())]);
+    }
+
+    #[test]
+    fn the_chosen_file_is_the_first_frame_whatever_else_has_its_number() {
+        let names = ["s_001.PNG", "s_001.Png", "s_001.png", "s_002.png"].map(String::from);
+        for chosen in &names[..3] {
+            let path = format!("/d/{chosen}");
+            let f = sequence_frames(&Numbered::parse(&path).unwrap(), &names);
+            assert_eq!(f, [Some(path), Some("/d/s_002.png".to_string())]);
+        }
     }
 
     fn png(w: u32, h: u32, v: u8) -> Vec<u8> {

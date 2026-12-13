@@ -97,10 +97,16 @@ fn band(r: &Row) -> Rect {
 pub fn header_button(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence, r: &Row, rect: Rect, visible: Rect, label: &str, t: &Tokens) {
     let Some(tr) = seq.track(r.track) else { return };
     let showing = app.ui.timeline.track_lanes.get(&r.track.0).cloned();
-    let resp =
-        crate::widgets::icon_toggle(ui, rect.intersect(visible), Icon::Keyframe, showing.is_some(), t, egui::Id::new(("lanebtn", r.track.0)), Some(LANE_COL))
-            .on_hover_text(tl!("Show Keyframes"));
-    app.auto.add(&format!("timeline.track.{label}.keyframes"), rect, "Show Keyframes");
+    // painted and clickable only where it shows: a header scrolled part out of the pane neither
+    // squeezes the icon nor paints its hover outside, and agents only see a visible button
+    // (upstream #5528)
+    let Some(resp) =
+        crate::widgets::icon_toggle_clipped(ui, (rect, visible), Icon::Keyframe, showing.is_some(), t, egui::Id::new(("lanebtn", r.track.0)), Some(LANE_COL))
+    else {
+        return;
+    };
+    app.auto.add(&format!("timeline.track.{label}.keyframes"), resp.rect, "Show Keyframes");
+    let resp = resp.on_hover_text(tl!("Show Keyframes"));
     let opts = lane_options(tr);
     egui::Popup::menu(&resp).show(|ui| {
         ui.set_min_width(170.0);
