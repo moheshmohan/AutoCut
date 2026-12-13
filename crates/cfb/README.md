@@ -60,5 +60,6 @@ mapping, so Greek iota-subscript letters fold to their precomposed capitals); tr
 chains looping inside their size, a FAT sector listed twice, a root chain looping past its size
 and the stream cap each have a test.
 The writer rejects a duplicate sibling name with an O(1) hash lookup on the upper-cased name (a scan over the
-siblings made n children cost O(n^2): 20 000 AAF markers took a minute); `adding_many_children_is_not_quadratic`
-and `duplicate_names_are_still_rejected` (`tests/writer_scale.rs`) cover it.
+siblings made n children cost O(n^2): 20 000 AAF markers took a minute). `adding_many_children_is_not_quadratic`
+(`src/tests.rs`: 40 000 children in one storage with at most 4 name comparisons or keys each, counted in test
+builds rather than timed) and `duplicate_names_are_still_rejected` (`tests/writer_scale.rs`) cover it.

@@ -124,6 +124,8 @@ fn upper(u: u16) -> u16 {
 /// The sibling order of directory entries (§2.6.4): shorter names first, then a code-unit
 /// comparison of the upper-cased names.
 pub fn compare_names(a: &str, b: &str) -> Ordering {
+    #[cfg(test)]
+    tests::count_name_work();
     let ua: Vec<u16> = a.encode_utf16().collect();
     let ub: Vec<u16> = b.encode_utf16().collect();
     ua.len().cmp(&ub.len()).then_with(|| ua.iter().map(|&u| upper(u)).cmp(ub.iter().map(|&u| upper(u))))
