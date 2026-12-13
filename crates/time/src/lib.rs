@@ -479,6 +479,9 @@ impl std::error::Error for ParseError {}
 /// - `01:02:03:04`, `01;02;03;04`, `1.2.3.4` (any of `:;.,` separators),
 /// - bare digits are read right-aligned as `HHMMSSFF` (`1000` = 00:00:10:00),
 /// - a leading `+`/`-` makes the value relative to `current` (`+15` = 15 frames later, `-1.00` = 1 s earlier).
+///
+/// With `drop_frame` at a drop-frame rate, a label the count skips (`00;01;00;00`, however it is
+/// typed) is an error: it names no frame.
 pub fn parse_timecode(input: &str, rate: FrameRate, drop_frame: bool, current: i64) -> Result<i64, ParseError> {
     let s = input.trim();
     if s.is_empty() {
@@ -531,6 +534,15 @@ pub fn parse_timecode(input: &str, rate: FrameRate, drop_frame: bool, current: i
     let off = 4 - nums.len();
     f4[off..].copy_from_slice(&nums);
     let [h, m, sec, fr] = f4;
+    // A drop-frame count skips the first frames of every minute but each tenth, so those labels
+    // name no frame (`00;01;00;00` landed two frames early, on `00;00;59;28`). The raw fields
+    // decide, before any carry, so an overflowing entry such as `01;75;00;02` still counts forward.
+    // A label typed with fewer fields (`01;00;00`) or as digits alone (`010000`) names the same
+    // frame; only a signed bare count (`+1800`) is frames, not a label.
+    let label = !(nums.len() == 1 && rel.is_some());
+    if drop_frame && rate.supports_drop_frame() && label && m % 10 != 0 && sec == 0 && fr < df_params(rate).0 {
+        return Err(ParseError("not a drop-frame timecode".into()));
+    }
     // Overflowing fields (e.g. 90 frames) are allowed, as in Premiere.
     let base = rate.timecode_base();
     let frames = if nums.len() == 1 && rel.is_some() {
@@ -840,6 +852,27 @@ mod tests {
         // Absurd fields saturate instead of overflowing.
         let huge = format!("{};{};{};{}", i64::MAX, i64::MAX, i64::MAX, i64::MAX);
         assert!(parse_timecode(&huge, df, true, 0).is_ok());
+    }
+
+    /// A label the drop-frame count skips names no frame, however it is typed (craft-libs
+    /// 4417c943eb and 06eac08eed): it used to land two frames early. A signed bare count is
+    /// frames, not a label.
+    #[test]
+    fn a_skipped_drop_frame_label_is_not_a_time() {
+        let r = FrameRate::FPS_29_97;
+        for skipped in ["00;01;00;00", "00;01;00;01", "-00;01;00;00", "01;00;00", "01;00;01", "1;00;00", "010000", "010001", "-01;00;00", "+1.00.00"] {
+            assert!(parse_timecode(skipped, r, true, 0).is_err(), "{skipped} names no drop-frame frame");
+        }
+        for kept in ["00;01;00;02", "00;10;00;00", "100", "01;00;02", "010002", "100000", "1;00", "+1800", "-1800", "01;75;00;02"] {
+            assert!(parse_timecode(kept, r, true, 0).is_ok(), "{kept} is a drop-frame time");
+        }
+        // 59.94 skips four labels a minute
+        let r60 = FrameRate::FPS_59_94;
+        assert!(parse_timecode("00;01;00;03", r60, true, 0).is_err());
+        assert_eq!(parse_timecode("00;01;00;04", r60, true, 0), Ok(3600));
+        // Without drop frame, or at a rate without it, every label counts.
+        assert_eq!(parse_timecode("00:01:00:00", r, false, 0), Ok(1800));
+        assert_eq!(parse_timecode("00:01:00:00", FrameRate::FPS_25, true, 0), Ok(1500));
     }
 
     #[test]
