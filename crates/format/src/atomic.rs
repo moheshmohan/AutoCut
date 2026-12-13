@@ -38,6 +38,11 @@ fn parent_dir(path: &Path) -> PathBuf {
 /// `fsync` the directory so the rename itself survives a power cut. If anything fails the temp file
 /// is removed and `path` is untouched.
 ///
+/// Some writable network file systems (macOS SMB shares) report that `fsync` is unsupported. The
+/// save then still publishes by atomic rename, so the file stays whole, but nothing guarantees which
+/// bytes survive a sudden power loss. Any other sync error still fails the save. See
+/// `docs/project-files.md`.
+///
 /// A symlink at `path` is followed: the file it points to is the one replaced, with the temp file
 /// in that file's folder, and the link stays as it was (#4005). A link to nothing is an error.
 pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -48,20 +53,20 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
     let permissions = match fs::metadata(path) {
         Ok(meta) => Some(meta.permissions()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
+        Err(e) => return Err(with_stage(e, "reading destination metadata for", path)),
     };
     let tmp = temp_path(path);
     let r = (|| {
         {
             // closed before the rename
-            let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+            let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| with_stage(e, "creating staging file", &tmp))?;
             if let Some(permissions) = permissions.as_ref() {
-                f.set_permissions(permissions.clone())?;
+                f.set_permissions(permissions.clone()).map_err(|e| with_stage(e, "setting permissions on", &tmp))?;
             }
-            f.write_all(data)?;
-            f.sync_all()?;
+            f.write_all(data).map_err(|e| with_stage(e, "writing staging file", &tmp))?;
+            sync_file(&f, &tmp)?;
         }
-        fs::rename(&tmp, path)
+        fs::rename(&tmp, path).map_err(|e| with_stage(e, "publishing project to", path))
     })();
     if let Err(e) = r {
         let _ = fs::remove_file(&tmp);
@@ -71,9 +76,17 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// Preserve an I/O error's category while adding the save stage and affected path.
+fn with_stage(error: io::Error, action: &str, path: &Path) -> io::Error {
+    io::Error::new(error.kind(), format!("{action} {}: {error}", path.display()))
+}
+
 /// Publish a complete new file without replacing an occupied final path, including a symlink.
-/// Bytes are staged and synced in the destination directory before no-clobber publication.
-/// A write failure leaves no partial final file; temporary-file cleanup is best effort.
+/// Bytes are staged and synced in the destination directory before no-clobber publication, except
+/// on a file system that reports `fsync` as unsupported (macOS SMB shares): there the file is still
+/// published whole, but its bytes are not guaranteed to survive a sudden power loss. Any other sync
+/// error fails the write. A write failure leaves no partial final file; temporary-file cleanup is
+/// best effort.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn atomic_write_new(path: &Path, data: &[u8]) -> io::Result<()> {
     atomic_write_new_with(path, |file| file.write_all(data))
@@ -85,6 +98,7 @@ pub fn atomic_write_new(_path: &Path, _data: &[u8]) -> io::Result<()> {
 }
 
 /// Stage, sync and exclusively publish a streaming writer; failures leave the target untouched.
+/// The sync has [`atomic_write_new`]'s exception for file systems that can't sync (macOS SMB).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn atomic_write_new_with(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let dir = parent_dir(path);
@@ -98,7 +112,7 @@ pub fn atomic_write_new_with(path: &Path, write: impl FnOnce(&mut File) -> io::R
     #[cfg(not(unix))]
     let mut staged = tempfile::NamedTempFile::new_in(&dir)?;
     write(staged.as_file_mut())?;
-    staged.as_file().sync_all()?;
+    sync_file(staged.as_file(), path)?;
     let _published = staged.persist_noclobber(path).map_err(|e| e.error)?;
     sync_dir(&dir);
     Ok(())
@@ -108,6 +122,34 @@ pub fn atomic_write_new_with(path: &Path, write: impl FnOnce(&mut File) -> io::R
 #[cfg(target_arch = "wasm32")]
 pub fn atomic_write_new_with(_path: &Path, _write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "native exclusive file creation is unavailable in the browser"))
+}
+
+/// Flush a staged file when the filesystem supports durable sync. macOS SMB shares can write and
+/// atomically rename files but return `ENOTSUP` from `fsync`; refusing the save in that case loses
+/// the filesystem's available atomicity without gaining durability. Other sync errors still abort
+/// the save so full disks and I/O failures remain visible.
+fn sync_file(file: &File, path: &Path) -> io::Result<()> {
+    tolerate_unsupported_sync(file.sync_all(), path).map_err(|e| with_stage(e, "syncing staging file", path))
+}
+
+/// Accept only the filesystem's explicit "durable sync unsupported" result; every real I/O or
+/// storage error still aborts publication.
+fn tolerate_unsupported_sync(result: io::Result<()>, path: &Path) -> io::Result<()> {
+    match result {
+        Err(error) if unsupported_sync(&error) => {
+            log::warn!("{}: filesystem does not support durable file sync; continuing with atomic rename", path.display());
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+/// Whether this platform reports that the writable filesystem cannot provide durable file sync.
+fn unsupported_sync(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::Unsupported
+        // macOS reports ENOTSUP from fsync on writable SMB shares but classifies it as
+        // Uncategorized rather than ErrorKind::Unsupported.
+        || (cfg!(target_os = "macos") && error.raw_os_error() == Some(45))
 }
 
 /// Best-effort directory sync; directory handles are not uniformly readable or syncable.
@@ -354,6 +396,37 @@ mod tests {
     fn missing_directory_is_an_error() {
         let d = tmpdir("missing");
         assert!(atomic_write(&d.join("nope/a.fcproj"), b"x").is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn unsupported_file_sync_does_not_block_atomic_publication() {
+        let path = Path::new("network-share.fcproj");
+        let unsupported = io::Error::from(io::ErrorKind::Unsupported);
+        assert!(tolerate_unsupported_sync(Err(unsupported), path).is_ok());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_smb_enotsup_does_not_block_atomic_publication() {
+        let path = Path::new("smb-share.fcproj");
+        assert!(tolerate_unsupported_sync(Err(io::Error::from_raw_os_error(45)), path).is_ok());
+    }
+
+    #[test]
+    fn real_file_sync_errors_still_abort_publication() {
+        let path = Path::new("full-disk.fcproj");
+        let full = io::Error::from(io::ErrorKind::StorageFull);
+        assert_eq!(tolerate_unsupported_sync(Err(full), path).unwrap_err().kind(), io::ErrorKind::StorageFull);
+    }
+
+    /// A failed save says which step failed and where, and keeps the error's kind.
+    #[test]
+    fn a_failed_save_names_its_stage_and_keeps_the_kind() {
+        let d = tmpdir("stage");
+        let e = atomic_write(&d.join("nope/a.fcproj"), b"x").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        assert!(e.to_string().contains("creating staging file"), "{e}");
         fs::remove_dir_all(&d).unwrap();
     }
 }
