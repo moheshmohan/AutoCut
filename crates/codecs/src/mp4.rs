@@ -90,6 +90,29 @@ struct Mp4Audio {
     preroll: i64,
     /// An E-AC-3 7.1 track decoded as its whole programme (see [`eac3_7_1_track`]).
     eac3_7_1: bool,
+    /// Packets the file holds ([`samples_held`]): the track ends after them.
+    held: usize,
+}
+
+/// The samples of a video track the file holds ([`samples_held`]), for the frame lookup.
+struct HeldVideo {
+    /// How many, in decode order: the track ends after them.
+    count: usize,
+    /// When the file lost samples: the ones it holds in presentation order, which the frame
+    /// lookup goes by instead of the track's own order (that one lists the lost samples too).
+    cut_order: Option<Vec<usize>>,
+}
+
+impl HeldVideo {
+    /// The first `count` samples of `t`, in presentation order when the track lost samples.
+    fn of(t: &filmcraft_isobmff::Track, count: usize) -> Self {
+        let cut_order = (count < t.samples.len()).then(|| {
+            let mut order: Vec<usize> = (0..count).collect();
+            order.sort_by_key(|&k| (t.samples.get(k).map_or(i64::MAX, |s| s.pts), k));
+            order
+        });
+        Self { count, cut_order }
+    }
 }
 
 pub struct Mp4Source {
@@ -98,9 +121,12 @@ pub struct Mp4Source {
     file: Mp4File,
     vtrack: Option<usize>,
     video: GopCache,
-    /// An Insta360 recording's second lens: its video track and decoder cache. Its pictures are
-    /// shown to the left of the first lens's, one dual-fisheye frame twice as wide.
-    lens2: Option<(usize, GopCache)>,
+    /// The video samples the file holds: a track cut short ends at the cut.
+    video_held: HeldVideo,
+    /// An Insta360 recording's second lens: its video track, decoder cache and the samples the
+    /// file holds. Its pictures are shown to the left of the first lens's, one dual-fisheye frame
+    /// twice as wide.
+    lens2: Option<(usize, GopCache, HeldVideo)>,
     /// What the file says about its picture of the sphere.
     spherical: Option<filmcraft_media::Spherical>,
     /// An Insta360 recording's horizon and steadying from its motion sensor, read the first time
@@ -112,6 +138,27 @@ pub struct Mp4Source {
 
 pub fn sniff(b: &[u8]) -> bool {
     b.len() >= 12 && matches!(&b[4..8], b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free" | b"skip")
+}
+
+/// How many of a track's samples, in decode order, the file holds: all of them up to the last whose
+/// bytes lie inside the file (`len` bytes); the ones after it run past the end. A file cut short (a
+/// copy or a download that stopped) still lists the samples it lost; its tracks end where the file
+/// does, as ffmpeg plays them, instead of failing at the first lost sample and losing the pictures
+/// a decoder holds back until it is flushed (#5711). A damaged table that puts one sample past the
+/// end and later ones inside the file is not a cut: that sample fails to read, as before.
+fn samples_held(t: &filmcraft_isobmff::Track, len: u64) -> usize {
+    t.samples.iter().rposition(|s| s.offset.checked_add(u64::from(s.size)).is_some_and(|end| end <= len)).map_or(0, |i| i + 1)
+}
+
+/// When a track was cut short (`held` of its samples are in the file): where the last of them ends
+/// on the presentation timeline, with the track's presentation `offset` (track timescale) applied.
+fn held_end(t: &filmcraft_isobmff::Track, held: usize, offset: i64) -> Option<Tick> {
+    if held >= t.samples.len() || t.timescale == 0 {
+        return None;
+    }
+    let end = t.samples.get(..held)?.iter().map(|s| i128::from(s.pts) + i128::from(s.duration)).max()?;
+    let end = i64::try_from(end.saturating_add(i128::from(offset))).ok()?;
+    Some(Tick::from_rational(end.max(0), 1, i64::from(t.timescale)))
 }
 
 /// Audio packet start positions in source sample frames at `rate`: the running total of the sample
@@ -298,20 +345,27 @@ impl Mp4Source {
     pub fn open_reader(name: &str, reader: filmcraft_media::SharedReader) -> crate::Result<Self> {
         let bytes = crate::Src(reader);
         let mut file = filmcraft_isobmff::open(&bytes).map_err(|e| CodecError::Container(e.to_string()))?;
-        // A track needs samples, a sample description and a timescale to be playable (damaged
-        // files can lack them: indexing `entries[0]` or dividing by the timescale used to panic).
-        let playable = |t: &&filmcraft_isobmff::Track, kind| t.kind == kind && !t.samples.is_empty() && !t.entries.is_empty() && t.timescale > 0;
-        let vtrack = file.tracks.iter().position(|t| playable(&t, TrackKind::Video));
+        // per track: the samples the file holds (all of them unless it was cut short)
+        let held: Vec<usize> = file.tracks.iter().map(|t| samples_held(t, bytes.0.len())).collect();
+        for (t, &n) in file.tracks.iter().zip(&held).filter(|(t, n)| **n < t.samples.len()) {
+            log::warn!("{name}: the file ends before track {} does: {n} of its {} samples are in it", t.id, t.samples.len());
+        }
+        let holds = |i: usize| held.get(i).is_some_and(|&n| n > 0);
+        // A track needs samples in the file, a sample description and a timescale to be playable
+        // (damaged files can lack them: indexing `entries[0]` or dividing by the timescale used to
+        // panic).
+        let playable = |i: usize, kind| file.tracks.get(i).is_some_and(|t| t.kind == kind && holds(i) && !t.entries.is_empty() && t.timescale > 0);
+        let vtrack = (0..file.tracks.len()).find(|&i| playable(i, TrackKind::Video));
         // An Insta360 camera records one video track a lens (and says so in its trailer): both
-        // are decoded and shown side by side.
+        // are decoded and shown side by side. A second lens the file holds no picture of is left
+        // out.
         let insta = vtrack.and_then(|_| filmcraft_isobmff::insta360::read_info(&bytes));
         let lens2 = match (&insta, vtrack) {
-            (Some(_), Some(v)) => crate::vr::second_lens(&file, v),
+            (Some(_), Some(v)) => crate::vr::second_lens(&file, v).filter(|&j| holds(j)),
             _ => None,
         };
         // every audio track is a stream (the track count comes from the file: capped)
-        let atracks: Vec<usize> =
-            file.tracks.iter().enumerate().filter(|(_, t)| playable(t, TrackKind::Audio)).map(|(i, _)| i).take(filmcraft_media::MAX_AUDIO_STREAMS).collect();
+        let atracks: Vec<usize> = (0..file.tracks.len()).filter(|&i| playable(i, TrackKind::Audio)).take(filmcraft_media::MAX_AUDIO_STREAMS).collect();
         if vtrack.is_none() && atracks.is_empty() {
             return Err(CodecError::Unsupported("no playable tracks".into()));
         }
@@ -437,7 +491,7 @@ impl Mp4Source {
                 };
                 let state = Mutex::new(AudioState { decoder: None, packets: HashMap::new(), order: Vec::new(), last_decoded: None, bytes: 0 });
                 let eac3_7_1 = eac3_7_1_track(t, &bytes);
-                Some(Mp4Audio { track: i, state, starts, offset, preroll, eac3_7_1 })
+                Some(Mp4Audio { track: i, state, starts, offset, preroll, eac3_7_1, held: held.get(i).copied().unwrap_or(0) })
             })
             .collect();
         snap_to_frame_grid(&mut file, vtrack);
@@ -464,7 +518,41 @@ impl Mp4Source {
             (Some(i), Some(v)) => crate::vr::insta360_spherical(i, (v.width, v.height)),
             _ => vtrack.and_then(|i| file.tracks.get(i)).and_then(crate::vr::track_spherical),
         };
-        let lens2 = lens2.map(|j| (j, GopCache::new(explicit_color).with_rotation(rotation).with_crop(aperture)));
+        // A file cut short ends where the last picture it holds ends (without video, the last
+        // sound): the header's duration counts the samples it lost. Taken after the samples moved
+        // onto the frame grid and the start moved to the first picture.
+        let video_held = vtrack.and_then(|i| held.get(i).copied()).unwrap_or(0);
+        // the track the clip's length comes from, how many of its samples the file holds, and its
+        // presentation offset
+        let timing = match vtrack.and_then(|i| file.tracks.get(i)) {
+            Some(t) => Some((t, video_held, t.edit_offset)),
+            None => audios.first().and_then(|a| Some((file.tracks.get(a.track)?, a.held, a.offset))),
+        };
+        if let Some((t, held, offset)) = timing
+            && let Some(end) = held_end(t, held, offset)
+        {
+            // Cut before the part the edit list plays (a stream copy that starts at a later point,
+            // cut early), it holds no picture (or sound) that starts in that part, and ffmpeg
+            // decodes none: refuse it rather than open a clip of no length, or of the sliver the
+            // picture before that part runs into it.
+            if !t.samples.get(..held).unwrap_or_default().iter().any(|s| s.pts.saturating_add(offset) >= 0) {
+                return Err(CodecError::Container("the file was cut short before the part it plays".into()));
+            }
+            info.duration = info.duration.min(end);
+        }
+        // An Insta360 camera interleaves its two lenses, so a cut can leave the second lens a
+        // picture short of the first: the clip ends where both lenses still show one.
+        let lens2 = lens2.and_then(|j| Some((j, file.tracks.get(j)?, held.get(j).copied()?)));
+        if let Some((_, t, n)) = lens2
+            && let Some(end) = held_end(t, n, t.edit_offset)
+        {
+            info.duration = info.duration.min(end);
+        }
+        let lens2 = lens2.map(|(j, t, n)| (j, GopCache::new(explicit_color).with_rotation(rotation).with_crop(aperture), HeldVideo::of(t, n)));
+        let video_held = match vtrack.and_then(|i| file.tracks.get(i)) {
+            Some(t) => HeldVideo::of(t, video_held),
+            None => HeldVideo { count: 0, cut_order: None },
+        };
         let horizon = (insta.is_some() && spherical.as_ref().is_some_and(|s| !s.is_equirect())).then(std::sync::OnceLock::new);
         Ok(Self {
             info,
@@ -472,6 +560,7 @@ impl Mp4Source {
             file,
             vtrack,
             video: GopCache::new(explicit_color).with_rotation(rotation).with_crop(aperture),
+            video_held,
             lens2,
             spherical,
             horizon,
@@ -489,12 +578,12 @@ impl Mp4Source {
         // Nearest, not floor: with a coarse timescale (1000) sample times are rounded, and a
         // floored lookup lands one unit short of every frame whose time was rounded up.
         let late = filmcraft_media::cancel::catch_up().map(|m| (t - m).to_rational_round(1, ts));
-        let a = self.video.frame_late(&Mp4Video { src: self, track: ti }, t.to_rational_round(1, ts), late)?;
-        let Some((tj, cache)) = &self.lens2 else { return Ok(a) };
+        let a = self.video.frame_late(&Mp4Video { src: self, track: ti, held: &self.video_held }, t.to_rational_round(1, ts), late)?;
+        let Some((tj, cache, held)) = &self.lens2 else { return Ok(a) };
         // the same instant of the second lens (same timescale). The second track is the lens on
         // the left of the camera's own side-by-side layout (its `.lrv` proxy and its calibration
         // canvas), so it goes on the left.
-        let b = cache.frame_late(&Mp4Video { src: self, track: *tj }, t.to_rational_round(1, ts), late)?;
+        let b = cache.frame_late(&Mp4Video { src: self, track: *tj, held }, t.to_rational_round(1, ts), late)?;
         crate::vr::side_by_side(&b, &a).map(Arc::new)
     }
 
@@ -506,7 +595,7 @@ impl Mp4Source {
         let ti = a.track;
         let track = self.file.tracks.get(ti).ok_or_else(|| CodecError::Unsupported("no audio track".into()))?;
         let entry = track.entries.first().ok_or_else(|| CodecError::Container("audio track without a sample description".into()))?;
-        track.samples.get(i).ok_or_else(|| CodecError::Container("audio packet out of range".into()))?;
+        track.samples.get(..a.held).and_then(|s| s.get(i)).ok_or_else(|| CodecError::Container("audio packet out of range".into()))?;
         let pk_start = a.starts.get(i).copied().unwrap_or(0);
         let data = self.read(ti, i)?;
         let (samples, failed) = match &entry.codec {
@@ -549,11 +638,14 @@ impl Mp4Source {
 struct Mp4Video<'a> {
     src: &'a Mp4Source,
     track: usize,
+    /// The samples of `track` the file holds.
+    held: &'a HeldVideo,
 }
 
 impl VideoSamples for Mp4Video<'_> {
+    /// The samples the file holds: a track cut short ends at the cut.
     fn count(&self) -> usize {
-        self.src.file.tracks[self.track].samples.len()
+        self.held.count
     }
     fn pts(&self, i: usize) -> i64 {
         self.src.file.tracks[self.track].samples[i].pts
@@ -562,7 +654,13 @@ impl VideoSamples for Mp4Video<'_> {
         self.src.file.tracks[self.track].sync_sample_before(i)
     }
     fn sample_at(&self, t: i64) -> Option<usize> {
-        self.src.file.tracks[self.track].sample_at_presentation_time(t)
+        let track = &self.src.file.tracks[self.track];
+        let Some(order) = &self.held.cut_order else { return track.sample_at_presentation_time(t) };
+        // as the track's own lookup, over the samples the file holds: the last presented at or
+        // before `t`, else the first
+        let pts = t.saturating_sub(track.edit_offset);
+        let k = order.partition_point(|&i| track.samples.get(i).is_some_and(|s| s.pts <= pts));
+        order.get(k.saturating_sub(1)).copied()
     }
     fn read(&self, i: usize) -> crate::Result<Vec<u8>> {
         self.src.read(self.track, i)
@@ -622,9 +720,13 @@ impl MediaSource for Mp4Source {
         let need_i64 = i64::try_from(need).unwrap_or(i64::MAX);
         let mut src: Vec<Vec<f32>> = vec![vec![0.0; need]; ch];
         let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
-        let first = a.starts.partition_point(|&x| x <= s0.max(0)).saturating_sub(1);
-        let mut i = first;
-        while let Some(sample) = track.samples.get(i) {
+        // the packets the file holds: a track cut short is silent after the cut, except for the
+        // sound of its last packet that runs past the start of the first one lost, which a read
+        // starting there finds too
+        let samples = track.samples.get(..a.held).unwrap_or_default();
+        let held_starts = a.starts.get(..a.held.min(a.starts.len())).unwrap_or_default();
+        let mut i = held_starts.partition_point(|&x| x <= s0.max(0)).saturating_sub(1);
+        while let Some(sample) = samples.get(i) {
             let Some(&pk_start) = a.starts.get(i) else { break };
             if pk_start >= s0.saturating_add(need_i64) {
                 break;
@@ -1036,6 +1138,134 @@ mod tests {
         assert_eq!(frames(&Mp4Source::open("huge.mov", mov_with_edits(huge)).expect("open")), 4);
         let zero = vec![Edit { segment_duration: 0, media_time: 0, media_rate: 0x10000 }];
         assert_eq!(frames(&Mp4Source::open("zero.mov", mov_with_edits(zero)).expect("open")), 4);
+    }
+
+    /// A file cut short before the part its edit list plays (a stream copy that starts at a later
+    /// point, cut early) holds nothing to play. It opened as a clip of no length, placed like a
+    /// still, or of the sliver the picture before that part runs into it; it fails to open now.
+    /// Cut after that point, it opens with what it holds (#5711).
+    #[test]
+    fn a_file_cut_before_the_part_it_plays_fails_to_open() {
+        use filmcraft_isobmff::Edit;
+        // eight frames at 25 fps (two ticks each), the edit list playing from the middle of the third
+        // (movie timescale 1000 ms)
+        let fr = filmcraft_prores::Frame::new(64, 32, filmcraft_prores::ChromaFormat::Yuv422, 10, false);
+        let data = filmcraft_prores::Encoder::new(filmcraft_prores::Profile::Hq, 64, 32).encode(&fr).expect("encode");
+        let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mov)).expect("writer");
+        let mut cfg = TrackConfig::new(SampleEntry::prores(FourCc(*b"apch"), 64, 32), 50);
+        cfg.edits = vec![Edit { segment_duration: 220, media_time: 5, media_rate: 0x10000 }];
+        let t = mux.add_track(cfg).expect("track");
+        for _ in 0..8 {
+            mux.write_sample(t, WriteSample { data: &data, duration: 2, composition_offset: 0, is_sync: true }).expect("sample");
+        }
+        let whole: Vec<u8> = mux.finish_faststart().expect("finish").into_inner();
+        let start = |k: usize| Mp4Source::open("whole.mov", whole.clone().into()).expect("open").file.tracks[0].samples[k].offset as usize;
+        // cut inside the third frame, the two frames it holds end before the part played; inside the
+        // fourth, the third runs half a frame into it
+        for k in [2, 3] {
+            let err = Mp4Source::open("cut.mov", whole[..start(k) + 1].to_vec().into()).err().expect("a file cut before the part it plays fails to open");
+            assert!(err.to_string().contains("cut short"), "cut inside frame {k}: {err}");
+        }
+        // cut inside the fifth frame: the fourth plays
+        let s = Mp4Source::open("cut.mov", whole[..start(4) + 1].to_vec().into()).expect("open");
+        assert!(s.info().duration > Tick::ZERO);
+    }
+
+    /// A file cut short plays up to its last whole picture: the clip ends where that picture ends,
+    /// and every frame up to there decodes. Reading the first lost picture was an error (#5711).
+    #[test]
+    fn a_file_cut_short_plays_up_to_its_last_whole_picture() {
+        // four frames at 25 fps, the index in front (a file cut short keeps it)
+        let fr = filmcraft_prores::Frame::new(64, 32, filmcraft_prores::ChromaFormat::Yuv422, 10, false);
+        let data = filmcraft_prores::Encoder::new(filmcraft_prores::Profile::Hq, 64, 32).encode(&fr).expect("encode");
+        let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mov)).expect("writer");
+        let t = mux.add_track(TrackConfig::new(SampleEntry::prores(FourCc(*b"apch"), 64, 32), 25)).expect("track");
+        for _ in 0..4 {
+            mux.write_sample(t, WriteSample { data: &data, duration: 1, composition_offset: 0, is_sync: true }).expect("sample");
+        }
+        let whole = mux.finish_faststart().expect("finish").into_inner();
+        let last = Mp4Source::open("whole.mov", whole.clone().into()).expect("open").file.tracks[0].samples[3].offset as usize;
+        let src = Mp4Source::open("cut.mov", whole[..last + 1].to_vec().into()).expect("open");
+        assert_eq!(src.info().duration, Tick::from_rational(3, 1, 25));
+        for k in 0..3 {
+            src.video_frame(FrameRequest::full(Tick::from_rational(k, 1, 25))).expect("a picture the file holds decodes");
+        }
+        // a time past the cut shows the last picture the file holds
+        assert!(src.video_frame(FrameRequest::full(Tick::from_rational(3, 1, 25))).is_ok());
+    }
+
+    fn pb_str(field: u64, s: &str) -> Vec<u8> {
+        let mut v = vec![(field << 3 | 2) as u8];
+        v.push(s.len() as u8);
+        v.extend_from_slice(s.as_bytes());
+        v
+    }
+
+    /// `body` with an Insta360 trailer holding `records` (id, data), as the camera writes it.
+    fn with_trailer(body: &[u8], records: &[(u16, Vec<u8>)]) -> Vec<u8> {
+        let mut f = body.to_vec();
+        let start = f.len();
+        let mut index = Vec::new();
+        for (id, data) in records {
+            let off = (f.len() - start) as u32;
+            f.extend_from_slice(data);
+            f.extend_from_slice(&id.to_le_bytes());
+            f.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            index.extend_from_slice(&id.to_le_bytes());
+            index.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            index.extend_from_slice(&off.to_le_bytes());
+        }
+        index.extend_from_slice(&[0u8; 20]);
+        f.extend_from_slice(&index);
+        f.extend_from_slice(&0u16.to_le_bytes());
+        f.extend_from_slice(&(index.len() as u32).to_le_bytes());
+        f.extend_from_slice(&[0u8; 32]);
+        let total = (f.len() - start + 40) as u32;
+        f.extend_from_slice(&total.to_le_bytes());
+        f.extend_from_slice(&3u32.to_le_bytes());
+        f.extend_from_slice(filmcraft_isobmff::insta360::MAGIC);
+        f
+    }
+
+    /// An Insta360 camera records one video track a lens, interleaved: a recording cut short can
+    /// hold the first lens's last picture and lose the second's. The clip ends where both lenses
+    /// still show a picture, and every frame up to there decodes both side by side (#5711; before,
+    /// the second lens's lost picture failed the last frame).
+    #[test]
+    fn a_dual_lens_recording_cut_short_ends_where_both_lenses_show_a_picture() {
+        let (w, h) = (64u32, 32u32);
+        // noisy pictures, so that one is far longer than the camera's trailer appended after the cut
+        let mut fr = filmcraft_prores::Frame::new(w, h, filmcraft_prores::ChromaFormat::Yuv422, 10, false);
+        let mut x = 0x2545_f491u32;
+        for v in fr.y.iter_mut().chain(fr.cb.iter_mut()).chain(fr.cr.iter_mut()) {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            *v = 64 + (x % 876) as u16;
+        }
+        let data = filmcraft_prores::Encoder::new(filmcraft_prores::Profile::Hq, w, h).encode(&fr).expect("encode");
+        let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mov)).expect("writer");
+        let lenses = [0, 1].map(|_| mux.add_track(TrackConfig::new(SampleEntry::prores(FourCc(*b"apch"), w as u16, h as u16), 25)).expect("track"));
+        for _ in 0..4 {
+            for &t in &lenses {
+                mux.write_sample(t, WriteSample { data: &data, duration: 1, composition_offset: 0, is_sync: true }).expect("sample");
+            }
+        }
+        let whole = mux.finish_faststart().expect("finish").into_inner();
+        // the second lens's last picture is the last sample in the file: cut at its first byte and
+        // keep the camera's trailer
+        let lost = Mp4Source::open("whole.mov", whole.clone().into()).expect("open").file.tracks[1].samples[3];
+        let info = pb_str(2, "Insta360 X5");
+        let cut = with_trailer(&whole[..lost.offset as usize], &[(filmcraft_isobmff::insta360::RECORD_INFO, info)]);
+        assert!(cut.len() < lost.offset as usize + lost.size as usize, "the trailer is shorter than the lost picture");
+        let src = Mp4Source::open("VID_cut.insv", cut.into()).expect("open");
+        assert!(src.lens2.is_some(), "both lenses are shown");
+        assert_eq!(src.info().video.as_ref().map(|v| v.width), Some(2 * w));
+        assert_eq!(src.info().duration, Tick::from_rational(3, 1, 25));
+        for k in 0..3 {
+            let f = src.video_frame(FrameRequest::full(Tick::from_rational(k, 1, 25))).expect("both lenses decode");
+            assert_eq!(f.width, 2 * w);
+        }
     }
 
     /// #714: a video track without an edit list whose pictures carry a composition delay (B-frame
@@ -1586,6 +1816,32 @@ mod corrupt_audio_tests {
         assert!(prior_packet_len > 400, "valid packet must overlap the failed packet");
         assert!(crossing.channels[0][..124].iter().any(|v| v.abs() > 0.001));
         assert!(isolated.channels[0].iter().all(|&v| v == 0.0));
+        assert_eq!(&crossing.channels[0][124..], &isolated.channels[0]);
+    }
+
+    /// A file cut short inside the packet after one whose sound runs past that packet's start: the
+    /// last packet the file holds sounds the same wherever a read starts (#5711).
+    #[test]
+    fn last_held_packet_sounds_the_same_wherever_a_read_starts() {
+        let rate = 48_000u32;
+        let tone: Vec<f32> = (0..8192).map(|i| 0.3 * (i as f32 * 0.13).sin()).collect();
+        let mut encoder = filmcraft_aac::Encoder::new(filmcraft_aac::EncoderConfig::cbr(rate, 1, 64_000)).unwrap();
+        let mut units = encoder.encode(&[&tone]);
+        units.extend(encoder.flush());
+        assert!(units.len() >= 3);
+        let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).unwrap();
+        let track = mux.add_track(TrackConfig::new(SampleEntry::aac(vec![0x11, 0x88], 1, rate), rate)).unwrap();
+        for (unit, duration) in units.iter().zip([1024, 400, 1024]) {
+            mux.write_sample(track, WriteSample { data: unit, duration, composition_offset: 0, is_sync: true }).unwrap();
+        }
+        let whole = mux.finish_faststart().unwrap().into_inner();
+        // the file stops inside the third packet, which starts at 1024 + 400 = 1424
+        let third = super::Mp4Source::open("whole.m4a", whole.clone().into()).unwrap().file.tracks[0].samples[2].offset;
+        let source = super::Mp4Source::open("cut.m4a", whole[..third as usize + 1].to_vec().into()).unwrap();
+        assert_eq!(source.audios[0].held, 2);
+        let crossing = source.audio(1300, 256, rate).unwrap();
+        let isolated = source.audio(1424, 132, rate).unwrap();
+        assert!(isolated.channels[0].iter().any(|v| v.abs() > 0.001), "the second packet stops where the lost one would start");
         assert_eq!(&crossing.channels[0][124..], &isolated.channels[0]);
     }
 }
