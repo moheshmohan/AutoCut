@@ -4116,3 +4116,5 @@
 	The file dialog could not be shown	Não foi possível mostrar a caixa de diálogo de arquivos
 # New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
 	Unsaved changes to “{name}” were discarded	As alterações não salvas em “{name}” foram descartadas
+# File > Link Media with only proxy files missing
+	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Todas as mídias estão online. Faltam {n} arquivo(s) de proxy: anexe-os com Clipe > Proxy > Anexar proxies… ou crie-os novamente com Clipe > Proxy > Criar proxies…

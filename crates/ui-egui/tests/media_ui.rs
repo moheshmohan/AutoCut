@@ -416,6 +416,68 @@ fn link_media_dialog_relinks_moved_media() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A project of `n` clips in `root`, each with a proxy attached (a copy of its movie in
+/// `root/Proxies`): (the project, each clip's item and proxy file). The session that built it is
+/// gone, so no decoder holds the files and a test can delete them on every platform.
+fn proxied_clips(root: &Path, n: usize) -> (Arc<Project>, Vec<(u64, PathBuf)>) {
+    let proxies = root.join("Proxies");
+    std::fs::create_dir_all(&proxies).unwrap();
+    let names: Vec<String> = (0..n).map(|k| format!("Clip {k}.mov")).collect();
+    for name in &names {
+        make_movie(&root.join(name), DemoScene::OceanSunset, 64, 36, 2);
+        std::fs::copy(root.join(name), proxies.join(name)).unwrap();
+    }
+    let paths = |dir: &Path| names.iter().map(|name| dir.join(name).to_string_lossy().into_owned()).collect::<Vec<_>>();
+    let mut s = Session::default();
+    let r = s.execute("file.import", json!({"paths": paths(root)})).unwrap();
+    let items: Vec<u64> = r["items"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+    for (item, proxy) in items.iter().zip(paths(&proxies)) {
+        s.execute("media.attachProxies", json!({"item": item, "path": proxy})).unwrap();
+    }
+    let project = Arc::clone(&s.project);
+    drop(s);
+    let clips = items
+        .into_iter()
+        .map(|item| {
+            let media = project.item(filmcraft_engine::project::ItemId(item)).and_then(|i| i.as_media()).expect("an imported clip");
+            let Some(MediaRef::File { path }) = media.proxy.as_ref() else { panic!("a proxy file attached") };
+            (item, PathBuf::from(path))
+        })
+        .collect();
+    (project, clips)
+}
+
+/// File ▸ Link Media… with every media file online and only proxy files gone has no row to list:
+/// it opens no dialog (one opened empty only closed itself again, unsaid) and says on the status
+/// line how many proxy files are missing, while `media.linkMedia` still lists them (upstream #5797).
+#[test]
+fn link_media_with_only_proxies_missing_opens_no_dialog_and_counts_them() {
+    let root = tmp_dir("link-proxies");
+    let (project, clips) = proxied_clips(&root, 3);
+    let gone = &clips[..2];
+    for (_, proxy) in gone {
+        std::fs::remove_file(proxy).unwrap();
+    }
+    let mut s = Session::default();
+    s.project = project;
+    let mut d = Driver::new(s);
+    d.frames(2);
+    let result = d.ok("ui.menu.invoke", json!({"id": "media.linkMedia"}));
+    d.frames(2);
+    assert!(d.app().ui.link_media.is_none(), "no Link Media dialog without a row to list");
+    assert!(d.ids("linkMedia.").is_empty());
+    let mut listed: Vec<u64> =
+        result["missing"].as_array().unwrap().iter().filter(|m| m["status"] == "proxyMissing").map(|m| m["item"].as_u64().unwrap()).collect();
+    listed.sort_unstable();
+    let mut deleted: Vec<u64> = gone.iter().map(|(item, _)| *item).collect();
+    deleted.sort_unstable();
+    assert_eq!(listed, deleted, "media.linkMedia lists the clips whose proxy is missing");
+    let status = d.app().ui.status.clone();
+    let counts: Vec<usize> = status.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+    assert_eq!(counts, [gone.len()], "the status counts the missing proxy files: {status}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn offline_badges_proxy_toggle_and_dialogs() {
     let root = tmp_dir("badges");

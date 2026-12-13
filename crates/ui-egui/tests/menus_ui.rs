@@ -183,6 +183,16 @@ fn import_image_sequence_from_the_file_menu_and_media_browser() {
     d.exec("mediaBrowser.select", json!({"paths": [paths[2]]}));
     let r = d.ok("ui.menu.invoke", json!({"id": "file.importFromMediaBrowser", "params": {"imageSequence": true}}));
     assert_eq!(r["imageSequences"][0]["frames"], 3);
+    // File ▸ Import Image Sequence… through its dialog goes into the bin the Project panel shows,
+    // as File ▸ Import does (upstream #6029)
+    let bin = d.exec("file.newBin", json!({"name": "Plates"}))["bin"].as_u64().unwrap();
+    d.ok("ui.menu.invoke", json!({"id": "projectPanel.openBin", "params": {"bin": bin, "how": "inPlace"}}));
+    d.frames(2);
+    let first = paths[0].clone();
+    d.app().hooks.pick_files = Some(Box::new(move |_| vec![first.clone()]));
+    let r = d.ok("ui.menu.invoke", json!({"id": "file.importImageSequence"}));
+    let id = ItemId(r["items"][0].as_u64().expect("imported through the dialog"));
+    assert_eq!(d.app().session.project.root.parent_of(id).map(|b| b.0), Some(bin), "the sequence is in the shown bin: {r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

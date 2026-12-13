@@ -3992,3 +3992,5 @@
 	The file dialog could not be shown	Не удалось показать диалог выбора файла
 # New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
 	Unsaved changes to “{name}” were discarded	Несохранённые изменения в «{name}» отброшены
+# File > Link Media with only proxy files missing
+	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Все медиафайлы в сети. Не найдено прокси-файлов: {n}. Прикрепите их через Клип > Прокси > Прикрепить прокси… или создайте заново через Клип > Прокси > Создать прокси…

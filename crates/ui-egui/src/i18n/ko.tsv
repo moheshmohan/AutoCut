@@ -4107,3 +4107,5 @@
 	The file dialog could not be shown	파일 대화상자를 표시할 수 없습니다
 # New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
 	Unsaved changes to “{name}” were discarded	“{name}”의 저장되지 않은 변경 사항이 삭제되었습니다
+# File > Link Media with only proxy files missing
+	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	모든 미디어가 온라인입니다. 프록시 파일 {n}개가 없습니다. 클립 > 프록시 > 프록시 연결…로 연결하거나 다시 만드세요: 클립 > 프록시 > 프록시 만들기…

@@ -4112,3 +4112,5 @@
 	The file dialog could not be shown	Impossibile mostrare la finestra di selezione file
 # New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
 	Unsaved changes to “{name}” were discarded	Le modifiche non salvate a “{name}” sono state scartate
+# File > Link Media with only proxy files missing
+	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Tutti i media sono online. Mancano {n} file proxy: associali con Clip > Proxy > Associa proxy… o creali di nuovo con Clip > Proxy > Crea proxy…

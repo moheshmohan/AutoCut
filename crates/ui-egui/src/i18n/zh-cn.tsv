@@ -4305,3 +4305,5 @@
 	The file dialog could not be shown	无法显示文件对话框
 # New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
 	Unsaved changes to “{name}” were discarded	已丢弃对“{name}”未保存的更改
+# File > Link Media with only proxy files missing
+	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	所有媒体均已在线。缺少 {n} 个代理文件：请用 剪辑 > 代理 > 附加代理文件… 附加，或重新生成：剪辑 > 代理 > 创建代理文件…

@@ -60,10 +60,14 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
     match id {
         "media.linkMedia" => {
             let r = app.session.execute("media.linkMedia", json!({})).map_err(|e| e.to_string());
+            // the dialog lists every entry but those whose only problem is the clip's proxy file:
+            // with no row to list, an empty dialog would only close itself again, unsaid (upstream
+            // #5797), so the status line says what there is
             if let Ok(v) = &r
-                && v["missing"].as_array().is_some_and(|a| a.is_empty())
+                && missing_list(app).is_empty()
             {
-                app.ui.status = tl!("All media is online.").into();
+                app.ui.status = nothing_to_link(v);
+                app.session.offline.prompt = false;
                 return Some(r);
             }
             app.ui.link_media = Some(LinkMediaDraft::default());
@@ -102,6 +106,19 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
             json!({"dialog": "projectManager"})
         })),
         _ => None,
+    }
+}
+
+/// The status when File ▸ Link Media… has nothing to link, from `media.linkMedia`'s result: with no
+/// row to list, every entry of it is a missing proxy, which this dialog does not link, so the
+/// message names the commands that attach one or make it again.
+fn nothing_to_link(result: &Value) -> String {
+    match result["missing"].as_array().map_or(0, Vec::len) {
+        0 => tl!("All media is online.").into(),
+        n => tlf!(
+            "All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…",
+            n
+        ),
     }
 }
 

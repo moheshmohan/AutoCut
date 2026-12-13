@@ -3995,3 +3995,5 @@
 	The file dialog could not be shown	Dijalog za datoteke nije moguće prikazati
 # New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
 	Unsaved changes to “{name}” were discarded	Nesačuvane promjene u „{name}” su odbačene
+# File > Link Media with only proxy files missing
+	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Svi mediji su dostupni. Nedostaje proksi datoteka: {n}. Priložite ih pomoću Klip > Proksi > Priloži proksije… ili ih ponovo napravite pomoću Klip > Proksi > Kreiraj proksije…

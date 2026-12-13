@@ -4086,3 +4086,5 @@
 	The file dialog could not be shown	Dialog file tidak dapat ditampilkan
 # New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
 	Unsaved changes to “{name}” were discarded	Perubahan yang belum disimpan pada “{name}” telah dibuang
+# File > Link Media with only proxy files missing
+	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Semua media daring. {n} file proksi hilang: lampirkan dengan Klip > Proksi > Lampirkan Proksi… atau buat ulang dengan Klip > Proksi > Buat Proksi…

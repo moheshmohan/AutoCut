@@ -698,3 +698,5 @@
 	Save changes to “{project_name}” before closing?	Зберегти зміни в «{project_name}» перед закриттям?
 	Don't Save	Не зберігати
 	Save Project	Зберегти проєкт
+# File > Link Media with only proxy files missing
+	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Усі медіафайли в мережі. Не знайдено проксі-файлів: {n}. Приєднайте їх через Кліп > Проксі > Приєднати проксі… або створіть знову через Кліп > Проксі > Створити проксі…
