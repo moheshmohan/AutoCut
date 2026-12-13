@@ -1091,3 +1091,23 @@ fn h264_profile_and_intra_parameters() {
         assert!(s.execute("export.resolve", bad.clone()).is_err(), "{bad}");
     }
 }
+
+/// `jobs.cancel` read `3.9` as job 3 and cancelled a job nobody named. A fractional id, or 2^64
+/// (which saturated to `u64::MAX`), is refused; an integer-valued float is still an id.
+#[test]
+fn cancelling_a_job_refuses_a_fractional_id() {
+    use std::sync::atomic::Ordering;
+    let mut s = Session::default();
+    s.jobs.push(crate::Job { id: 3, label: "Exporting".into(), progress: Default::default(), result: Default::default() });
+    s.jobs.push(crate::Job { id: u64::MAX, label: "Exporting".into(), progress: Default::default(), result: Default::default() });
+    for id in [json!(3.9), json!(2.5), json!(-3.0), json!(18446744073709551616.0_f64), json!("3")] {
+        let e = s.execute("jobs.cancel", json!({"job": id})).unwrap_err().to_string();
+        assert!(e.contains("need `job`"), "{id}: {e}");
+    }
+    assert!(s.jobs.iter().all(|j| !j.progress.cancel.load(Ordering::Relaxed)), "a refused id cancelled a job");
+    let e = s.execute("jobs.cancel", json!({"job": 1.0})).unwrap_err().to_string();
+    assert!(e.contains("no such job"), "{e}");
+    s.execute("jobs.cancel", json!({"job": 3.0})).unwrap();
+    assert!(s.jobs[0].progress.cancel.load(Ordering::Relaxed));
+    assert!(!s.jobs[1].progress.cancel.load(Ordering::Relaxed));
+}

@@ -290,6 +290,19 @@ pub(crate) fn u64_p(p: &Value, k: &str) -> Option<u64> {
     p.get(k).and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f as u64)))
 }
 
+/// An ID that must be a whole number: `1` and `1.0` are accepted, `1.5` is refused instead of
+/// being truncated to a different ID.
+pub(crate) fn checked_u64_p(p: &Value, k: &str) -> Option<u64> {
+    match p.get(k)? {
+        Value::Number(n) => {
+            // `u64::MAX as f64` rounds up to 2^64, so the upper bound must be strict: `2^64`
+            // saturates to `u64::MAX` instead of being refused.
+            n.as_u64().or_else(|| n.as_f64().filter(|f| f.is_finite() && f.fract() == 0.0 && *f >= 0.0 && *f < u64::MAX as f64).map(|f| f as u64))
+        }
+        _ => None,
+    }
+}
+
 /// Typed dimensions/counts must not truncate, wrap or silently accept negative/fractional values.
 /// Integer-valued floats (`1920.0`, as JSON from many clients) are integers.
 pub(crate) fn checked_u32_p(p: &Value, key: &str, cmd: &str) -> Result<Option<u32>> {
@@ -1985,7 +1998,8 @@ fn build() -> Vec<CommandSpec> {
         }),
         query!("perf.stats", "Performance Statistics", "{}", |s, _| Ok(crate::perf::stats(s))),
         cmd!("jobs.cancel", "Cancel Job", [], None, r#"{"job":id}"#, always, |s, p| {
-            let id = u64_p(p, "job").ok_or_else(|| bad("jobs.cancel", "need `job`"))?;
+            // `3.9` is not job 3: a truncated id could cancel another job
+            let id = checked_u64_p(p, "job").ok_or_else(|| bad("jobs.cancel", "need `job` (a whole job id)"))?;
             let j = s.jobs.iter().find(|j| j.id == id).ok_or_else(|| bad("jobs.cancel", "no such job"))?;
             j.progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
             Ok(Value::Null)
