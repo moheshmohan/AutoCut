@@ -5298,11 +5298,14 @@ fn write_project(s: &mut Session, path: &str, adopt: bool) -> Result<Value> {
     let path = &crate::export_tools::expand_home(path);
     let t0 = web_time::Instant::now();
     // Save As renames the project after its new file (not an edit: no undo step, not dirty).
+    let mut renamed_from = None;
     if adopt
         && let Some(name) = project_name_for(path)
         && s.project.name != name
     {
-        name_project(std::sync::Arc::make_mut(&mut s.project), name);
+        let p = std::sync::Arc::make_mut(&mut s.project);
+        renamed_from = Some((p.name.clone(), p.root.name.clone()));
+        name_project(p, name);
     }
     // what is open (sequence tabs, how each is shown) goes into the file beside the project
     let view = s.project_view();
@@ -5313,16 +5316,27 @@ fn write_project(s: &mut Session, path: &str, adopt: bool) -> Result<Value> {
     // the schema the file is written in: older builds still open a project without Script items
     let written = filmcraft_format::schema_for(&stored);
     let mut backup = None;
-    if adopt && s.path.as_deref() == Some(path) && s.loaded_schema < written {
-        let b = schema_backup_path(path, s.loaded_schema);
-        if s.services.read_file(&b).is_err()
-            && let Ok(old) = s.services.read_file_bounded(path, filmcraft_format::MAX_PROJECT_BYTES)
-        {
-            s.services.write_file(&b, &old).map_err(|e| EngineError::Other(format!("{b}: {e}")))?;
-            backup = Some(b);
+    let saved = (|| -> Result<()> {
+        if adopt && s.path.as_deref() == Some(path) && s.loaded_schema < written {
+            let b = schema_backup_path(path, s.loaded_schema);
+            if s.services.read_file(&b).is_err()
+                && let Ok(old) = s.services.read_file_bounded(path, filmcraft_format::MAX_PROJECT_BYTES)
+            {
+                s.services.write_file(&b, &old).map_err(|e| EngineError::Other(format!("{b}: {e}")))?;
+                backup = Some(b);
+            }
         }
+        s.services.write_file(path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))
+    })();
+    if let Err(e) = saved {
+        // nothing was saved: the project keeps its name
+        if let Some((name, root)) = renamed_from {
+            let p = std::sync::Arc::make_mut(&mut s.project);
+            p.name = name;
+            p.root.name = root;
+        }
+        return Err(e);
     }
-    s.services.write_file(path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     // what the project's own file now holds (Save, Save As, or a copy written over it)
     if adopt || s.path.as_deref() == Some(path) {
         s.based_on = Some((path.to_string(), crate::autosave::FileStamp::of_bytes(&bytes)));
