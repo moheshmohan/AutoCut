@@ -858,8 +858,10 @@ pub struct EncodedPacket {
     pub composition_offset: i32,
 }
 
-/// Input picture for encoders: straight sRGB RGBA8 (encoders convert to their own YUV), or for
-/// HDR exports the encoded R'G'B' (PQ/HLG, BT.2020; 3 floats per pixel, 0..1) in `hdr`.
+/// Input picture for encoders: straight sRGB RGBA8 (encoders convert to their own YUV), or the
+/// encoded R'G'B' (3 floats per pixel, 0..1) in `hdr`: PQ/HLG BT.2020 for HDR exports, the sRGB curve
+/// and BT.709 for SDR exports to an encoder that codes more than 8 bits. `rgba` is then empty, or
+/// with alpha the whole RGBA8 picture, for its alpha.
 pub struct EncoderFrame<'a> {
     pub width: u32,
     pub height: u32,
@@ -1539,7 +1541,8 @@ fn aac_factory(_format: Format, sample_rate: u32, channels: u32, s: &ExportSetti
     )
 }
 
-/// ProRes 422 encoder (HQ unless the settings pick another flavour): sRGB/709 RGBA8 → 10-bit limited-range BT.709 4:2:2.
+/// ProRes 422 encoder (HQ unless the settings pick another flavour): encoded floats (sRGB/709 for
+/// SDR, the signal's for HDR) → 10-bit limited-range 4:2:2.
 struct ProResEncoder {
     enc: filmcraft_prores::Encoder,
     profile: filmcraft_prores::Profile,
@@ -1562,8 +1565,11 @@ impl VideoEncoder for ProResEncoder {
     }
     fn encode(&mut self, f: &EncoderFrame) -> Result<Vec<EncodedPacket>> {
         let chroma = self.profile.chroma();
-        let mut fr = filmcraft_prores::Frame::new(f.width, f.height, chroma, 10, self.alpha);
         let (w, h) = (f.width as usize, f.height as usize);
+        if f.hdr.is_some_and(|rgb| !covers(rgb.len(), w, h, 3)) {
+            return Err(ExportError::Encode(format!("a {w}x{h} picture needs w*h*3 floats")));
+        }
+        let mut fr = filmcraft_prores::Frame::new(f.width, f.height, chroma, 10, self.alpha);
         timed(Stage::Convert, || match (chroma, f.hdr) {
             (filmcraft_prores::ChromaFormat::Yuv444, hdr) => {
                 let (kr, kb) = if hdr.is_some() { self.signal.kr_kb() } else { (0.2126, 0.0722) };
@@ -1585,7 +1591,7 @@ impl VideoEncoder for ProResEncoder {
 
 /// Limited-range 10-bit 4:4:4 with matrix (Kr, Kb) from straight RGBA8, or from encoded R'G'B'
 /// floats (3 per pixel) when `hdr` is given. `alpha` (full range, 0 = transparent) takes the
-/// RGBA8 alpha; it stays opaque for float input, which carries none.
+/// RGBA8 alpha; it is opaque where `rgba` holds none (HDR frames, which carry no RGBA8).
 #[allow(clippy::too_many_arguments)]
 pub fn to_yuv444_10(
     rgba: &[u8],
@@ -1617,7 +1623,7 @@ pub fn to_yuv444_10(
             *crv = (512.0 + 896.0 * (r - yy) / sr).round().clamp(4.0, 1019.0) as u16;
         }
     });
-    if let (Some(a), None) = (alpha, hdr) {
+    if let Some(a) = alpha {
         for (i, dst) in a.iter_mut().enumerate().take(n) {
             *dst = rgba.get(i * 4 + 3).map_or(1023, |&v| ((v as u32 * 1023 + 127) / 255) as u16);
         }
@@ -1715,8 +1721,8 @@ pub fn dnx_profile(name: &str) -> filmcraft_dnx::Profile {
     }
 }
 
-/// DNxHR encoder (RGBA8 or HDR floats → BT.709 / BT.2020 limited-range 4:2:2; 8-bit for
-/// LB/SQ/HQ, 10-bit for HQX).
+/// DNxHR encoder (RGBA8 or encoded floats → BT.709 / BT.2020 limited-range 4:2:2; 8-bit for
+/// LB/SQ/HQ, 10-bit for HQX, which gets floats for SDR too: [`ExportSettings::encodes_above_8_bit`]).
 struct DnxEncoder {
     enc: filmcraft_dnx::Encoder,
     w: u32,
@@ -1735,6 +1741,9 @@ impl VideoEncoder for DnxEncoder {
         self.rate.num as u32
     }
     fn encode(&mut self, f: &EncoderFrame) -> Result<Vec<EncodedPacket>> {
+        if f.hdr.is_some_and(|rgb| !covers(rgb.len(), f.width as usize, f.height as usize, 3)) {
+            return Err(ExportError::Encode(format!("a {}x{} picture needs w*h*3 floats", f.width, f.height)));
+        }
         let mut fr = filmcraft_dnx::Frame::new(f.width, f.height, filmcraft_dnx::ChromaFormat::Yuv422, 10, false);
         match f.hdr {
             Some(rgb) => {
@@ -2594,6 +2603,9 @@ mod determinism_tests;
 
 #[cfg(test)]
 mod hdr_tests;
+
+#[cfg(test)]
+mod ten_bit_tests;
 
 #[cfg(test)]
 mod captions_tests;

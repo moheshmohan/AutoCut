@@ -129,7 +129,8 @@ pub const INTERLEAVE: i64 = 16;
 /// the one being rendered), see [`overlap_batch`].
 pub const IN_FLIGHT_BUDGET: u64 = 1 << 29;
 
-/// One rendered picture: straight RGBA8, or for HDR exports the encoded R'G'B' floats; for an
+/// One rendered picture: straight RGBA8, or the encoded R'G'B' floats ([`Pipeline::frame`]: HDR,
+/// and SDR for an encoder that codes more than 8 bits, with the RGBA8 kept for alpha); for an
 /// encoder that takes Y'CbCr ([`VideoEncoder::takes_yuv420`]) the RGBA's [`crate::rgba_to_yuv420_8`]
 /// planes (Y, then Cb, then Cr) instead of the RGBA.
 struct Frame {
@@ -138,11 +139,11 @@ struct Frame {
     yuv420: bool,
 }
 
-/// `pipe`'s frame `fi`, converted for an encoder that takes Y'CbCr when `yuv420` (and not HDR):
+/// `pipe`'s frame `fi`, converted for an encoder that takes Y'CbCr when `yuv420` (and not floats):
 /// on the render threads, which draw frames in parallel, instead of on the encoding thread.
 fn rendered(pipe: &Pipeline, fi: i64, sources: &dyn SourceProvider, yuv420: bool) -> Frame {
     let (px, hdr) = pipe.frame(fi, sources);
-    if !yuv420 || pipe.hdr_out {
+    if !yuv420 || pipe.float_frames {
         return Frame { px, hdr, yuv420: false };
     }
     let (w, h) = (pipe.w as usize, pipe.h as usize);
@@ -157,9 +158,15 @@ fn rendered(pipe: &Pipeline, fi: i64, sources: &dyn SourceProvider, yuv420: bool
     Frame { px: planes, hdr, yuv420: true }
 }
 
-/// Bytes of one [`Frame`] of a `w` x `h` export (RGBA8, or three f32 per pixel for HDR).
-pub(crate) fn frame_bytes(w: u32, h: u32, hdr: bool) -> u64 {
-    u64::from(w).saturating_mul(u64::from(h)).saturating_mul(if hdr { 12 } else { 4 })
+/// Bytes of one [`Frame`] of a `w` x `h` export: RGBA8 (4 per pixel), three f32 per pixel for float
+/// frames, or both (16) for a float frame that also keeps its RGBA8 ([`Pipeline::keeps_rgba_with_floats`]).
+pub(crate) fn frame_bytes(w: u32, h: u32, float: bool, keeps_rgba: bool) -> u64 {
+    let per_pixel = match (float, keeps_rgba) {
+        (false, _) => 4,
+        (true, false) => 12,
+        (true, true) => 16,
+    };
+    u64::from(w).saturating_mul(u64::from(h)).saturating_mul(per_pixel)
 }
 
 /// Frames per batch when two batches are in flight: `batch` (what a sequential export would use),
@@ -582,7 +589,11 @@ impl Exporter {
     /// Frames in the batch starting at `start`, bounded before Rayon can steal nested frame tasks.
     fn batch_len(&self, start: i64) -> i64 {
         let batch = self.pipe.render_batch_limit_from(start, self.batch);
-        if self.overlapping() { overlap_batch(batch, frame_bytes(self.pipe.w, self.pipe.h, self.pipe.hdr_out), self.budget) } else { batch }
+        if self.overlapping() {
+            overlap_batch(batch, frame_bytes(self.pipe.w, self.pipe.h, self.pipe.float_frames, self.pipe.keeps_rgba_with_floats()), self.budget)
+        } else {
+            batch
+        }
     }
 
     fn sample_at_frame(&self, f: i64, sr: u32) -> i64 {
@@ -931,7 +942,8 @@ impl Exporter {
                 packets.extend(self.venc.encode_yuv420(&fr, y, u, v)?);
                 continue;
             }
-            let fr = EncoderFrame { width: self.pipe.w, height: self.pipe.h, rgba: &frame.px, hdr: self.pipe.hdr_out.then_some(frame.hdr.as_slice()), index };
+            let fr =
+                EncoderFrame { width: self.pipe.w, height: self.pipe.h, rgba: &frame.px, hdr: self.pipe.float_frames.then_some(frame.hdr.as_slice()), index };
             packets.extend(self.venc.encode(&fr)?);
         }
         Ok(packets)
@@ -1074,25 +1086,35 @@ mod tests {
 
     #[test]
     fn frame_bytes_by_format() {
-        assert_eq!(frame_bytes(1920, 1080, false), 1920 * 1080 * 4);
-        assert_eq!(frame_bytes(3840, 2160, true), 3840 * 2160 * 12);
-        assert_eq!(frame_bytes(u32::MAX, u32::MAX, true), u64::MAX, "saturates");
-        assert_eq!(frame_bytes(0, 1080, false), 0);
+        // (what, width, height, float frames, RGBA8 kept next to the floats, bytes)
+        let cases: [(&str, u32, u32, bool, bool, u64); 6] = [
+            ("RGBA8", 1920, 1080, false, false, 1920 * 1080 * 4),
+            ("RGBA8 ignores the RGBA8 flag", 1920, 1080, false, true, 1920 * 1080 * 4),
+            ("floats", 3840, 2160, true, false, 3840 * 2160 * 12),
+            ("floats and RGBA8 for alpha", 1920, 1080, true, true, 1920 * 1080 * 16),
+            ("saturates", u32::MAX, u32::MAX, true, true, u64::MAX),
+            ("empty", 0, 1080, false, false, 0),
+        ];
+        for (what, w, h, float, rgba, bytes) in cases {
+            assert_eq!(frame_bytes(w, h, float, rgba), bytes, "{what}");
+        }
     }
 
     #[test]
     fn the_overlap_batch_fits_the_memory_budget() {
         let budget = IN_FLIGHT_BUDGET;
         // 1080p keeps the full 16 frames, 4K SDR (33 MB a frame) 8 + 8 in flight (2 x 8 x 33 MB = 512 MiB)
-        assert_eq!(overlap_batch(16, frame_bytes(1920, 1080, false), budget), 16);
-        assert_eq!(overlap_batch(16, frame_bytes(3840, 2160, false), budget), 8);
-        // 4K HDR (100 MB a frame): 256 MiB per batch is 2 frames, not 16
-        let hdr4k = frame_bytes(3840, 2160, true);
-        let n = overlap_batch(16, hdr4k, budget);
-        assert_eq!(n, 2);
-        assert!(2 * n as u64 * hdr4k <= budget);
+        assert_eq!(overlap_batch(16, frame_bytes(1920, 1080, false, false), budget), 16);
+        assert_eq!(overlap_batch(16, frame_bytes(3840, 2160, false, false), budget), 8);
+        // 4K HDR (100 MB a frame): 256 MiB per batch is 2 frames, not 16; 1080p ProRes 4444 with alpha
+        // (floats and RGBA8, 33 MB a frame) 8, not the 10 the floats alone would allow
+        for (what, bytes, frames) in [("4K HDR", frame_bytes(3840, 2160, true, false), 2), ("1080p alpha", frame_bytes(1920, 1080, true, true), 8)] {
+            let n = overlap_batch(16, bytes, budget);
+            assert_eq!(n, frames, "{what}");
+            assert!(2 * n as u64 * bytes <= budget, "{what}");
+        }
         // 8K HDR: one frame at a time, even though two do not fit (never fewer than one)
-        assert_eq!(overlap_batch(16, frame_bytes(7680, 4320, true), budget), 1);
+        assert_eq!(overlap_batch(16, frame_bytes(7680, 4320, true, false), budget), 1);
         // a smaller batch (web: 1) is never raised, a degenerate one is one frame
         assert_eq!(overlap_batch(1, 4, budget), 1);
         assert_eq!(overlap_batch(0, 4, budget), 1);

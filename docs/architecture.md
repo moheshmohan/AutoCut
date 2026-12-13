@@ -752,6 +752,11 @@ frame (Y'CbCr/RGB + metadata) ─► source colour space: Interpret Footage over
   frame header, `colr`, and for PQ `mdcv` (BT.2020 / D65, 1000 / 0.0001 cd/m²) and `clli`
   (MaxCLL/MaxFALL 0 = unknown, they are not measured) plus the matching H.264 SEI. `sdr: true`
   exports the tone-mapped SDR picture instead; render previews always do.
+- **SDR export depth.** Encoders that code more than 8 bits (ProRes, APV, DNxHR HQX, on their own or
+  in MXF) get the composited picture as sRGB-encoded floats, so a 10-bit source keeps its codes in
+  the file. All other encoders get RGBA8. ProRes 4444 with alpha keeps an 8-bit alpha. Such
+  exports skip the GPU renderer's finished-RGBA8 shortcut: the GPU still renders their frames as
+  floats.
 - **Monitors / display colour management.** The monitors are SDR (sRGB-encoded RGBA8 textures):
   HDR sequences are shown tone mapped. On macOS each window's Metal layer is tagged sRGB
   (`filmcraft_platform::display_color`), so the system colour-matches the picture to the display
