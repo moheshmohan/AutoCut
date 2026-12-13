@@ -82,3 +82,42 @@ fn history_commands_ignore_unexpected_parameters() {
         assert_eq!(steps(&mut s), json!({"undo": [], "redo": []}), "{p}");
     }
 }
+
+/// At a full undo history a command that folds several edits into one step is still one step.
+/// The oldest step used to be dropped at each of its edits, so nothing was folded: the command
+/// became several steps and one Undo took back only its last edit.
+#[test]
+fn a_full_history_still_folds_a_command_into_one_undo_step() {
+    let mut s = Session::default();
+    s.execute("file.openDemoProject", json!({})).unwrap();
+    let limit = s.history.limit;
+    for i in 0..limit + 3 {
+        s.execute("file.newBin", json!({"name": format!("bin {i}")})).unwrap();
+    }
+    assert_eq!(s.history.undo.len(), limit, "the history is full");
+    let clip = s.active_sequence().unwrap().video_tracks[0].items[0].item;
+    let before = s.project.clone();
+    let oldest = s.history.undo[1].1.clone();
+    // a new sequence and its clips: two edits or more, folded into one step
+    s.execute("file.newSequenceFromClip", json!({"items": [clip.0]})).unwrap();
+    assert_eq!(s.history.undo.len(), limit, "one step in, the oldest one out");
+    assert!(std::sync::Arc::ptr_eq(&s.history.undo[0].1, &oldest), "only the oldest step was dropped");
+    assert_eq!(s.history.undo.last().map(|u| u.0.as_str()), Some("New Sequence From Clip"));
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(*s.project, *before, "one Undo takes the whole command back");
+}
+
+/// An edit made outside a command still keeps the history at its limit.
+#[test]
+fn an_edit_outside_a_command_keeps_the_history_at_its_limit() {
+    let mut s = Session::default();
+    s.history.limit = 3;
+    for i in 0..5 {
+        s.edit(&format!("Edit {i}"), |p, _| {
+            p.notes = format!("{i}");
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(s.history.undo.iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["Edit 2", "Edit 3", "Edit 4"]);
+}

@@ -606,9 +606,7 @@ pub fn commit(s: &mut Session) -> Value {
         _ => "Dynamic Trim",
     };
     s.history.undo.push((label.to_string(), d.before));
-    if s.history.undo.len() > s.history.limit {
-        s.history.undo.remove(0);
-    }
+    s.trim_history_outside_commands();
     s.history.redo.clear();
     json!({"committed": true, "label": label, "offsetFrames": rate.frame_at(d.offset), "offset": d.offset.0})
 }

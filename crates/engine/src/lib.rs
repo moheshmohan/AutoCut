@@ -1242,6 +1242,8 @@ impl Session {
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (spec.run)(self, &params)))
             .unwrap_or_else(|_| Err(EngineError::Other(format!("internal error in `{id}` (see the crash log); the command did not complete"))));
         self.exec_depth -= 1;
+        // the steps the command made are folded or taken back by now: the history keeps its limit
+        self.trim_history_outside_commands();
         if r.is_ok()
             && let Some(before) = lost_with
             && before != self.state.selection
@@ -1394,9 +1396,7 @@ impl Session {
         self.refuse_self_nesting(&p)?;
         let old = std::mem::replace(&mut self.project, Arc::new(p));
         self.history.undo.push((label.to_string(), old));
-        if self.history.undo.len() > self.history.limit {
-            self.history.undo.remove(0);
-        }
+        self.trim_history_outside_commands();
         self.history.redo.clear();
         self.history.merge_key = None;
         self.history.record("edit", label);
@@ -1453,9 +1453,7 @@ impl Session {
             (Ok(Ok(v)), Some(first)) => {
                 self.history.undo.truncate(undo);
                 self.history.undo.push((label.to_string(), first));
-                if self.history.undo.len() > limit {
-                    self.history.undo.remove(0);
-                }
+                self.trim_history_outside_commands();
                 self.history.merge_key = None;
                 self.history.record("group", label);
                 Ok(v)
@@ -1468,6 +1466,20 @@ impl Session {
             (Err(panic), _) => {
                 rolled_back(self);
                 std::panic::resume_unwind(panic)
+            }
+        }
+    }
+
+    /// Drop the oldest undo steps past [`History::limit`], unless a command is running. Inside a
+    /// command the steps stay until it ends ([`Session::execute`] trims then): a command that folds
+    /// its edits into one step (`clip_ops::collapse_history`, `edit_group`) finds them where it
+    /// left them, and one that takes them back drops nothing, even at a full history. Dropping one
+    /// step per edit there folded nothing, so Undo took back only the command's last edit.
+    pub(crate) fn trim_history_outside_commands(&mut self) {
+        if self.exec_depth == 0 {
+            let excess = self.history.undo.len().saturating_sub(self.history.limit);
+            if excess > 0 {
+                self.history.undo.drain(..excess);
             }
         }
     }
