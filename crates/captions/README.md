@@ -159,7 +159,9 @@ character, as the standard requires); others are dropped. If there is no room to
 before its in point (for example a caption at 00:00:00:00), it appears as soon as it is loaded.
 
 The reader ends a cue at every End of Caption, so neighbours with the same text stay separate
-cues. A code word must be exactly four hex digits and an MCC time code field ASCII digits (a sign
+cues. Paint-on (Resume Direct Captioning) text arrives two characters a frame: text added after
+the text shown, and an extended character replacing its fallback, stay one cue from the first
+characters; a correction (backspace, delete to end of row) starts a new cue. A code word must be exactly four hex digits and an MCC time code field ASCII digits (a sign
 is refused).
 
 ### MCC writer
@@ -175,7 +177,10 @@ track), `WriteOptions::every_frame_until` also writes one on every frame without
 from the start to that time: CEA-608 null pairs and CEA-708 padding; caption data after it (the
 last caption's erase at its out point) is written as usual. The packets are 29.97 fps, so they
 line up with the video only at that rate. It is off by default, covers at most 24 hours
-(`mcc::MAX_PADDED_FRAMES`), and can be streamed (`write_to`, `mcc::write_padded_to`).
+(`mcc::MAX_PADDED_FRAMES`), and can be streamed (`write_to`, `mcc::write_padded_to`). Such a
+file has no frames before frame 0 to load a caption in, so a first caption that starts too soon
+to be loaded before it is painted on (RDC) from its start frame when that shows it sooner: it
+used to show about 33 frames late for 46 characters (`tests/mcc_padded_start.rs`).
 `captions.export {everyFrame: true}` pads an MCC export to the sequence's end and warns when the
 sequence is not at 29.97 fps.
 
@@ -212,7 +217,7 @@ colours, alignment) and the published override-tag reference. No other implement
 ## Tests
 
 - Unit tests per module (timestamps, decoding, sloppy SRT, WebVTT blocks and voices, CEA-608
-  tables, PAC round trips, known SCC pop-on and roll-up streams, layout).
+  tables, PAC round trips, known SCC pop-on, paint-on and roll-up streams, layout).
 - `tests/roundtrip.rs`: property tests — SRT (also with BOM + CRLF), WebVTT (ids, speakers,
   settings, STYLE blocks), SCC and MCC (drop-frame and non-drop, gaps and back-to-back captions;
   MCC also through CEA-708 alone), EBU STL (25 and 29.97 fps, accents, extension blocks), TTML

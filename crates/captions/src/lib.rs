@@ -308,7 +308,9 @@ pub struct WriteOptions {
     /// no caption data where there is none, as SDI and frame-wrapped MXF carry one per frame.
     /// The frames are MCC's 29.97 fps ones, so this is one packet per video frame only for
     /// 29.97 fps video. None (the default) writes only the frames that carry caption data. At
-    /// most [`mcc::MAX_PADDED_FRAMES`] (24 hours) are filled.
+    /// most [`mcc::MAX_PADDED_FRAMES`] (24 hours) are filled. With it, a first caption that
+    /// starts too soon after frame 0 to be loaded before it is painted on in CEA-608 from its
+    /// start frame (see the [`scc`] module).
     pub every_frame_until: Option<Tick>,
 }
 
