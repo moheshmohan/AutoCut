@@ -1056,3 +1056,75 @@ fn a_nested_sequence_with_an_assumed_rate_does_not_set_its_parents_rate() {
     assert!(report.mentions("48 kHz assumed"), "the nested sequence's rate is assumed: {report}");
     assert_eq!(doc.compositions[0].sample_rate, 44_100, "{report}");
 }
+
+/// A whole stereo clip and one channel of the same file both use file slot 1. They shared one
+/// file mob, so other applications read the whole clip as channel 1 and our reader swapped them
+/// on a round trip. The whole clip now has its own file mob, whose slot selects no channel
+/// (craft-libs a3ee0c9f49).
+#[test]
+fn linked_stereo_is_distinct_from_a_channel_of_the_same_file() {
+    use crate::comp::{CClip, CItem, CKind, CTrack, Composition, Source};
+    let r = FrameRate::FPS_25;
+    for channels in [[None, Some(0), Some(1)], [Some(0), Some(1), None]] {
+        let mut doc = comp::Document::default();
+        let mut tracks = Vec::new();
+        for (i, channel) in channels.into_iter().enumerate() {
+            let exposed = if channel.is_some() { 1 } else { 2 };
+            doc.sources.push(Source {
+                key: "dialogue".into(),
+                name: "dialogue.wav".into(),
+                kind: CKind::Sound,
+                path: Some("/m/dialogue.wav".into()),
+                channel,
+                channels: exposed,
+                file_channels: 2,
+                width: 0,
+                height: 0,
+                frame_rate: r,
+                sample_rate: 48_000,
+                bits: 16,
+                length: r.tick_of(100),
+                offset: Tick::ZERO,
+                start_tc: None,
+                tc_rate: r,
+                embedded: None,
+                markers: Vec::new(),
+                nested: None,
+            });
+            let clip = CItem::Clip(CClip { len: r.tick_of(3), source: i, start: r.tick_of(1), gain: None, name: "take".into() });
+            tracks.push(CTrack { kind: CKind::Sound, name: format!("A{}", i + 1), number: i as u32 + 1, channels: exposed, items: vec![clip] });
+        }
+        doc.compositions.push(Composition {
+            name: "Cut".into(),
+            rate: r,
+            sample_rate: 48_000,
+            width: 1920,
+            height: 1080,
+            start_tc: 0,
+            drop: false,
+            tracks,
+            markers: Vec::new(),
+        });
+        let bytes = write::write(&doc, filmcraft_cfb::Version::V4, &mut Report::default()).unwrap();
+        // two file mobs: the whole file, with no channel selected, and the two channels
+        let root = store::read(&bytes).unwrap();
+        let mobs = root.strong(pid::ROOT_HEADER).unwrap().strong(pid::CONTENT).unwrap().objs(pid::MOBS);
+        let files: Vec<&Obj> = mobs.iter().filter(|m| m.strong(pid::ESSENCE_DESCRIPTION).is_some_and(|d| d.class == cls::PCM_DESCRIPTOR)).collect();
+        assert_eq!(files.len(), 2, "{channels:?}");
+        let physical = |m: &Obj| m.objs(pid::SLOTS).iter().map(|s| s.u32(pid::PHYSICAL_TRACK_NUMBER)).collect::<Vec<_>>();
+        let mut slots: Vec<Vec<Option<u32>>> = files.iter().copied().map(physical).collect();
+        slots.sort();
+        assert_eq!(slots, [vec![None], vec![Some(1), Some(2)]], "{channels:?}");
+        // and each track reads back with the channels it was written with
+        let back = read::read(&bytes, &mut Report::default()).unwrap();
+        let got: Vec<Option<u32>> = back.compositions[0]
+            .tracks
+            .iter()
+            .map(|t| match t.items.first() {
+                Some(CItem::Clip(c)) => back.sources[c.source].channel,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(got, channels, "round trip");
+    }
+}

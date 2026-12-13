@@ -88,6 +88,12 @@ impl W<'_> {
     }
 }
 
+/// A whole interleaved sound file a clip uses all of. It and the file's first channel both use
+/// file slot 1, so they need different file mobs, and its slot selects no channel.
+fn whole_linked_audio(s: &Source) -> bool {
+    s.kind == CKind::Sound && s.embedded.is_none() && s.path.is_some() && s.channel.is_none() && s.file_channels > 1
+}
+
 fn source_rate(s: &Source) -> (i64, i64) {
     match s.kind {
         CKind::Picture => (s.frame_rate.num, s.frame_rate.den),
@@ -151,14 +157,14 @@ pub(crate) fn write(doc: &Document, version: filmcraft_cfb::Version, report: &mu
                     .data_prop(pid::TC_DROP, vec![0]),
             ));
         }
-        // file mobs keyed by (file, kind)
-        let mut files: Vec<((Option<String>, usize, CKind), [u8; 32], Vec<Obj>, usize)> = Vec::new();
+        // file mobs keyed by (file, kind, whole linked audio)
+        let mut files: Vec<((Option<String>, usize, CKind, bool), [u8; 32], Vec<Obj>, usize)> = Vec::new();
         let mut master_slots = Vec::new();
         for (k, &si) in members.iter().enumerate() {
             let s = &doc.sources[si];
             let rate = source_rate(s);
             let embedded_key = if s.embedded.is_some() { si } else { usize::MAX };
-            let fkey = (s.path.clone(), embedded_key, s.kind);
+            let fkey = (s.path.clone(), embedded_key, s.kind, whole_linked_audio(s));
             let file_slot = s.channel.map_or(1, |c| c + 1);
             let len_units = w.u(s.length, rate);
             let fi = match files.iter().position(|f| f.0 == fkey) {
@@ -174,7 +180,9 @@ pub(crate) fn write(doc: &Document, version: filmcraft_cfb::Version, report: &mu
             let tc_units = 0i64;
             let clip = source_clip(s.kind, len_units, if tc.is_some() { tape_id } else { [0; 32] }, if tc.is_some() { tape_slot_id } else { 0 }, tc_units);
             if !files[fi].2.iter().any(|o| o.u32(pid::SLOT_ID) == Some(file_slot)) {
-                files[fi].2.push(timeline_slot(file_slot, &slot_name(s.kind, file_slot), file_slot, rate, clip));
+                // PhysicalTrackNumber selects a channel: omitted when the edit uses every channel
+                let physical = if whole_linked_audio(s) { 0 } else { file_slot };
+                files[fi].2.push(timeline_slot(file_slot, &slot_name(s.kind, file_slot), physical, rate, clip));
             }
             if tc.is_some() {
                 tape_slots.push(timeline_slot(
