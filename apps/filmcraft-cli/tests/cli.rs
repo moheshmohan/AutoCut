@@ -569,6 +569,64 @@ fn a_lock_path_that_is_a_folder_stops_the_save() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A run that stops at a failed line skips its save, all or nothing, and says so; `--keep-going`
+/// saves the lines that pass. A malformed line is caught before anything runs.
+#[test]
+fn a_run_that_stops_skips_its_save_and_says_so() {
+    let (dir, proj) = lock_test_project("run-stops");
+    let run = |args: &[&str], script: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_filmcraft-cli"))
+            .args(["--project", &proj])
+            .args(args)
+            .args(["run", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let saved = |name: &str| std::fs::read_to_string(&proj).unwrap().contains(&format!("\"{name}\""));
+    let fails = "{\"id\":\"no.such.command\"}\n";
+    let bin = |name: &str| format!("{}\n", json!({"id": "file.newBin", "params": {"name": name}}));
+
+    let (code, stdout, stderr) = run(&["--save"], &(bin("stopped") + fails));
+    assert_eq!(code, Some(1));
+    assert!(stdout.contains("\"ok\":true"), "{stdout}");
+    assert!(stderr.contains("line 2 failed, so the run stopped before saving to"), "{stderr}");
+    assert!(!saved("stopped"));
+
+    let other = dir.join("other.fcproj").to_str().unwrap().to_string();
+    let (code, _, stderr) = run(&["--save-as", &other], &(bin("stopped-as") + fails));
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains(&format!("stopped before saving to {other}.")), "{stderr}");
+    assert!(!dir.join("other.fcproj").exists());
+    // a line of the script saved the file already: the message mustn't call it unchanged
+    let save_line = format!("{}\n", json!({"id": "file.saveAs", "params": {"path": other}}));
+    let (code, _, stderr) = run(&["--save-as", &other], &(bin("saved-by-a-line") + &save_line + fails));
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains(&format!("stopped before saving to {other}.")) && !stderr.contains("unchanged"), "{stderr}");
+    assert!(std::fs::read_to_string(&other).unwrap().contains("saved-by-a-line"));
+
+    let (code, _, stderr) = run(&["--save", "--keep-going"], &(bin("kept") + fails));
+    assert_eq!(code, Some(1));
+    assert!(!stderr.contains("stopped before saving"), "{stderr}");
+    assert!(saved("kept"));
+
+    let (code, stdout, stderr) = run(&[], &(bin("not-saving") + fails));
+    assert_eq!(code, Some(1));
+    assert!(stdout.contains("\"ok\":false"), "{stdout}");
+    assert!(!stderr.contains("stopped before saving"), "a run that doesn't save has nothing to say about it: {stderr}");
+
+    let (code, stdout, stderr) = run(&["--save", "--keep-going"], &(bin("before-bad-json") + "{not json\n"));
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stdout.is_empty(), "a line ran before the malformed one was read: {stdout}");
+    assert!(!saved("before-bad-json"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A save through a symlink edits the file the link points to, and the link stays.
 #[cfg(unix)]
 #[test]
@@ -1431,6 +1489,79 @@ fn the_bridge_sends_the_token_the_app_wrote() {
     // `call` is for the running app only
     assert_eq!(cli(&["call", "ui.inspect"]).status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A stand-in for the desktop app's control channel: every request gets `reply` as its result.
+fn fake_app(reply: Value) -> String {
+    use std::io::{BufRead, BufReader};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let reply = reply.clone();
+            std::thread::spawn(move || {
+                let mut w = conn.try_clone().unwrap();
+                for line in BufReader::new(conn).lines().map_while(Result::ok) {
+                    let req: Value = serde_json::from_str(&line).unwrap();
+                    if writeln!(w, "{}", json!({"id": req["id"], "ok": true, "result": reply})).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
+/// `export --queue` judges only the items it queued. `export.queue.add` answers with the whole queue,
+/// and with `--bridge` the app's queue can hold items queued earlier: one that failed, drew offline
+/// media or wrote another file is not this export's, while the new item's own failure still counts.
+#[test]
+fn a_queued_export_reads_only_the_items_it_added() {
+    let control = std::env::temp_dir().join(format!("fc-cli-queue-added-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&control);
+    std::fs::create_dir_all(&control).unwrap();
+    let export = |addr: &str| {
+        Command::new(env!("CARGO_BIN_EXE_filmcraft-cli"))
+            .args(["--bridge", addr, "--compact", "export", "new.wav", "--format", "wav", "--queue"])
+            .env_remove("FILMCRAFT_CONTROL_TOKEN")
+            .env("FILMCRAFT_CONTROL_DIR", &control)
+            .output()
+            .unwrap()
+    };
+    let offline = json!([{"item": 8, "name": "a.mp4", "path": "/m/a.mp4", "status": "missing", "error": ""}]);
+    let item = |id: u64, status: &str, path: &str, offline: &Value| json!({"id": id, "status": status, "path": path, "offlineMedia": offline});
+    let new = item(2, "done", "new.wav", &json!([]));
+    let cases = [
+        ("an older item failed", item(1, "failed", "earlier-item.wav", &json!([])), new.clone(), true, "exported new.wav in "),
+        ("an older item drew offline media", item(1, "done", "earlier-item.wav", &offline), new.clone(), true, "exported new.wav in "),
+        ("an older item wrote its file", item(1, "done", "earlier-item.wav", &json!([])), new.clone(), true, "exported new.wav in "),
+        ("the new item failed", item(1, "done", "earlier-item.wav", &json!([])), item(2, "failed", "new.wav", &json!([])), false, "queue: "),
+        (
+            "the new item drew offline media",
+            item(1, "done", "earlier-item.wav", &json!([])),
+            item(2, "done", "new.wav", &offline),
+            false,
+            "1 offline media item(s)",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, older, new, ok, says) in cases {
+        let o = export(&fake_app(json!({"added": [2], "items": [older, new], "warnings": []})));
+        let stderr = String::from_utf8_lossy(&o.stderr).to_string();
+        if o.status.success() != ok || !stderr.contains(says) || stderr.contains("earlier-item") {
+            wrong.push(format!("{name}: exit {:?}, stderr {stderr:?}", o.status.code()));
+        }
+    }
+    // nothing in `added`: a failure already in the app's queue is still not this call's, so the call
+    // succeeds and names only the file it was asked for
+    let o = export(&fake_app(json!({"added": [], "items": [item(1, "failed", "earlier-item.wav", &json!([]))], "warnings": []})));
+    let stderr = String::from_utf8_lossy(&o.stderr).to_string();
+    if !o.status.success() || !stderr.contains("exported new.wav in ") || stderr.contains("earlier-item") {
+        wrong.push(format!("empty added: exit {:?}, stderr {stderr:?}", o.status.code()));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let _ = std::fs::remove_dir_all(&control);
 }
 
 /// `frames --motion`: the demo's transitions as motion filmstrips, one sheet each, in a new folder.
