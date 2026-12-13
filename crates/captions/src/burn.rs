@@ -141,7 +141,9 @@ pub fn render_caption(c: &Caption, style: &CaptionStyle, w: usize, h: usize) -> 
     // frame (as before), the width of a portrait one — scaling a 1080x1920 frame by its
     // height made TikTok-style captions ~1.8x too big, a wall of text
     let scale = w.min(h) as f32 / 1080.0;
-    let px = (style.size.clamp(4.0, MAX_CAPTION_SIZE_1080) * scale).clamp(4.0, h as f32);
+    // the four-pixel floor gives way to a shorter frame (1–3 px): `clamp` panics when its
+    // minimum is above its maximum
+    let px = (style.size.clamp(4.0, MAX_CAPTION_SIZE_1080) * scale).clamp(4.0f32.min(h as f32), h as f32);
     let max_w = w as f32 * 0.9;
     let ts = caption_style(&style.font, px);
     let mut lines: Vec<String> = Vec::new();
@@ -439,6 +441,21 @@ mod tests {
             // composite clips it
             assert!(o.y >= 0 && o.y as usize + o.h <= 1922, "margin {margin}: y {} h {}", o.y, o.h);
         }
+    }
+
+    #[test]
+    fn a_frame_shorter_than_four_pixels_does_not_panic() {
+        // The output-size contract allows heights from one pixel, but the font-size clamp took
+        // 4.0 and the frame height as its bounds and panicked from one to three (upstream #5274).
+        for h in [1usize, 2, 3] {
+            for w in [1080usize, 2, 1] {
+                if let Some(o) = render_caption(&cap("Short"), &CaptionStyle::default(), w, h) {
+                    assert!(o.w <= w && o.h <= h, "{w}x{h}: {}x{}", o.w, o.h);
+                }
+            }
+        }
+        // Four pixels is the shortest frame that keeps the four-pixel minimum, and it still renders.
+        assert!(render_caption(&cap("Short"), &CaptionStyle::default(), 1080, 4).is_some());
     }
 
     #[test]
