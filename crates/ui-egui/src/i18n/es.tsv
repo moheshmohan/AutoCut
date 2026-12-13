@@ -4663,3 +4663,5 @@
 	Restore Missing Media	Restaurar los medios que faltan
 # File dialogs shown as sheets (macOS); a dialog whose host thread ended without an answer
 	The file dialog could not be shown	No se pudo mostrar el cuadro de diálogo de archivos
+# New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
+	Unsaved changes to “{name}” were discarded	Se descartaron los cambios sin guardar de “{name}”

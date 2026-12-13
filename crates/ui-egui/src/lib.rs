@@ -1687,9 +1687,14 @@ impl FilmcraftApp {
                     app.session.execute(cmd, json!({"path": path})).map_err(|e| e.to_string())
                 })
             }
+            // once a project is chosen, unsaved changes are asked about before it replaces them
             "file.open" => self.pick(FileDialog::OpenProject, |app, paths| {
                 let Some(path) = paths.into_iter().next() else { return Ok(Value::Null) };
-                app.session.execute("file.open", json!({"path": path})).map_err(|e| e.to_string())
+                let params = json!({"path": path});
+                if let Some(asked) = panels::clip_dialogs::ask_before_replace(app, "file.open", &params) {
+                    return asked;
+                }
+                app.session.execute("file.open", params).map_err(|e| e.to_string())
             }),
             "graphics.newFromFile" => {
                 let exts: Vec<&str> = filmcraft_media::STILL_EXTENSIONS.iter().chain(filmcraft_media::VIDEO_EXTENSIONS).copied().collect();

@@ -4084,3 +4084,5 @@
 	Restore Missing Media	Pulihkan media yang hilang
 # File dialogs shown as sheets (macOS); a dialog whose host thread ended without an answer
 	The file dialog could not be shown	Dialog file tidak dapat ditampilkan
+# New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
+	Unsaved changes to “{name}” were discarded	Perubahan yang belum disimpan pada “{name}” telah dibuang

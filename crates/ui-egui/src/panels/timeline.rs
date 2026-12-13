@@ -836,8 +836,10 @@ fn empty_state(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     app.auto.add("timeline.openDemo", b, "Open Demo Project");
     ui.painter().rect_filled(b, 13.0, if resp.hovered() { t.accent_hover } else { t.accent });
     ui.painter().text(b.center(), Align2::CENTER_CENTER, tl!("Open Demo Project"), Tokens::semibold(12.0), Color32::WHITE);
+    // through the menu route: a project with unsaved changes (bins, media) asks to save first
     if resp.clicked() {
-        let _ = app.session.execute("file.openDemoProject", json!({}));
+        let ctx = ui.ctx().clone();
+        let _ = crate::menus::invoke(app, &ctx, "file.openDemoProject", json!({}));
     }
     // accept drops from the project panel
     if let Some(item) = crate::panels::dragged_project_item(ui)

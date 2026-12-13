@@ -4662,3 +4662,5 @@
 	Restore Missing Media	見つからないメディアを復元
 # File dialogs shown as sheets (macOS); a dialog whose host thread ended without an answer
 	The file dialog could not be shown	ファイルダイアログを表示できませんでした
+# New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
+	Unsaved changes to “{name}” were discarded	「{name}」の未保存の変更は破棄されました

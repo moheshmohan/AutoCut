@@ -4110,3 +4110,5 @@
 	Restore Missing Media	Ripristina i media mancanti
 # File dialogs shown as sheets (macOS); a dialog whose host thread ended without an answer
 	The file dialog could not be shown	Impossibile mostrare la finestra di selezione file
+# New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
+	Unsaved changes to “{name}” were discarded	Le modifiche non salvate a “{name}” sono state scartate

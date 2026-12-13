@@ -4105,3 +4105,5 @@
 	Restore Missing Media	누락된 미디어 복원
 # File dialogs shown as sheets (macOS); a dialog whose host thread ended without an answer
 	The file dialog could not be shown	파일 대화상자를 표시할 수 없습니다
+# New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
+	Unsaved changes to “{name}” were discarded	“{name}”의 저장되지 않은 변경 사항이 삭제되었습니다

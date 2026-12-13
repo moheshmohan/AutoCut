@@ -319,7 +319,11 @@ The same goes for the export settings dialogs and file pickers of commands sent 
 engine command runs as given, which is an error for most of them, while `file.save` saves a
 project that already has a path to that path. Confirmations still ask: `file.revert`,
 `file.recover`, Close Project and Quit with unsaved changes, and the question before a model is
-downloaded (`{"dialog": "modelDownload"}`).
+downloaded (`{"dialog": "modelDownload"}`). New Project, Demo Project and Open with unsaved
+changes ask only from the interface (`ui.menu.invoke` answers `{"dialog": "newProject"}`,
+`"openDemoProject"` or `"openProject"`; click `<dialog>.save`, `.dontSave` or `.cancel`).
+`engine.execute` runs them at once and adds `"discardedChanges": "<project name>"` to the answer
+when unsaved changes were replaced ([project-files.md](project-files.md)).
 
 ## Panel docking commands
 

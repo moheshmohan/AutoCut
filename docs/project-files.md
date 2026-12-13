@@ -175,6 +175,15 @@ and nothing is written.
 | `file.open {path}` | File ▸ Open Project… (⌘O) | returns `{schemaVersion, migrated}` |
 
 In the UI, Save / Save As / Save a Copy without a `path` show a file dialog.
+Open Project… shows one too. In the desktop app, when the current project has unsaved changes, it
+then asks *"Save changes to 'X' before closing?"* with **Cancel**, **Don't Save** and **Save**
+(`openProject.*`), and the chosen project opens after Save or Don't Save (a file that fails to open
+keeps the current project and its changes). File ▸ Open Recent and Home's Recent list ask the same
+way, and so do New Project (`newProject.*`) and Demo Project (`openDemoProject.*`), from File ▸ New,
+their shortcuts, Home's cards and, for Demo Project, the empty Timeline. An agent's
+`engine.execute` (and so the MCP bridge's `command_run`) is not asked and runs at once, as before;
+when it replaces unsaved changes its answer says so (`"discardedChanges": "<project name>"`), as
+does the status line. Headless sessions (`filmcraft-cli`, the headless MCP server) are unchanged.
 
 From the shell, `filmcraft-cli new <p.fcproj>` makes an empty project there (its folder too),
 named after the file, and saves it; it never writes over a file. `--project <p.fcproj>` naming a

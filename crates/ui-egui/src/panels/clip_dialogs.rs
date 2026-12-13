@@ -31,7 +31,10 @@
 //! - Stabilize `stabilize.*`: `level.<recommended|minimumCrop|mostStable>`;
 //! - Close Project `closeProject.save`, `closeProject.dontSave`, `closeProject.cancel`;
 //! - Quit (asked when the window is closed with unsaved changes, see [`intercept_quit`])
-//!   `quit.save`, `quit.dontSave`, `quit.cancel`.
+//!   `quit.save`, `quit.dontSave`, `quit.cancel`;
+//! - New Project, Demo Project and Open Project (asked before they replace a project with unsaved
+//!   changes, see [`ask_before_replace`]) `newProject.*`, `openDemoProject.*` and `openProject.*`,
+//!   each with `save`, `dontSave` and `cancel`.
 
 use crate::widgets::CenteredDialog as _;
 use egui::RichText;
@@ -65,8 +68,20 @@ fn meta(command: &str) -> Option<(&'static str, &'static str)> {
         "clip.stabilize" => (tl!("Stabilize"), "stabilize"),
         "file.closeProject" => (tl!("Save Project"), "closeProject"),
         "app.quit" => (tl!("Save Project"), "quit"),
+        "file.newProject" => (tl!("Save Project"), "newProject"),
+        "file.openDemoProject" => (tl!("Save Project"), "openDemoProject"),
+        "file.open" => (tl!("Save Project"), "openProject"),
         _ => return None,
     })
+}
+
+/// Commands that replace the open project (File ▸ New ▸ Project… and Demo Project, File ▸ Open,
+/// Open Recent, Home's cards and Recent list, the empty Timeline's Open Demo Project).
+pub(crate) const REPLACES_PROJECT: [&str; 3] = ["file.newProject", "file.openDemoProject", "file.open"];
+
+/// Whether `command` is answered by the Save / Don't Save / Cancel prompt.
+fn is_save_prompt(command: &str) -> bool {
+    matches!(command, "file.closeProject" | "app.quit") || REPLACES_PROJECT.contains(&command)
 }
 
 fn intrinsic_video() -> [(&'static str, &'static str); 3] {
@@ -90,6 +105,11 @@ fn hold_on() -> [(&'static str, &'static str); 5] {
 
 /// Menu / shortcut entry points without params open a dialog. Returns None for other ids.
 pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    // New / Demo / Open replace the project: with unsaved changes, ask first, also when the
+    // command carries its params (Open Recent's path, a name)
+    if REPLACES_PROJECT.contains(&id) {
+        return ask_before_replace(app, id, params);
+    }
     let empty = params.as_object().is_none_or(|m| m.is_empty());
     if !empty {
         return None;
@@ -109,6 +129,21 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
     let (params, info) = defaults(app, id);
     app.ui.clip_dialog = Some(ClipDialogDraft { command: id.into(), params, info, error: String::new() });
     Some(Ok(json!({"dialog": meta(id).map(|m| m.1)})))
+}
+
+/// Before `command` (one of [`REPLACES_PROJECT`]) replaces a project with unsaved changes, ask
+/// Save / Don't Save / Cancel; the command runs with `params` after Save or Don't Save (upstream
+/// #5872). `None` when there is nothing to lose, or when File ▸ Open has no project chosen yet (its
+/// dialog asks once one is). Only the interface asks: `engine.execute` (agents, the MCP bridge)
+/// never gets here and runs the command at once (see `menus::invoke`).
+pub(crate) fn ask_before_replace(app: &mut FilmcraftApp, command: &str, params: &Value) -> Option<Result<Value, String>> {
+    if !app.session.is_dirty() || (command == "file.open" && params.get("path").and_then(Value::as_str).is_none()) {
+        return None;
+    }
+    let (_, pre) = meta(command)?;
+    let params = if params.is_object() { params.clone() } else { json!({}) };
+    app.ui.clip_dialog = Some(ClipDialogDraft { command: command.into(), params, info: Value::Null, error: String::new() });
+    Some(Ok(json!({"dialog": pre})))
 }
 
 /// A request to close the window (Quit, the title bar's close button, the OS): with unsaved
@@ -346,7 +381,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let mut action: Option<&'static str> = None;
     let project_name = app.session.project.name.clone();
     // a never-saved project is saved through the Save dialog
-    let can_save = app.session.path.is_some() || app.hooks.pick_save.is_some();
+    let can_save = app.session.path.is_some() || crate::native_dialogs::FileDialog::SaveProject { name: String::new() }.available(&app.hooks);
     // the title is translated; the window keeps one id whatever the interface language
     let id = egui::Id::new(("clip-dialog", pre));
     egui::Window::new(title).id(id).collapsible(false).resizable(false).default_width(360.0).centered(ctx).show(ctx, |ui| {
@@ -606,7 +641,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 check(ui, &mut elems, pre, p, "maintainPitch", tl!("Maintain Audio Pitch"), true);
                 check(ui, &mut elems, pre, p, "ripple", tl!("Ripple Edit, Shifting Trailing Clips"), true);
             }
-            "file.closeProject" | "app.quit" => {
+            command if is_save_prompt(command) => {
                 ui.label(tlf!("Save changes to “{project_name}” before closing?", project_name));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -671,40 +706,96 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 Err(e) => d.error = e.to_string(),
             }
         }
-        Some("dontSave") | Some("save") => {
-            if action == Some("save") {
-                let saved = if app.session.path.is_some() {
-                    app.session.execute("file.save", json!({})).map(|_| ()).map_err(|e| e.to_string())
-                } else {
-                    app.file_dialog("file.save", &json!({})).map(|_| ())
-                };
-                if let Err(e) = saved {
-                    app.ui.status = e;
-                    app.ui.clip_dialog = None;
-                    return;
-                }
-                // the Save dialog was cancelled: back to the prompt
-                if app.session.is_dirty() {
+        Some("dontSave") => {
+            leave(app, ctx, &d);
+            return;
+        }
+        Some("save") => {
+            if app.session.path.is_some() {
+                // the save failed: the prompt stays, with the reason on the status line, so
+                // nothing is closed or replaced over changes that are not on disk
+                if let Err(e) = app.session.execute("file.save", json!({})) {
+                    app.ui.status = e.to_string();
                     app.ui.clip_dialog = Some(d);
                     return;
                 }
+                leave(app, ctx, &d);
+                return;
             }
-            // Quit ▸ Don't Save discards the changes: closing the project also clears their recovery
-            // snapshot, so the next launch doesn't offer them back
-            let close = d.command != "app.quit" || app.session.is_dirty();
-            if close && let Err(e) = app.session.execute("file.closeProject", json!({"force": true})) {
-                app.ui.status = e.to_string();
-            }
-            if d.command == "app.quit" {
-                app.quit_confirmed = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-            app.ui.clip_dialog = None;
+            save_as_then_leave(app, ctx, d);
             return;
         }
         _ => {}
     }
     app.ui.clip_dialog = Some(d);
+}
+
+/// Save on a never-saved project: the Save dialog, then go on once it is saved. The host's dialog
+/// may answer on a later frame (Linux, and macOS sheets), so going on is part of its answer, not
+/// of this frame; a cancelled dialog shows the prompt again (upstream #2211).
+fn save_as_then_leave(app: &mut FilmcraftApp, ctx: &egui::Context, prompt: ClipDialogDraft) {
+    app.ui.clip_dialog = None;
+    // the project the dialog saves (not one opened, created or closed meanwhile)
+    let epoch = app.session.document_epoch();
+    let name = format!("{}.fcproj", app.session.project.name);
+    let (again, ctx2) = (prompt.clone(), ctx.clone());
+    let r = app.pick(crate::native_dialogs::FileDialog::SaveProject { name }, move |app, paths| {
+        if app.session.document_epoch() != epoch {
+            return Ok(Value::Null);
+        }
+        let Some(path) = paths.into_iter().next() else {
+            // cancelled: the prompt again, unless another one is open now
+            if app.ui.clip_dialog.is_none() {
+                app.ui.clip_dialog = Some(again);
+            }
+            return Ok(Value::Null);
+        };
+        let r = app.session.execute("file.saveAs", json!({"path": path})).map_err(|e| e.to_string());
+        match &r {
+            Ok(_) if !app.session.is_dirty() => leave(app, &ctx2, &again),
+            Ok(_) => app.ui.clip_dialog = Some(again),
+            // the save failed: the prompt stays, with the reason on the status line
+            Err(e) => {
+                app.ui.status = e.clone();
+                app.ui.clip_dialog = Some(again);
+            }
+        }
+        r
+    });
+    // no dialog shown (another one is open): the prompt stays, with the reason
+    if let Err(e) = r {
+        app.ui.status = e;
+        app.ui.clip_dialog = Some(prompt);
+    }
+}
+
+/// Go on after the unsaved-changes prompt (Don't Save, or Save once it saved): Close Project
+/// closes; Quit closes the project if it still has changes (which also clears their recovery
+/// snapshot, so the next launch doesn't offer them back) and the window; New / Demo / Open run
+/// with the prompt's params. A project that fails to open keeps the current one, changes and all.
+fn leave(app: &mut FilmcraftApp, ctx: &egui::Context, prompt: &ClipDialogDraft) {
+    app.ui.clip_dialog = None;
+    match prompt.command.as_str() {
+        "app.quit" => {
+            if app.session.is_dirty()
+                && let Err(e) = app.session.execute("file.closeProject", json!({"force": true}))
+            {
+                app.ui.status = e.to_string();
+            }
+            app.quit_confirmed = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        "file.closeProject" => {
+            if let Err(e) = app.session.execute("file.closeProject", json!({"force": true})) {
+                app.ui.status = e.to_string();
+            }
+        }
+        command => {
+            if let Err(e) = app.session.execute(command, finish(prompt)) {
+                app.ui.status = e.to_string();
+            }
+        }
+    }
 }
 
 /// The parameters sent on OK (dialog-only fields dropped or converted).

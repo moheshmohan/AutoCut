@@ -3996,3 +3996,5 @@
 	Restore Missing Media	Fehlende Medien wiederherstellen
 # File dialogs shown as sheets (macOS); a dialog whose host thread ended without an answer
 	The file dialog could not be shown	Der Dateidialog konnte nicht angezeigt werden
+# New / Demo / Open replacing a project with unsaved changes (an agent's engine.execute is not asked)
+	Unsaved changes to “{name}” were discarded	Nicht gespeicherte Änderungen an „{name}“ wurden verworfen

@@ -478,3 +478,82 @@ fn clip_context_menu_adds_a_marker_at_the_playhead_with_one_undo() {
         assert_eq!(serde_json::to_value(&*d.app().session.project).unwrap(), serde_json::to_value(&*after).unwrap());
     }
 }
+
+/// Upstream #5872: File ▸ New ▸ Project… and Demo Project ask Save / Don't Save / Cancel before
+/// they replace a project with unsaved changes; Cancel keeps it, Don't Save goes on. A clean
+/// project is replaced at once, as before.
+#[test]
+fn new_and_demo_project_ask_before_replacing_unsaved_changes() {
+    let mut d = Driver::new();
+    d.edit();
+    let items = d.app().session.project.items.len();
+    assert_eq!(d.menu("file.newProject")["dialog"], "newProject");
+    assert!(d.has("newProject.save") && d.has("newProject.dontSave") && d.has("newProject.cancel"));
+    d.click("newProject.cancel");
+    assert!(d.app().ui.clip_dialog.is_none());
+    assert!(d.app().session.is_dirty() && d.app().session.project.items.len() == items, "Cancel keeps the project and its changes");
+    d.menu("file.newProject");
+    d.click("newProject.dontSave");
+    assert!(d.app().ui.clip_dialog.is_none());
+    assert!(d.app().session.project.items.is_empty() && !d.app().session.is_dirty(), "Don't Save starts the new project");
+    // clean: no question
+    let r = d.menu("file.openDemoProject");
+    assert!(r.get("dialog").is_none(), "{r}");
+    assert!(d.app().ui.clip_dialog.is_none() && !d.app().session.project.items.is_empty());
+    // dirty again: Demo Project asks too, and Save writes the project before it is replaced
+    let path = std::env::temp_dir().join(format!("fc-new-demo-save-{}.fcproj", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    d.edit();
+    let picked = path.to_string_lossy().into_owned();
+    d.app().hooks.pick_save = Some(Box::new(move |_| Some(picked.clone())));
+    assert_eq!(d.menu("file.openDemoProject")["dialog"], "openDemoProject");
+    d.click("openDemoProject.save");
+    assert!(path.exists(), "saved before the demo replaced it");
+    assert!(d.app().ui.clip_dialog.is_none() && d.app().session.path.is_none() && !d.app().session.is_dirty(), "then the demo opened");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Upstream #5872: Open Recent (and File ▸ Open once a project is chosen) ask before replacing
+/// unsaved changes; the chosen project opens after Don't Save.
+#[test]
+fn open_and_open_recent_ask_before_replacing_unsaved_changes() {
+    let path = std::env::temp_dir().join(format!("fc-open-asks-{}.fcproj", std::process::id()));
+    let mut d = Driver::new();
+    d.exec("file.saveAs", json!({"path": path.to_string_lossy()}));
+    d.exec("file.newProject", json!({"name": "Other"}));
+    d.exec("file.newBin", json!({"name": "Unsaved"}));
+    assert!(d.app().session.is_dirty());
+    // Open Recent
+    let recent = d.app().session.prefs.general.recent_projects.iter().position(|p| *p == path.to_string_lossy()).expect("listed");
+    assert_eq!(d.menu(&format!("file.openRecent.{recent}"))["dialog"], "openProject");
+    assert!(d.has("openProject.save") && d.has("openProject.dontSave") && d.has("openProject.cancel"));
+    d.click("openProject.cancel");
+    assert_eq!(d.app().session.project.name, "Other");
+    // File ▸ Open: the dialog first, then the question
+    let chosen = path.to_string_lossy().into_owned();
+    d.app().hooks.pick_open_project = Some(Box::new(move || Some(chosen.clone())));
+    assert_eq!(d.menu("file.open")["dialog"], "openProject");
+    assert_eq!(d.app().session.project.name, "Other", "nothing replaced before the answer");
+    d.click("openProject.dontSave");
+    assert_eq!(d.app().session.path.as_deref(), Some(path.to_string_lossy().as_ref()), "the chosen project is open");
+    assert!(!d.app().session.is_dirty());
+    let _ = std::fs::remove_file(&path);
+}
+
+/// An agent's `engine.execute` of New / Demo / Open is not asked (a script can't answer a
+/// prompt) and runs as before, but replacing unsaved changes is said: `discardedChanges` in the
+/// answer and the status line.
+#[test]
+fn engine_execute_replaces_without_asking_but_says_what_was_discarded() {
+    let mut d = Driver::new();
+    d.edit();
+    let name = d.app().session.project.name.clone();
+    let r = d.exec("file.newProject", json!({"name": "Scripted"}));
+    assert_eq!(r["discardedChanges"], json!(name), "{r}");
+    assert!(d.app().ui.clip_dialog.is_none(), "no prompt");
+    assert_eq!(d.app().session.project.name, "Scripted");
+    assert!(d.app().ui.status.contains(&name), "{}", d.app().ui.status);
+    // nothing unsaved: nothing said
+    let r = d.exec("file.openDemoProject", json!({}));
+    assert!(r.get("discardedChanges").is_none(), "{r}");
+}
