@@ -105,4 +105,5 @@ they can wait for the re-home; under A they are worth doing by hand:
 - **Mask numbers at `usize::MAX`.** `masks.add` and the object-mask namer take the highest
   `Mask (n)` / `Object (n)` number and add one without a check (`masks.rs`, `object_mask.rs`;
   upstream has the same line). A project whose mask is named `Mask (18446744073709551615)` panics a
-  debug build there; release builds wrap to `Mask (0)`. Not changed here (outside AV405).
+  debug build there; release builds wrap to `Mask (0)`. Not changed here (outside AV405). Fixed
+  14 December as AV350: past the top, a new mask takes the first free number.

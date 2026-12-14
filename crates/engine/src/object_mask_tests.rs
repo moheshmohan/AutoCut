@@ -292,6 +292,24 @@ impl Cuts for NothingThere {
 }
 
 #[test]
+fn a_new_object_mask_after_the_highest_possible_number_takes_the_first_free_one() {
+    // One past `Object (usize::MAX)` overflowed: a panic in a debug build, `Object (0)` in a
+    // release build.
+    let mut e = filmcraft_project::find_effect("opacity").unwrap().instance();
+    let rect = || filmcraft_project::MaskPath::rect(0.0, 0.0, 1.0, 1.0);
+    assert_eq!(new_name(&e, None), "Object (1)");
+    e.masks.push(Mask::new(format!("{OBJECT} ({})", usize::MAX), rect()));
+    assert_eq!(new_name(&e, None), "Object (1)", "the first free number");
+    e.masks.push(Mask::new("Object (1)", rect()));
+    assert_eq!(new_name(&e, None), "Object (2)");
+    e.masks.push(Mask::new("Object (3)", rect()));
+    assert_eq!(new_name(&e, None), "Object (2)", "a gap is filled once the top is taken");
+    e.masks.remove(0);
+    assert_eq!(new_name(&e, None), "Object (4)", "below the top, one past the highest number as before");
+    assert_eq!(new_name(&e, Some(" Mine ")), "Mine");
+}
+
+#[test]
 fn shapes_on_the_grid() {
     let g = Grid::new(512, 256);
     assert_eq!((g.gw, g.gh, g.k, g.w, g.h), (256, 128, 2.0, 512, 256));

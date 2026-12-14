@@ -628,3 +628,24 @@ fn every_project_replacing_path_drops_pending_tracking_jobs() {
     }
     let _ = std::fs::remove_file(&tpl);
 }
+
+#[test]
+fn a_new_mask_after_the_highest_possible_number_takes_the_first_free_one() {
+    // A project may name a mask anything: one past `Mask (usize::MAX)` overflowed (a panic in a
+    // debug build, `Mask (0)` in a release build). The next mask takes the first free number.
+    let (mut s, clip) = demo();
+    let add = |s: &mut Session| s.execute("masks.add", json!({"clip": clip.0, "shape": "ellipse", "center": [960, 540], "size": [300, 300]})).unwrap();
+    assert_eq!(add(&mut s)["name"], "Mask (1)");
+    let top = format!("Mask ({})", usize::MAX);
+    s.execute("masks.set", json!({"clip": clip.0, "mask": 0, "name": top})).unwrap();
+    assert_eq!(add(&mut s)["name"], "Mask (1)", "the first free number");
+    assert_eq!(add(&mut s)["name"], "Mask (2)", "and the next free one after that");
+    let names = |s: &Session| -> Vec<String> {
+        let q = s.active_sequence().unwrap();
+        q.find_item(clip).unwrap().1.effect("opacity").unwrap().masks.iter().map(|m| m.name.clone()).collect()
+    };
+    assert_eq!(names(&s), [top.as_str(), "Mask (1)", "Mask (2)"]);
+    // below the top, one past the highest number as before
+    s.execute("masks.set", json!({"clip": clip.0, "mask": 0, "name": "Mask (7)"})).unwrap();
+    assert_eq!(add(&mut s)["name"], "Mask (8)");
+}

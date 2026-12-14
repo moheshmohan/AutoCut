@@ -658,8 +658,7 @@ fn new_name(e: &filmcraft_project::EffectInstance, name: Option<&str>) -> String
     if let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) {
         return n.chars().take(120).collect();
     }
-    let n = e.masks.iter().filter_map(|m| m.name.strip_prefix("Object (")?.strip_suffix(')')?.parse::<usize>().ok()).max().unwrap_or(0) + 1;
-    format!("{OBJECT} ({n})")
+    crate::masks::next_numbered_name(OBJECT, e.masks.iter().map(|m| m.name.as_str()))
 }
 
 /// A mask's shape at media time `mt` as shares of the clip's picture (`size`).

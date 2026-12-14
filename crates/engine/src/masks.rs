@@ -178,6 +178,20 @@ pub(crate) fn effect_index(effects: &[EffectInstance], v: Option<&Value>, sel: O
     }
 }
 
+/// The name of a new mask beside masks named `names`: `<prefix> (n)`, one past the highest `n` in
+/// use, or, when that would pass the largest number (a project may name its masks anything), the
+/// lowest number not in use.
+pub(crate) fn next_numbered_name<'a>(prefix: &str, names: impl IntoIterator<Item = &'a str>) -> String {
+    let used: std::collections::BTreeSet<usize> =
+        names.into_iter().filter_map(|n| n.strip_prefix(prefix)?.strip_prefix(" (")?.strip_suffix(')')?.parse::<usize>().ok()).collect();
+    let n = match used.last() {
+        None => 1,
+        // past the largest number, the first gap: there are fewer names than numbers
+        Some(top) => top.checked_add(1).or_else(|| (1..=usize::MAX).find(|k| !used.contains(k))).unwrap_or(1),
+    };
+    format!("{prefix} ({n})")
+}
+
 /// Clip pixel size of a track item's source.
 fn source_size(s: &Session, clip: ClipId) -> (f64, f64) {
     let seq = s.active_sequence();
@@ -414,8 +428,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         if e.effect == "motion" {
             return Err(bad("masks.add", "Motion has no masks"));
         }
-        let n = e.masks.iter().filter_map(|m| m.name.strip_prefix("Mask (")?.strip_suffix(')')?.parse::<usize>().ok()).max().unwrap_or(0) + 1;
-        let name = format!("Mask ({n})");
+        let name = next_numbered_name("Mask", e.masks.iter().map(|m| m.name.as_str()));
         let mut mask = Mask::new(name.clone(), path);
         mask.inverted = inverted;
         if sharp {
