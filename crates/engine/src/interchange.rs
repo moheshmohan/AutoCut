@@ -7,10 +7,13 @@ use filmcraft_project::{ItemId, ItemKind, MediaRef};
 
 use crate::{EngineError, Result, Session};
 
+/// File extensions of the interchange documents `file.import` reads (lower case).
+pub const EXTENSIONS: [&str; 7] = ["edl", "xml", "fcpxml", "otio", "aaf", "omf", "omfi"];
+
 /// The interchange format of a file, if it is one (by content, with the extension as a hint).
 pub fn detect(path: &str, bytes: &[u8]) -> Option<Format> {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
-    if !matches!(ext.as_deref(), Some("edl" | "xml" | "fcpxml" | "otio" | "aaf" | "omf" | "omfi")) {
+    if !ext.as_deref().is_some_and(|e| EXTENSIONS.contains(&e)) {
         return None;
     }
     filmcraft_interchange::detect(bytes, ext.as_deref())
@@ -187,6 +190,25 @@ pub fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let (bytes, report) = filmcraft_interchange::export(&resolved, seq, format, &opts).map_err(|e| EngineError::Other(e.to_string()))?;
     s.services.write_file(&path, &bytes).map_err(|e| EngineError::Other(e.to_string()))?;
     Ok(json!({"path": path, "bytes": bytes.len(), "report": report_json(&report)}))
+}
+
+#[cfg(test)]
+mod extension_tests {
+    use super::{EXTENSIONS, detect};
+
+    #[test]
+    fn only_the_listed_extensions_are_read_as_documents() {
+        let edl = b"TITLE: t\nFCM: NON-DROP FRAME\n\n001  AX       V     C        00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00\n";
+        for ext in EXTENSIONS {
+            for path in [format!("cut.{ext}"), format!("/a/b/CUT.{}", ext.to_ascii_uppercase())] {
+                assert_eq!(detect(&path, edl), filmcraft_interchange::detect(edl, Some(ext)), "{path}");
+            }
+        }
+        assert!(detect("cut.edl", edl).is_some(), "an EDL is read");
+        for path in ["cut.mp4", "cut", "", ".", "cut.", "edl", "/a/edl/cut"] {
+            assert!(detect(path, edl).is_none(), "{path:?}");
+        }
+    }
 }
 
 #[cfg(test)]

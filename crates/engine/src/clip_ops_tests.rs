@@ -1409,3 +1409,21 @@ fn a_selection_left_from_a_closed_sequence_copy_never_clears_a_clip_from_the_ori
         assert_eq!(s.project.sequence(original), Some(&before), "{name}: Clear acted on the original through a clip of the copy");
     }
 }
+
+/// Which effects Paste / Remove Attributes treat as the clip's own: added effects, not the
+/// intrinsic ones, graphic layers or what Essential Sound manages; an unknown effect id neither.
+#[test]
+fn attribute_effects_are_the_added_ones() {
+    use crate::clip_ops::is_attribute_effect;
+    use filmcraft_project::find_effect;
+    let blur = find_effect("gaussian_blur").unwrap().instance();
+    assert!(is_attribute_effect(&blur));
+    assert!(!is_attribute_effect(&find_effect("motion").unwrap().instance()));
+    assert!(!is_attribute_effect(&filmcraft_project::graphic::new_text_layer("Hi", filmcraft_geom::Vec2::ZERO, 48.0)));
+    let mut managed = blur.clone();
+    managed.essential = true;
+    assert!(!is_attribute_effect(&managed));
+    let mut unknown = blur;
+    unknown.effect = "no-such-effect".into();
+    assert!(!is_attribute_effect(&unknown));
+}

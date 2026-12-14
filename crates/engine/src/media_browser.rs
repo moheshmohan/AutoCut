@@ -660,7 +660,8 @@ pub fn column_text(e: &Entry, column: &str, probe: Option<&MediaInfo>) -> String
     }
 }
 
-fn format_size(b: u64) -> String {
+/// A byte count as the file lists show it (`2.4 MB`).
+pub fn format_size(b: u64) -> String {
     match b {
         b if b >= 1 << 30 => format!("{:.2} GB", b as f64 / (1u64 << 30) as f64),
         b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),
@@ -835,5 +836,15 @@ mod tests {
         // kept them); they must not collapse to the epoch (reviewer FredApps).
         assert_eq!(format_date(10_000_000_000_000), "318857-05-20 17:46");
         assert_eq!(format_date(u64::MAX), "584554051223-11-09 07:00");
+    }
+
+    #[test]
+    fn format_size_picks_the_unit() {
+        assert_eq!(format_size(0), "0 B");
+        assert_eq!(format_size(1023), "1023 B");
+        assert_eq!(format_size(1024), "1 KB");
+        assert_eq!(format_size(5 << 20), "5.0 MB");
+        assert_eq!(format_size(3 << 30), "3.00 GB");
+        assert_eq!(format_size(u64::MAX), "17179869184.00 GB");
     }
 }

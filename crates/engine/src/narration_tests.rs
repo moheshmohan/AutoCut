@@ -445,6 +445,7 @@ fn natural_voices_are_listed_and_explain_what_is_missing() {
     assert_eq!(v["package"]["id"], "kokoro-82m");
     assert!(v["package"]["size"].as_u64().unwrap() > 300_000_000);
     assert_eq!(v["package"]["available"], cfg!(feature = "neural-voices"));
+    assert_eq!(v["package"]["available"], crate::narration::natural_voices_available(), "the package says what the build can do");
     if !v["package"]["installed"].as_bool().unwrap() {
         let e = s.execute("tts.create", json!({"text": "Hi.", "voice": "kokoro-heart"})).unwrap_err().to_string();
         assert!(e.contains("download") || e.contains("not available"), "{e}");
