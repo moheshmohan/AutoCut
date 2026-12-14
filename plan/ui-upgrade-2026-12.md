@@ -137,23 +137,23 @@ Ids AV400–AV449 are reserved for this plan.
 
 ### Phase U0: prep that pays off whatever is decided (can start after the 13 December lanes merge)
 
-- [ ] **AV400 Agent protocol, both ways.**
+- [x] **AV400 Agent protocol, both ways.**
   - Server: the fork's control channel accepts the `auth` first frame as well as the per-line token, and gains
     `ui.dialog.set|confirm|cancel` over today's dialog drafts (`quickShort`, `dubPack`, `clipDialog`, `menuDialog`).
   - Client: `crates/automation` `bridge.rs` speaks `auth` when the server asks for it.
   - Tests on both sides. Agents and runbooks can then use the new contract against today's app.
-- [ ] **AV401 The agent UI contract.**
+- [x] **AV401 The agent UI contract.**
   - One list (`docs/agent-ui-contract.md`, plus a test that checks every entry against a live harness) of every
     `ui.*` method, `ui.set` key and automation id that runbooks, docs, MCP tools and recipes rely on.
   - The test is what proves parity after a swap.
-- [ ] **AV402 One test binary.** Move `crates/ui-egui/tests/*.rs` (111 binaries) into `tests/it/` modules with a
+- [x] **AV402 One test binary.** Move `crates/ui-egui/tests/*.rs` (111 binaries) into `tests/it/` modules with a
   shared `support.rs`, as upstream did. This saves about 20 GB of test executables and lots of link time per gate.
   Upstream test ports then land as modules.
-- [ ] **AV403 Model/view split for the six large AutoCut surfaces** (Showcase, Templates, Generate Audio,
+- [x] **AV403 Model/view split for the six large AutoCut surfaces** (Showcase, Templates, Generate Audio,
   Destinations, Program tools, TTS).
   - State, command calls and job polling move into egui-free models with unit tests; only drawing stays in the panel.
   - Under C the models move across as they are; under A the panels just get easier to test.
-- [ ] **AV404 i18n gaps.** `generate.rs` and `generate_audio.rs` have no `tl!` (English only); `showcase.rs` has 7. Put
+- [x] **AV404 i18n gaps.** `generate.rs` and `generate_audio.rs` have no `tl!` (English only); `showcase.rs` has 7. Put
   every AutoCut string through the catalogs, so the 905+ keys union into upstream's TSVs mechanically later.
 - [x] **AV405 Engine API catch-up, the non-UI half.** Of the 40–50 engine items upstream's UI expects (`JobKind`,
   `Session::set_agent_settings`, `autosave::Integrations`, `previews::MixOutput`, `export::Report`,
@@ -161,6 +161,26 @@ Ids AV400–AV449 are reserved for this plan.
   on their own, through the normal upstream syncs. List the rest for U3.
   - Done 14 December: the list, what was ported and what waits for U3 (with reasons) are in
     [ui-upgrade-engine-api.md](ui-upgrade-engine-api.md).
+
+**Phase U0 done on 14 December 2026** (local `main`, one full gate before the push):
+- AV400: the control channel takes upstream's `auth` first frame and `ui.dialog.set|confirm|cancel`
+  (Quick Short, Dub Pack, clip dialogs and save prompts, menu dialogs). The per-line token still
+  works, and the bridge falls back to it for 0.16.0. Left out: the challenge pair (upstream's doc has
+  no proof format). The line limit stays 4 MiB (upstream: 1 MiB).
+- AV401: `docs/agent-ui-contract.md` lists 463 names agents rely on; `tests/it/agent_contract.rs`
+  checks 450 of them (13 need a live app or an account).
+- AV402: 109 of the 111 UI test files are one `it` binary (`robustness_ui` and `play_ahead` keep
+  their own process); the same 723 tests run.
+- AV403: models apart from the drawing for Showcase, Templates, Generate Audio, Export mode's
+  Destinations and publishing, Text to Speech, and the Program monitor's Comment, Track Object,
+  Aim 360°, Platform Safe Zones and Object Mask (`crates/ui-egui/src/models/`, with a test that keeps
+  them free of the toolkit).
+- AV404: those panels, plus Generate and Recipes, in all 12 catalogs (AI-assisted, not
+  native-reviewed).
+- AV405: 13 engine items ported, 33 listed for U3 in [ui-upgrade-engine-api.md](ui-upgrade-engine-api.md).
+- Found on the way and fixed: AV349 overlays on Auto Reframe clips, AV350 mask-name overflow,
+  AV351 the per-frame media list, AV352 the Mixer's input meter, AV353 a load-sensitive UI test,
+  AV354 made-up names in tests and docs.
 
 ### Phase U1: wait for a stable point (calendar, not work)
 
