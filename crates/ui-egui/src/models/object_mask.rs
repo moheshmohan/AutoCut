@@ -267,18 +267,19 @@ mod tests {
     #[test]
     fn a_click_runs_the_object_mask_and_a_refused_one_changes_nothing() {
         let (mut s, it, opacity) = demo();
+        let ph = s.playhead();
         let q = s.active_sequence().unwrap();
         let frame = (q.settings.width, q.settings.height);
-        let pl = placement(&s, &it, s.playhead(), &Affine::IDENTITY, frame).unwrap();
+        let pl = placement(&s, &it, ph, &Affine::IDENTITY, frame).unwrap();
         let centre = pl.to_screen.apply(Vec2::new(pl.size.0 / 2.0, pl.size.1 / 2.0));
         // an effect the clip does not have
         let d = ObjectMaskDraft::new(it.id, 999);
-        let e = click(&mut s, &d, &it, s.playhead(), &pl, centre, false, false).unwrap_err();
+        let e = click(&mut s, &d, &it, ph, &pl, centre, false, false).unwrap_err();
         assert!(!e.is_empty());
         // a point that is not a number
-        assert!(click(&mut s, &d, &it, s.playhead(), &pl, Vec2::new(f64::NAN, 0.0), false, false).is_err());
+        assert!(click(&mut s, &d, &it, ph, &pl, Vec2::new(f64::NAN, 0.0), false, false).is_err());
         let d = ObjectMaskDraft::new(it.id, opacity);
-        let (next, status) = click(&mut s, &d, &it, s.playhead(), &pl, centre, false, false).unwrap();
+        let (next, status) = click(&mut s, &d, &it, ph, &pl, centre, false, false).unwrap();
         assert!(next.mask.is_some(), "{next:?}");
         assert_eq!((next.clip, next.effect, next.outside.len()), (it.id.0, opacity, 0));
         assert!(next.inside.len() == 1 && (next.inside[0][0] - 0.5).abs() < 1e-6 && (next.inside[0][1] - 0.5).abs() < 1e-6, "{next:?}");
