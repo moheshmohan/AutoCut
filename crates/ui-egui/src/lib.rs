@@ -2089,6 +2089,14 @@ impl FilmcraftApp {
 
     // ---------------------------------------------------------------- frame
 
+    /// Whether the growing-files watch has something to look at: Settings ▸ Media ▸ Automatically
+    /// refresh growing files is on and the project has a file media item to watch. Asked every
+    /// frame, so it stops at the first such item ([`filmcraft_engine::media_watch::has_media_files`])
+    /// instead of listing and resolving every file, which only a scan needs.
+    pub fn watches_growing_files(&self) -> bool {
+        self.session.prefs.media.refresh_growing_files && filmcraft_engine::media_watch::has_media_files(&self.session.project)
+    }
+
     /// Settings ▸ Media ▸ Automatically refresh growing files: every *Refresh growing files every*
     /// seconds, and as soon as the window comes back to the front (after a render in another app),
     /// stamp the project's media files on a worker thread and read the changed ones again
@@ -2105,14 +2113,13 @@ impl FilmcraftApp {
                 Err(e) => self.toast = Some((e.to_string(), ctx.input(|i| i.time))),
             }
         }
-        let media = &self.session.prefs.media;
-        let (on, every) = (media.refresh_growing_files, f64::from(media.growing_refresh_seconds.max(1)));
+        let every = f64::from(self.session.prefs.media.growing_refresh_seconds.max(1));
         let (last_key, focus_key) = (egui::Id::new("mediaWatch.lastScan"), egui::Id::new("mediaWatch.focused"));
         let now = ctx.input(|i| i.time);
         let focused = ctx.input(|i| i.focused);
         let was_focused: bool = ctx.data(|d| d.get_temp(focus_key)).unwrap_or(focused);
         ctx.data_mut(|d| d.insert_temp(focus_key, focused));
-        if !on || filmcraft_engine::media_watch::media_files(&self.session.project, &self.session.media).is_empty() {
+        if !self.watches_growing_files() {
             return;
         }
         let last: f64 = ctx.data(|d| d.get_temp(last_key)).unwrap_or(f64::NEG_INFINITY);

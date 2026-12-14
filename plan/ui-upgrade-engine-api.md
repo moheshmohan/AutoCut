@@ -99,7 +99,9 @@ they can wait for the re-home; under A they are worth doing by hand:
 - **The Clip Mismatch Warning dialog:** ask on the first clip into an empty sequence and pass
   `matchSequence` (upstream `83841fc74`); then the setting can be listed as wired.
 - **Font menus** call `filmcraft_text::picker_families` (upstream `05eae6e53`), and the per-frame
-  growing-files check calls `media_watch::has_media_files` (upstream `60a9e3b8f`).
+  growing-files check calls `media_watch::has_media_files` (upstream `60a9e3b8f`). The
+  growing-files check was done 14 December as AV351 (a scan still lists the files on the
+  interface thread when it starts, every few seconds; upstream lists them on the worker).
 
 ## Found while making the list
 
