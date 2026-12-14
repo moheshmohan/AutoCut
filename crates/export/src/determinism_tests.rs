@@ -726,3 +726,143 @@ fn max_threads_is_a_setting_of_the_json_interface() {
     assert_eq!(ExportSettings::default().max_threads, 0, "all cores unless asked");
     assert_eq!(serde_json::to_value(&s).unwrap()["maxThreads"], serde_json::json!(2));
 }
+
+// ---------------------------------------------------------------------------------------------
+// MP4 fast start: progress and Stop (job.rs `finish_faststart`, upstream craft-libs 96c232d46a)
+// ---------------------------------------------------------------------------------------------
+
+/// Memory that notes the job's progress at every write while the fast-start move runs (its status
+/// says so), and presses Stop after `stop_after` of those writes.
+struct MoveWatch<'a> {
+    inner: std::io::Cursor<Vec<u8>>,
+    progress: &'a Progress,
+    seen: Vec<(u64, u64, String)>,
+    stop_after: Option<usize>,
+}
+
+impl std::io::Write for MoveWatch<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let status = self.progress.status.lock().unwrap().clone();
+        if status.starts_with("Fast start") {
+            self.seen.push((self.progress.done.load(Ordering::Relaxed), self.progress.total.load(Ordering::Relaxed), status));
+            if self.stop_after.is_some_and(|n| self.seen.len() >= n) {
+                self.progress.cancel.store(true, Ordering::Relaxed);
+            }
+        }
+        self.inner.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl std::io::Read for MoveWatch<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(buf)
+    }
+}
+
+impl std::io::Seek for MoveWatch<'_> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+/// An MP4 writer over `w` holding a little over 3 MiB of PCM, ready to finish.
+fn big_mp4<W: std::io::Read + std::io::Write + std::io::Seek>(w: W) -> filmcraft_isobmff::Mp4Writer<W> {
+    use filmcraft_isobmff::{Brand, Mp4Writer, PcmConfig, SampleEntry, TrackConfig, WriteSample, WriterOptions};
+    let mut m = Mp4Writer::new(w, WriterOptions::new(Brand::Mp4)).unwrap();
+    let pcm = PcmConfig { bits: 16, float: false, big_endian: false, signed: true, channels: 2, sample_rate: 48_000.0 };
+    let t = m.add_track(TrackConfig::new(SampleEntry::pcm(pcm), 48_000)).unwrap();
+    for i in 0..50u32 {
+        let data: Vec<u8> = (0..64 * 1024u32).map(|b| (b.wrapping_mul(7) ^ i) as u8).collect();
+        m.write_sample(t, WriteSample { data: &data, duration: 0, composition_offset: 0, is_sync: true }).unwrap();
+    }
+    m
+}
+
+/// A Progress at the end of the frames of an export of `frames`.
+fn at_the_end(frames: u64) -> Progress {
+    let p = Progress::default();
+    p.total.store(frames, Ordering::Relaxed);
+    p.done.store(frames, Ordering::Relaxed);
+    p
+}
+
+/// While the media moves, the job's bar crosses a share of its own (`total` grows by a twentieth of
+/// the frames, `done` rises through it) and the status counts up to 100 %; afterwards the counts are
+/// the frames again. The file is the one the muxer writes without a reporter.
+#[test]
+fn fast_start_reports_progress_and_writes_the_same_file() {
+    let plain = big_mp4(std::io::Cursor::new(Vec::new())).finish_faststart().unwrap().into_inner();
+    let settings = ExportSettings { format: Format::H264, path: tmp("faststart-progress.mp4"), ..Default::default() };
+    let prog = at_the_end(2000);
+    let w = MoveWatch { inner: std::io::Cursor::new(Vec::new()), progress: &prog, seen: Vec::new(), stop_after: None };
+    let w = crate::job::finish_faststart(big_mp4(w), &settings, &prog).unwrap();
+    assert!(w.inner.get_ref() == &plain, "the progress changes nothing in the file");
+    let seen = &w.seen;
+    assert!(seen.len() >= 4, "{seen:?}");
+    assert!(seen.iter().all(|(_, total, _)| *total == 2100), "the share is a twentieth of the frames: {seen:?}");
+    assert!(seen.windows(2).all(|w| w[1].0 >= w[0].0) && seen.iter().all(|(done, _, _)| (2000..=2100).contains(done)), "{seen:?}");
+    assert!(seen.last().unwrap().0 > seen.first().unwrap().0, "{seen:?}");
+    assert!(seen.iter().any(|(_, _, s)| s.contains("(0%)")) && seen.iter().any(|(_, _, s)| s.contains("(100%)")), "{seen:?}");
+    assert_eq!((prog.done.load(Ordering::Relaxed), prog.total.load(Ordering::Relaxed)), (2000, 2000), "the frame counts again");
+    assert!(!prog.cancel.load(Ordering::Relaxed));
+}
+
+/// Stop during the move: the export is cancelled before the rest of the media moves, the progress
+/// is the frames' again; a part of a batch leaves the progress alone but stops all the same.
+#[test]
+fn fast_start_stops_with_the_job() {
+    let settings = ExportSettings { format: Format::H264, path: tmp("faststart-stop.mp4"), ..Default::default() };
+    let prog = at_the_end(48);
+    let w = MoveWatch { inner: std::io::Cursor::new(Vec::new()), progress: &prog, seen: Vec::new(), stop_after: Some(2) };
+    let r = crate::job::finish_faststart(big_mp4(w), &settings, &prog);
+    assert!(matches!(r, Err(ExportError::Cancelled)), "{:?}", r.err());
+    assert_eq!((prog.done.load(Ordering::Relaxed), prog.total.load(Ordering::Relaxed)), (48, 48));
+
+    let batch = ExportSettings { part_of_batch: true, ..settings.clone() };
+    let prog = at_the_end(48);
+    prog.set_status("Rendering previews");
+    let r = crate::job::finish_faststart(big_mp4(std::io::Cursor::new(Vec::new())), &batch, &prog).unwrap().into_inner();
+    assert!(filmcraft_isobmff::open(r.as_slice()).is_ok());
+    assert_eq!(*prog.status.lock().unwrap(), "Rendering previews", "the caller owns the status");
+    assert_eq!((prog.done.load(Ordering::Relaxed), prog.total.load(Ordering::Relaxed)), (48, 48));
+    prog.cancel.store(true, Ordering::Relaxed);
+    let r = crate::job::finish_faststart(big_mp4(std::io::Cursor::new(Vec::new())), &batch, &prog);
+    assert!(matches!(r, Err(ExportError::Cancelled)), "{:?}", r.err());
+}
+
+/// A stopped export leaves nothing half-written under its name: an MP4 stopped once its file was
+/// begun is gone; a file the caller reserved is emptied; output for a sink never reached the disk.
+#[test]
+fn a_stopped_export_leaves_no_half_written_file() {
+    let s = ExportSettings { format: Format::H264, path: tmp("stopped.mp4"), ..Default::default() };
+    let _ = std::fs::remove_file(&s.path);
+    let (p, seq, m) = project();
+    pool(2).install(|| {
+        let prog = Progress::default();
+        let mut ex = Exporter::new(p, seq, &s, &prog).unwrap();
+        ex.set_batch(4);
+        // past the first interleave group (16 frames): the file is begun
+        while prog.done.load(Ordering::Relaxed) < 20 {
+            assert!(matches!(ex.step(&m, &prog).unwrap(), Step::Progress));
+        }
+        assert!(std::path::Path::new(&s.path).is_file(), "the file was begun");
+        prog.cancel.store(true, Ordering::Relaxed);
+        assert!(matches!(ex.step(&m, &prog), Err(ExportError::Cancelled)));
+    });
+    assert!(!std::path::Path::new(&s.path).exists(), "the half-written file is gone");
+
+    let reserved = tmp("stopped-reserved.mp4");
+    std::fs::write(&reserved, b"half a file").unwrap();
+    let file = std::fs::OpenOptions::new().read(true).write(true).open(&reserved).unwrap();
+    crate::job::discard_output(&ExportSettings { path: reserved.clone(), output_file: Some(Arc::new(file)), ..Default::default() });
+    assert_eq!(std::fs::metadata(&reserved).unwrap().len(), 0, "the reservation stays, empty");
+
+    let other = tmp("stopped-sink.mp4");
+    std::fs::write(&other, b"not ours").unwrap();
+    let sink = OutputSink(Arc::new(|_: &str, _: Vec<u8>| Ok::<(), std::io::Error>(())));
+    crate::job::discard_output(&ExportSettings { path: other.clone(), sink: Some(sink), ..Default::default() });
+    assert_eq!(std::fs::read(&other).unwrap(), b"not ours", "in-memory output touches no file");
+}

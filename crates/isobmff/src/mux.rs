@@ -886,7 +886,18 @@ impl<W: Write + Seek> Mp4Writer<W> {
 
 impl<W: Read + Write + Seek> Mp4Writer<W> {
     /// Finish with `moov` in front of `mdat` ("fast start"): media data is shifted forward in place.
-    pub fn finish_faststart(mut self) -> Result<W> {
+    pub fn finish_faststart(self) -> Result<W> {
+        self.finish_faststart_with_progress(|_, _| true)
+    }
+
+    /// [`finish_faststart`](Self::finish_faststart) that says how far the move of the media in
+    /// front of the `moov` has come, and can be stopped: `progress(moved, total)` in bytes, before
+    /// the first chunk (1 MiB) moves, after each one, and once more with `moved == total` when all
+    /// of it has moved (that answer is not asked: nothing is left to stop). Answering `false`
+    /// before the end stops with [`Error::Stopped`]; the bytes from the start of the file on are
+    /// then no longer a file, and the caller discards them. `total` can be 0. Whatever `progress`
+    /// does, a move it does not stop writes the same bytes as [`finish_faststart`](Self::finish_faststart).
+    pub fn finish_faststart_with_progress(mut self, mut progress: impl FnMut(u64, u64) -> bool) -> Result<W> {
         self.finish_mdat()?;
         let mut moov = self.build_moov(0, false)?;
         let mut force = false;
@@ -905,9 +916,13 @@ impl<W: Read + Write + Seek> Mp4Writer<W> {
         let start = self.pad_pos;
         let end = self.pos;
         let moved_end = advance(end, moov.len())?;
+        let total = end.saturating_sub(start);
         let mut buf = vec![0u8; 1 << 20];
         let mut cur = end;
         while cur > start {
+            if !progress(end - cur, total) {
+                return Err(Error::Stopped);
+            }
             let n = (cur - start).min(buf.len() as u64) as usize;
             cur -= n as u64;
             self.w.seek(SeekFrom::Start(cur))?;
@@ -915,6 +930,8 @@ impl<W: Read + Write + Seek> Mp4Writer<W> {
             self.w.seek(SeekFrom::Start(cur.saturating_add(shift)))?;
             self.w.write_all(&buf[..n])?;
         }
+        // all of it moved: what is left (the `moov`) is not worth stopping for
+        let _ = progress(total, total);
         self.w.seek(SeekFrom::Start(start))?;
         self.w.write_all(&moov)?;
         self.w.seek(SeekFrom::Start(moved_end))?;
@@ -1137,6 +1154,62 @@ mod tests {
                 assert!(f.moov_offset < t.samples[0].offset);
             }
         }
+    }
+
+    /// A file with `mdat` bytes of media written by `Mp4Writer`, finished fast start through
+    /// `finish`.
+    fn faststart_file(mdat: usize, finish: impl FnOnce(Mp4Writer<Cursor<Vec<u8>>>) -> Result<Cursor<Vec<u8>>>) -> Result<Vec<u8>> {
+        let mut w = Mp4Writer::new(Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).unwrap();
+        let v = w.add_track(TrackConfig::new(avc_entry(), 12800)).unwrap();
+        let frame = 64 * 1024;
+        for i in 0..mdat.div_ceil(frame) {
+            let data: Vec<u8> = (0..frame).map(|b| (b * 7 + i * 13) as u8).collect();
+            w.write_sample(v, WriteSample { data: &data, duration: 512, composition_offset: 0, is_sync: i % 10 == 0 }).unwrap();
+        }
+        finish(w).map(Cursor::into_inner)
+    }
+
+    /// The fast-start move reports its progress in bytes (0 first, the whole of it last, rising in
+    /// steps of at most 1 MiB), writes the same file as without a reporter, and stops when the
+    /// reporter says so (upstream craft-libs 96c232d46a).
+    #[test]
+    fn faststart_reports_progress_and_can_be_stopped() {
+        let size = 3 * (1 << 20) + 12_345;
+        let plain = faststart_file(size, |w| w.finish_faststart()).unwrap();
+        let mut seen: Vec<(u64, u64)> = Vec::new();
+        let reported = faststart_file(size, |w| {
+            w.finish_faststart_with_progress(|moved, total| {
+                seen.push((moved, total));
+                true
+            })
+        })
+        .unwrap();
+        assert!(reported == plain, "the progress does not change the file");
+        let total = seen[0].1;
+        assert!(total >= size as u64, "{seen:?}");
+        assert_eq!(seen.first(), Some(&(0, total)));
+        assert_eq!(seen.last(), Some(&(total, total)));
+        assert!(seen.iter().all(|s| s.1 == total));
+        assert!(seen.windows(2).all(|w| w[1].0 > w[0].0 && w[1].0 - w[0].0 <= 1 << 20), "{seen:?}");
+        assert_eq!(seen.len() as u64, total.div_ceil(1 << 20) + 1);
+        let f = crate::open(reported.as_slice()).unwrap();
+        assert!(f.moov_offset < f.tracks[0].samples[0].offset);
+
+        // stopped part of the way: an error that says so, and nothing more is moved
+        let mut calls = 0;
+        let r = faststart_file(size, |w| {
+            w.finish_faststart_with_progress(|_, _| {
+                calls += 1;
+                calls < 3
+            })
+        });
+        assert!(matches!(r, Err(Error::Stopped)), "{:?}", r.as_ref().map(Vec::len));
+        assert_eq!(calls, 3);
+        // stopped before anything moved
+        assert!(matches!(faststart_file(size, |w| w.finish_faststart_with_progress(|_, _| false)), Err(Error::Stopped)));
+        // the answer to the last report does not matter: the move is done
+        let last = faststart_file(size, |w| w.finish_faststart_with_progress(|moved, total| moved < total)).unwrap();
+        assert!(last == plain);
     }
 
     #[test]

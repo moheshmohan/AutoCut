@@ -344,6 +344,71 @@ pub struct Exporter {
     t0: web_time::Instant,
 }
 
+/// The share of the progress bar the fast-start move takes: a twentieth of the frames, at least one.
+fn faststart_share(frames: u64) -> u64 {
+    (frames / 20).max(1)
+}
+
+/// Finish an MP4 with its index in front of the media ([`Mp4Writer::finish_faststart_with_progress`]),
+/// in the job's progress and stopped with it. While the media moves (seconds to minutes for a 4K
+/// export) `total` grows by [`faststart_share`] and `done` crosses that share, and the status says
+/// how much has moved; when the move ends, both are the frame counts again. An export that is part
+/// of a batch leaves the progress to its caller and only stops. A stop is
+/// [`ExportError::Cancelled`]; the file is then no file (see [`discard_output`]).
+pub(crate) fn finish_faststart<W: std::io::Read + std::io::Write + std::io::Seek>(
+    mux: Mp4Writer<W>,
+    settings: &ExportSettings,
+    progress: &Progress,
+) -> Result<W> {
+    let report = !settings.part_of_batch;
+    let (done, total) = (progress.done.load(Ordering::Relaxed), progress.total.load(Ordering::Relaxed));
+    let share = faststart_share(total);
+    // a fraction of `of` as `moved` is of `bytes` (all of it when there is nothing to move)
+    let part = |moved: u64, bytes: u64, of: u64| {
+        if bytes == 0 { of } else { u64::try_from(u128::from(moved.min(bytes)) * u128::from(of) / u128::from(bytes)).unwrap_or(of) }
+    };
+    let mut shown: Option<u64> = None;
+    let r = mux.finish_faststart_with_progress(|moved, bytes| {
+        if report {
+            if shown.is_none() {
+                progress.total.store(total.saturating_add(share), Ordering::Relaxed);
+            }
+            progress.done.store(done.saturating_add(part(moved, bytes, share)), Ordering::Relaxed);
+            let percent = part(moved, bytes, 100);
+            if shown != Some(percent) {
+                shown = Some(percent);
+                progress.set_status(format!("Fast start: moving the media behind its index ({percent}%)"));
+            }
+        }
+        !progress.cancel.load(Ordering::Relaxed)
+    });
+    if report && shown.is_some() {
+        progress.total.store(total, Ordering::Relaxed);
+        progress.done.store(done, Ordering::Relaxed);
+    }
+    match r {
+        Ok(w) => Ok(w),
+        Err(filmcraft_isobmff::Error::Stopped) => Err(ExportError::Cancelled),
+        Err(e) => Err(ExportError::Io(e.to_string())),
+    }
+}
+
+/// A stopped export's container file holds no file (no index, or media half moved): remove it, so
+/// nothing half-written stays under the export's name. A file the caller reserved
+/// ([`ExportSettings::output_file`]) is emptied instead, as the reservation is the caller's;
+/// in-memory output is simply dropped. Call it once the writer is dropped.
+pub(crate) fn discard_output(settings: &ExportSettings) {
+    if settings.sink.is_some() {
+        return;
+    }
+    // (a file that cannot be removed or emptied stays as the stop left it; the job says it stopped)
+    if let Some(file) = &settings.output_file {
+        let _ = file.set_len(0);
+        return;
+    }
+    let _ = std::fs::remove_file(&settings.path);
+}
+
 /// Whether an export is marked as 360° video ([`ExportSettings::vr`]): as asked, or — unset — when
 /// the sequence is 360° (`sequence_360`); only a 2:1 frame (`size`) is (asking for it on another
 /// shape is an error).
@@ -712,6 +777,11 @@ impl Exporter {
     pub fn step(&mut self, sources: &dyn SourceProvider, progress: &Progress) -> Result<Step> {
         if progress.cancel.load(Ordering::Relaxed) {
             self.ahead = None;
+            // the container begun so far is no file: nothing half-written stays under the name
+            let begun = self.mux.take().is_some();
+            if begun {
+                discard_output(&self.settings);
+            }
             return Err(ExportError::Cancelled);
         }
         let _ = filmcraft_media::pending::take();
@@ -774,8 +844,20 @@ impl Exporter {
             None => {
                 let mux = self.mux.take().ok_or_else(|| ExportError::Encode("internal: the container writer was not created".into()))?;
                 // Upload services and progressive players need the MP4 metadata before media.
-                // The muxer relocates data in bounded chunks and adjusts every sample offset.
-                let w = if self.brand == Brand::Mp4 { mux.finish_faststart() } else { mux.finish() }.map_err(|e| ExportError::Io(e.to_string()))?;
+                // The muxer relocates data in bounded chunks and adjusts every sample offset,
+                // reporting how far it is and stopping with the job.
+                let w = if self.brand == Brand::Mp4 {
+                    finish_faststart(mux, &self.settings, progress)
+                } else {
+                    mux.finish().map_err(|e| ExportError::Io(e.to_string()))
+                };
+                let w = match w {
+                    Err(ExportError::Cancelled) => {
+                        discard_output(&self.settings);
+                        return Err(ExportError::Cancelled);
+                    }
+                    w => w?,
+                };
                 (w.finish(&self.settings)?, Vec::new())
             }
         };

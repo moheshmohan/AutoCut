@@ -117,7 +117,9 @@ let bytes = w.finish_faststart()?.into_inner(); // or finish() for moov-at-end
 
 - `Mp4Writer<W: Write + Seek>` streams samples into a single `mdat`. `finish()` appends `moov`.
   `finish_faststart()` (needs `W: Read + Write + Seek`) moves the media data forward in place and writes
-  `moov` before it. If `mdat` goes past 4 GiB the header becomes a large-size header, and chunk offsets
+  `moov` before it; `finish_faststart_with_progress(|moved, total| keep_going)` reports that move in
+  bytes (1 MiB at a time) and stops with `Error::Stopped` when told to, leaving a file the caller
+  discards. If `mdat` goes past 4 GiB the header becomes a large-size header, and chunk offsets
   switch to `co64` when needed. A file begins at the writer's position when `Mp4Writer::new` is called,
   and its chunk offsets count from there, so a file written after other data in the same stream is a
   valid file from its first byte. Every position sum is checked: a writer positioned too close to

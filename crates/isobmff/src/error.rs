@@ -29,6 +29,9 @@ pub enum Error {
     /// Muxer usage error (e.g. invalid track config, bad sample).
     #[error("muxer: {0}")]
     Mux(String),
+    /// The caller stopped the work (the fast-start move's progress answered `false`).
+    #[error("stopped")]
+    Stopped,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

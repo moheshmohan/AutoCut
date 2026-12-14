@@ -26,6 +26,18 @@ reserved-file and memory outputs, I/O errors, encoder fallback and preset
 settings. See [the integration record](../../plan/upstream-sync-2026-11-08.md)
 for validation results and deliberately deferred changes.
 
+## Fast start with progress and Stop, AV397
+
+The fast-start move at the end of an MP4 export (gigabytes for a 4K film) is part of the job's
+progress: while the media moves, `total` grows by a twentieth of the frames (at least one step),
+`done` crosses that share and the status says how much has moved (`Fast start: moving the media
+behind its index (37%)`); when it ends, both are the frame counts again. A part of a batch (render
+previews) leaves the progress to its caller. Stop (`progress.cancel`) stops the move between
+1 MiB chunks. A stopped MP4 or MOV export, during the move or once its file was begun, leaves
+nothing half-written under its name: the file is removed (a caller's reserved `output_file` is
+emptied; sink output never reaches the disk). The file written is the same with or without the
+progress. Muxer: `Mp4Writer::finish_faststart_with_progress` (craft-libs 96c232d46a's capability).
+
 ## Chapters, AV160
 
 The exported sequence's chapter markers become the chapters of an MP4, MOV or M4A file
