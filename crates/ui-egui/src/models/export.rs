@@ -498,9 +498,9 @@ pub fn form(session: &Session, p: &mut Publishing) -> Form {
     let connect_line = connect.as_ref().and(connect_job.as_ref()).map(job_line);
     let fix_offered = preflight.as_ref().is_some_and(|pre| pre["fixable"].is_string() && pre["unfixable"].as_array().is_none_or(Vec::is_empty));
     let why_not = if d.publish_command().is_none() {
-        Some("the Media File is the export itself".to_string())
+        Some(tl!("the Media File is the export itself").to_string())
     } else if !ready {
-        Some(state["why"].as_str().unwrap_or("not connected").to_string())
+        Some(state["why"].as_str().unwrap_or(tl!("not connected")).to_string())
     } else if file.is_none() {
         Some(tl!("Export first, or type the path of a video").to_string())
     } else if preflight.is_none() {
@@ -736,7 +736,7 @@ impl PhotosUpload {
 
     /// The button's automation label: why it is off, or its name.
     pub fn label(&self) -> &str {
-        self.why_not.as_deref().unwrap_or("Upload to Google Photos")
+        self.why_not.as_deref().unwrap_or(tl!("Upload to Google Photos"))
     }
 }
 
@@ -804,12 +804,12 @@ impl YoutubeUpload {
 
     /// Connect a channel's automation label: why it is off, or its name.
     pub fn connect_label(&self) -> &str {
-        self.connect_why.as_deref().unwrap_or("Connect a channel")
+        self.connect_why.as_deref().unwrap_or(tl!("Connect a channel"))
     }
 
     /// Upload to YouTube's automation label: why it is off, or its name.
     pub fn upload_label(&self) -> &str {
-        self.why_not.as_deref().unwrap_or("Upload to YouTube")
+        self.why_not.as_deref().unwrap_or(tl!("Upload to YouTube"))
     }
 }
 

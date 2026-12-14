@@ -1075,6 +1075,12 @@ mod tests {
         out.extend(crate::panels::generate::DEPTH_MOVES.iter().map(|(_, n)| *n));
         out.extend(filmcraft_audio_dsp::music::Mood::ALL.iter().map(|m| m.name()));
         out.extend(filmcraft_audio_dsp::music::Genre::ALL.iter().map(|g| g.name()));
+        // Export mode's destinations and the privacy of an upload
+        out.extend(filmcraft_engine::publish::Destination::ALL.iter().map(|d| d.label()));
+        out.extend(crate::models::export::PRIVACY);
+        // Text to Speech: how a Malayalam script's digits are said, and the languages spoken
+        out.extend(filmcraft_project::NumberStyle::ALL.iter().map(|n| n.label()));
+        out.extend(filmcraft_tts::LANGUAGES.iter().map(|(_, n)| *n));
         out
     }
 
@@ -1082,8 +1088,36 @@ mod tests {
     /// something else elsewhere: (context, English).
     const AUTOCUT_CONTEXTUAL: [(&str, &str); 4] = [("sound effect", "Pop"), ("music genre", "Pop"), ("music stem", "Bass"), ("depth move", "Still")];
 
+    /// Names Text to Speech translates in a context: the vocal pitches and emotions ("Low", "Calm"
+    /// mean other things elsewhere), the sampling temperature (not a colour's) and the language
+    /// spoken (not the interface's).
+    fn tts_contextual() -> Vec<(&'static str, &'static str)> {
+        let mut out: Vec<(&'static str, &'static str)> = Vec::new();
+        out.extend(filmcraft_project::VocalPitch::ALL.iter().map(|p| ("vocal pitch", p.label())));
+        out.extend(filmcraft_project::Delivery::ALL.iter().map(|d| ("speech emotion", d.label())));
+        out.extend([("sampling", "Temperature"), ("speech", "Language")]);
+        out
+    }
+
+    /// The strings AutoCut added to Export mode's own panel (its other strings are upstream's).
+    const AUTOCUT_EXPORT_MODE: [&str; 12] = [
+        "Last export: {file}",
+        "Upload to Google Photos",
+        "Default channel",
+        "Connect a channel",
+        "Upload to YouTube",
+        "Open in Google Photos",
+        "Open on YouTube",
+        "Bit depth",
+        "Video is VR",
+        "CEA-608 and CEA-708 closed captions in the video stream, from the first enabled caption track.",
+        "All Intra",
+        "Every frame a keyframe",
+    ];
+
     /// AutoCut's own panels (Showcase, Templates and Save as Template, Generate, Generate Audio,
-    /// Recipes) are in all twelve catalogs: every string they draw and the names of their choices.
+    /// Recipes, Text to Speech, Export mode's Destinations, publishing and uploads) are in all
+    /// twelve catalogs: every string they draw and the names of their choices.
     #[test]
     fn autocut_panels_are_translated_everywhere() {
         let mut strings = Vec::new();
@@ -1096,16 +1130,25 @@ mod tests {
             include_str!("../panels/generate_audio.rs"),
             include_str!("../models/generate_audio.rs"),
             include_str!("../panels/recipes.rs"),
+            include_str!("../panels/tts.rs"),
+            include_str!("../models/tts.rs"),
+            include_str!("../panels/destinations.rs"),
+            include_str!("../models/export.rs"),
         ] {
             tl_literals(text).iter().for_each(|s| push(&mut strings, s));
         }
+        let export_mode = tl_literals(include_str!("../panels/export_mode.rs"));
+        for s in AUTOCUT_EXPORT_MODE {
+            assert!(export_mode.iter().any(|l| l == s), "{s:?} is no longer in Export mode");
+            push(&mut strings, s);
+        }
         autocut_panel_names().iter().for_each(|s| push(&mut strings, s));
         strings.retain(|s| !AUTOCUT_CONTEXTUAL.iter().any(|(_, t)| t == s));
-        assert!(strings.len() >= 300, "{} strings", strings.len());
+        assert!(strings.len() >= 450, "{} strings", strings.len());
         for lang in Language::ALL.into_iter().filter(|l| *l != Language::En) {
             let missing: Vec<&String> = strings.iter().filter(|s| !lang.has(s)).collect();
             assert!(missing.is_empty(), "{}: {} missing: {missing:?}", lang.code(), missing.len());
-            for (ctx, text) in AUTOCUT_CONTEXTUAL {
+            for (ctx, text) in AUTOCUT_CONTEXTUAL.into_iter().chain(tts_contextual()) {
                 assert!(lang.catalog().and_then(|c| c.contextual(ctx, text)).is_some(), "{}: {ctx:?} {text:?}", lang.code());
             }
         }

@@ -4444,3 +4444,157 @@ music genre	Pop	Pop
 	Object Mask: click the thing in the Program monitor	Maska objekta: klikni predmet u programskom monitoru
 	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Klikni predmet u programskom monitoru; Shift+klik dodaje, Option+klik oduzima; zatim prati masku njenim dugmadima za praćenje
 	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Maskiranje objekta (vidi Napredak); Shift+klik dodaje, Option+klik oduzima
+# AutoCut: Text to Speech, Export mode's Destinations, publishing and uploads
+	Default channel	Zadani kanal
+	Uploading… {pct}%	Otpremanje… {pct}%
+	Connected	Povezano
+	Not available	Nije dostupno
+	Not connected	Nije povezano
+	Connect a channel	Poveži kanal
+	Connect	Poveži
+	Publish Reel	Objavi Reel
+	Upload to YouTube	Otpremi na YouTube
+	Export first, or type the path of a video	Prvo izvezi ili upiši putanju do videa
+	Check the file first	Prvo provjeri datoteku
+	Fix what the check found first	Prvo ispravi ono što je provjera pronašla
+	Publishing…	Objavljuje se…
+	Finish the sign-in in your browser	Završi prijavu u pregledniku
+	{n} problem(s) to fix before publishing	Problema za ispravku prije objave: {n}
+	Ready to publish, with {n} warning(s)	Spremno za objavu, upozorenja: {n}
+	Ready to publish	Spremno za objavu
+	Upload failed: {e}	Otpremanje nije uspjelo: {e}
+	Uploaded to Google Photos	Otpremljeno na Google Photos
+	Uploading {file} to Google Photos	Otprema se {file} na Google Photos
+	Uploaded to YouTube	Otpremljeno na YouTube
+	Pick the channel in Google's account chooser in your browser	Odaberi kanal u Googleovom biraču računa u pregledniku
+	Uploading {file} to YouTube	Otprema se {file} na YouTube
+	16-bit half float	16-bitni pokretni zarez (polovična preciznost)
+	32-bit float	32-bitni pokretni zarez
+	Embed in Output File	Ugradi u izlaznu datoteku
+	Caption	Tekst objave
+	Also show it in the profile grid	Prikaži i u mreži profila
+	Cover frame at	Naslovni kadar na
+	The file's name	Naziv datoteke
+	Tags	Oznake
+	Privacy	Privatnost
+	File to publish	Datoteka za objavu
+	Use the last export	Koristi posljednji izvoz
+	Check	Provjeri
+	Export a Fixed Copy	Izvezi ispravljenu kopiju
+	Open it	Otvori
+	the Media File is the export itself	medijska datoteka je sam izvoz
+	not connected	nije povezano
+	Share to feed	Podijeli u feedu
+	robots, expo	roboti, izložba
+	Every frame a keyframe	Svaka sličica je ključna
+	Open in Google Photos	Otvori u Google Photos
+	Open on YouTube	Otvori na YouTubeu
+	Last export: {file}	Posljednji izvoz: {file}
+	private	privatno
+	unlisted	samo putem linka
+	public	javno
+	YouTube	YouTube
+	YouTube Short	YouTube Short
+	Instagram Reel	Instagram Reel
+	Bit depth	Dubina bita
+	Video is VR	Video je VR
+	CEA-608 and CEA-708 closed captions in the video stream, from the first enabled caption track.	Skriveni titlovi CEA-608 i CEA-708 u video toku, iz prve uključene trake titlova.
+	every sentence heard clearly	sve rečenice se jasno čuju
+	{n} sentence(s) not heard clearly after retakes: listen, or read it again with another take	rečenica koje se ni nakon ponavljanja ne čuju jasno: {n}; preslušaj ih ili ih ponovo pročitaj drugim snimkom
+	not heard back: {reason}	nije provjereno slušanjem: {reason}
+	no Malayalam speech model	nema govornog modela za malajalam
+	Preview: {c}	Preslušavanje: {c}
+	Narration added on {track}	Naracija je dodana na {track}
+	Narration updated	Naracija je ažurirana
+	Synthesizing narration…	Sintetizuje se naracija…
+	Text to Speech: {e}	Tekst u govor: {e}
+	Cloned voice ready: {v}	Klonirani glas je spreman: {v}
+	Cloning model installed	Model za kloniranje je instaliran
+	Voice cloning failed: {e}	Kloniranje glasa nije uspjelo: {e}
+	Natural voices installed	Prirodni glasovi su instalirani
+	Download of the natural voices failed: {e}	Preuzimanje prirodnih glasova nije uspjelo: {e}
+	Select a clip with the voice to clone	Odaberi klip s glasom koji treba klonirati
+	Cloning voice {name}…	Klonira se glas {name}…
+	{name} (download)	{name} (za preuzimanje)
+	Cloned · natural ({model}) · {steps} steps, guidance {cfg}	Klonirani · prirodni ({model}) · koraka: {steps}, vođenje {cfg}
+	Cloned · timbre only (OpenVoice) through {voice}	Klonirani · samo boja glasa (OpenVoice), osnovni glas: {voice}
+	a natural voice	prirodni glas
+	This voice reads plainly: natural cloned voices speak with an emotion	Ovaj glas čita neutralno: s emocijom govore samo prirodni klonirani glasovi
+	How the line is spoken: in Malayalam the voice reads after its own recording of that emotion (its voice style), with the emotion's temperature, emphasis and speed	Kako se rečenica izgovara: na malajalamu glas čita prema vlastitom snimku te emocije (svom stilu glasa), s temperaturom, naglašavanjem i brzinom te emocije
+	How the line is spoken: warm, excited, amazed…	Kako se rečenica izgovara: toplo, uzbuđeno, zadivljeno…
+	References: main only	Reference: samo main
+	References: main, {styles}	Reference: main, {styles}
+	{emotion} reads after the {style} one	{emotion}: čita se prema referenci {style}
+	Emphasis	Naglašavanje
+	Expressiveness	Izražajnost
+	How free the reading is: lower is steadier and flatter, higher livelier and riskier (1 is the model's own)	Koliko je čitanje slobodno: niže je stabilnije i ravnije, više živahnije i rizičnije (1 je vrijednost samog modela)
+	How closely the voice follows the words and its style reference (guidance; 2 is the model's own)	Koliko vjerno glas prati riječi i referencu stila (vođenje; 2 je vrijednost samog modela)
+	Speaking speed on top of the pace (1 is the natural rate)	Brzina govora povrh tempa (1 je prirodna brzina)
+	The pitch range after the voice reads it: above 1 livelier (questions rise, stressed syllables lift), below 1 flatter (1 leaves the reading as it is)	Raspon visine tona nakon čitanja: iznad 1 živahnije (pitanja se penju, naglašeni slogovi se podižu), ispod 1 ravnije (1 ostavlja čitanje kakvo jeste)
+	{name} (emotion's preset)	{name} (predložak emocije)
+	the cloning model	model za kloniranje
+	Download {name}? {size}, once.	Preuzeti {name}? {size}, jednom.
+	From {source}. Licence: {license}. Every file is checked against a pinned SHA-256.	Izvor: {source}. Licenca: {license}. Svaka datoteka se provjerava prema fiksnom SHA-256.
+	Working…	Radi se…
+	Clone from selected clip	Kloniraj iz odabranog klipa
+	Download cloning model ({size})…	Preuzmi model za kloniranje ({size})…
+	Download the natural voices? {mb} MB, once.	Preuzeti prirodne glasove? {mb} MB, jednom.
+	From {source} and github.com/cmusphinx/cmudict (pronunciations). Licence: {license}. Every file is checked against a pinned SHA-256.	Izvor: {source} i github.com/cmusphinx/cmudict (izgovor). Licenca: {license}. Svaka datoteka se provjerava prema fiksnom SHA-256.
+	Download natural voices ({mb} MB)…	Preuzmi prirodne glasove ({mb} MB)…
+	Editing the selected narration	Uređuje se odabrana naracija
+	New narration	Nova naracija
+	Your cloned voices	Vlastiti klonirani glasovi
+	Natural voices	Prirodni glasovi
+	Basic voices (built in)	Osnovni glasovi (ugrađeni)
+	Clone a voice	Kloniraj glas
+	Natural: your accent and rhythm	Prirodno: naglasak i ritam govornika
+	Fast: timbre only	Brzo: samo boja glasa
+	VoxCPM speaks directly in the cloned voice: timbre, accent, rhythm and delivery.	VoxCPM govori direktno kloniranim glasom: boja glasa, naglasak, ritam i izvedba.
+	A natural Kokoro voice re-voiced into the cloned timbre (OpenVoice). Faster; the accent and rhythm stay Kokoro's.	Prirodni Kokoro glas presnimljen u kloniranu boju glasa (OpenVoice). Brže; naglasak i ritam ostaju od Kokoro glasa.
+	Cloning engine	Pogon za kloniranje
+	Cloning model	Model za kloniranje
+	Uses the speech in the selected clip (3 s or more). The timbre is copied; the accent and rhythm are the natural voice's.	Koristi govor iz odabranog klipa (3 s ili više). Kopira se boja glasa; naglasak i ritam su od prirodnog glasa.
+	Uses the best 10–25 s of speech in the selected clip. The voice speaks with your timbre, accent and rhythm; a clear recording works best.	Koristi najboljih 10–25 s govora iz odabranog klipa. Glas govori bojom glasa, naglaskom i ritmom govornika; najbolje radi jasan snimak.
+	Name, e.g. My voice	Naziv, npr. „Moj glas”
+	Cloned voice name	Naziv kloniranog glasa
+	This is my voice, or the speaker agreed to it being cloned	Ovo je moj glas ili je govornik pristao na kloniranje
+	Consent to clone	Pristanak na kloniranje
+	Download	Preuzmi
+	Download cloning model	Preuzmi model za kloniranje
+	Natural voices need a one-time download.	Prirodne glasove treba jednom preuzeti.
+	Download natural voices	Preuzmi prirodne glasove
+	Hear this voice	Poslušaj ovaj glas
+	Vocal pitch	Visina glasa
+	Emotion	Emocija
+	Pace	Tempo
+	Numbers	Brojevi
+	How digits are said in Malayalam: years, prices and numbers from 100 up in English words (2021: twenty twenty-one), as Malayali creators say them, or every number in Malayalam words	Kako se cifre izgovaraju na malajalamu: godine, cijene i brojevi od 100 naviše engleskim riječima (2021: twenty twenty-one), kako ih izgovaraju malajalski autori, ili svaki broj riječima na malajalamu
+	Voice style	Stil glasa
+	Add a style reference with `filmcraft-cli voice style set` (tts.voiceStyles): an excited or calm stretch of the speaker's own Malayalam. A style without one reads after the nearest the voice has (amazed → excited → conversational, dramatic → calm → warm), else the main reference.	Dodaj referencu stila naredbom `filmcraft-cli voice style set` (tts.voiceStyles): uzbuđen ili miran odlomak govornikovog vlastitog govora na malajalamu. Stil bez reference čita se prema najbližem koji glas ima (amazed → excited → conversational, dramatic → calm → warm), inače prema glavnoj referenci.
+	Use the emotion's preset	Koristi predložak emocije
+	Insert tag	Umetni oznaku
+	[excited] … [calm] … switch the voice style for the sentences after the tag; [plain] goes back; [breath] is a short pause of room tone. Tags are not read aloud.	[excited] … [calm] … mijenjaju stil glasa za rečenice nakon oznake; [plain] vraća obično čitanje; [breath] je kratka pauza sa zvukom prostorije. Oznake se ne čitaju naglas.
+	Insert style tag	Umetni oznaku stila
+	Add pause inserts [pause 1s]. Change the number for a longer or shorter pause, e.g. [pause 500ms] or [pause 2s].	„Dodaj pauzu” umeće [pause 1s]. Promijeni broj za dužu ili kraću pauzu, npr. [pause 500ms] ili [pause 2s].
+	Add pause	Dodaj pauzu
+	Type what you want the voice to say	Upiši šta glas treba reći
+	Synthesizing…	Sintetizuje se…
+	Add to timeline	Dodaj na vremensku liniju
+	English words	Engleskim riječima
+	Malayalam words	Riječima na malajalamu
+	English (United States)	Engleski (SAD)
+vocal pitch	Extra low	Vrlo niska
+vocal pitch	Low	Niska
+vocal pitch	Default	Zadano
+vocal pitch	High	Visoka
+vocal pitch	Extra high	Vrlo visoka
+speech emotion	Plain	Neutralno
+speech emotion	Conversational	Razgovorno
+speech emotion	Warm	Toplo
+speech emotion	Excited	Uzbuđeno
+speech emotion	Amazed	Zadivljeno
+speech emotion	Curious	Radoznalo
+speech emotion	Calm	Mirno
+speech emotion	Dramatic	Dramatično
+sampling	Temperature	Temperatura
+speech	Language	Jezik

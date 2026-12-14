@@ -804,8 +804,8 @@ fn video_section(ui: &mut egui::Ui, reg: &mut Reg, s: &mut ExportSettings, t: &T
                         s.h264_profile = o[i];
                     }
                 });
-                row(ui, t, "All Intra", |ui| {
-                    check(ui, reg, "export.video.intraOnly", &mut s.h264_intra_only, "Every frame a keyframe");
+                row(ui, t, tl!("All Intra"), |ui| {
+                    check(ui, reg, "export.video.intraOnly", &mut s.h264_intra_only, tl!("Every frame a keyframe"));
                 });
                 row(ui, t, tl!("Level"), |ui| {
                     let levels: [Option<u8>; 13] =

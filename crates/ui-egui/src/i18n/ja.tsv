@@ -4999,3 +4999,117 @@ music genre	Pop	ポップ
 	A {w} × {h} box on {name}	{name} 上の {w} × {h} の枠
 	{n} open	未解決 {n} 件
 	Comment {id} saved to the review inbox	コメント {id} をレビューの受信箱に保存しました
+# AutoCut: Text to Speech, Export mode's Destinations, publishing and uploads
+	16-bit half float	16 ビット半精度浮動小数点
+	32-bit float	32 ビット浮動小数点
+	the Media File is the export itself	メディアファイルは書き出したファイルそのものです
+	not connected	未接続
+	Share to feed	フィードにも共有
+	robots, expo	ロボット, エキスポ
+	All Intra	オールイントラ
+	Every frame a keyframe	すべてのフレームをキーフレームにする
+	private	非公開
+	unlisted	限定公開
+	public	公開
+	YouTube	YouTube
+	YouTube Short	YouTube Short
+	Instagram Reel	Instagram リール
+	Bit depth	ビット深度
+	every sentence heard clearly	すべての文がはっきり聞き取れました
+	{n} sentence(s) not heard clearly after retakes: listen, or read it again with another take	取り直し後もはっきり聞き取れない文が {n} 件あります。聞いて確かめるか、別のテイクで読み直してください
+	not heard back: {reason}	聞き取り未確認: {reason}
+	no Malayalam speech model	マラヤーラム語の音声認識モデルがありません
+	Preview: {c}	プレビュー: {c}
+	Narration added on {track}	{track} にナレーションを追加しました
+	Narration updated	ナレーションを更新しました
+	Synthesizing narration…	ナレーションを合成中…
+	Text to Speech: {e}	テキスト読み上げ: {e}
+	Cloned voice ready: {v}	クローン音声の準備ができました: {v}
+	Cloning model installed	クローン用モデルをインストールしました
+	Voice cloning failed: {e}	音声のクローンに失敗しました: {e}
+	Natural voices installed	自然な音声をインストールしました
+	Download of the natural voices failed: {e}	自然な音声のダウンロードに失敗しました: {e}
+	Select a clip with the voice to clone	クローンする声が入ったクリップを選択してください
+	Cloning voice {name}…	音声 {name} をクローン中…
+	{name} (download)	{name} (ダウンロード)
+	Cloned · natural ({model}) · {steps} steps, guidance {cfg}	クローン · 自然 ({model}) · {steps} ステップ、ガイダンス {cfg}
+	Cloned · timbre only (OpenVoice) through {voice}	クローン · 声質のみ (OpenVoice)、{voice} 経由
+	a natural voice	自然な音声
+	This voice reads plainly: natural cloned voices speak with an emotion	この音声は感情を付けずに読み上げます。感情を込めて話せるのは自然なクローン音声だけです
+	How the line is spoken: in Malayalam the voice reads after its own recording of that emotion (its voice style), with the emotion's temperature, emphasis and speed	文の話し方: マラヤーラム語では、その感情で録音した本人の音声 (ボイススタイル) を手本に、感情ごとの温度・強調・速度で読み上げます
+	How the line is spoken: warm, excited, amazed…	文の話し方: 温かく、興奮して、驚いて…
+	References: main only	参照: main のみ
+	References: main, {styles}	参照: main、{styles}
+	{emotion} reads after the {style} one	{emotion} は {style} の参照を手本に読み上げます
+	Emphasis	強調
+	Expressiveness	抑揚
+	How free the reading is: lower is steadier and flatter, higher livelier and riskier (1 is the model's own)	読み方の自由度: 低いほど安定して平板に、高いほど生き生きしますが崩れやすくなります (1 はモデル本来の値)
+	How closely the voice follows the words and its style reference (guidance; 2 is the model's own)	音声が文章とスタイルの参照にどれだけ忠実に従うか (ガイダンス。2 はモデル本来の値)
+	Speaking speed on top of the pace (1 is the natural rate)	ペースに加えて掛ける話す速さ (1 は自然な速さ)
+	The pitch range after the voice reads it: above 1 livelier (questions rise, stressed syllables lift), below 1 flatter (1 leaves the reading as it is)	読み上げた後の声の高さの幅: 1 より上で生き生きと (疑問文は上がり、強勢のある音節が持ち上がる)、1 より下で平板に (1 は読み上げをそのままにします)
+	{name} (emotion's preset)	{name} (感情のプリセット)
+	the cloning model	クローン用モデル
+	Download {name}? {size}, once.	{name} をダウンロードしますか？ {size}、1 回だけです。
+	From {source}. Licence: {license}. Every file is checked against a pinned SHA-256.	入手元 {source}。ライセンス: {license}。すべてのファイルを固定の SHA-256 で検証します。
+	Working…	処理中…
+	Clone from selected clip	選択したクリップからクローン
+	Download cloning model ({size})…	クローン用モデルをダウンロード ({size})…
+	Download the natural voices? {mb} MB, once.	自然な音声をダウンロードしますか？ {mb} MB、1 回だけです。
+	From {source} and github.com/cmusphinx/cmudict (pronunciations). Licence: {license}. Every file is checked against a pinned SHA-256.	入手元 {source} と github.com/cmusphinx/cmudict (発音)。ライセンス: {license}。すべてのファイルを固定の SHA-256 で検証します。
+	Download natural voices ({mb} MB)…	自然な音声をダウンロード ({mb} MB)…
+	Editing the selected narration	選択したナレーションを編集中
+	New narration	新しいナレーション
+	Your cloned voices	自分のクローン音声
+	Natural voices	自然な音声
+	Basic voices (built in)	基本音声 (内蔵)
+	Clone a voice	音声をクローン
+	Natural: your accent and rhythm	自然: 自分のアクセントとリズム
+	Fast: timbre only	高速: 声質のみ
+	VoxCPM speaks directly in the cloned voice: timbre, accent, rhythm and delivery.	VoxCPM がクローンした声で直接話します。声質、アクセント、リズム、話し方まで再現します。
+	A natural Kokoro voice re-voiced into the cloned timbre (OpenVoice). Faster; the accent and rhythm stay Kokoro's.	Kokoro の自然な音声を、クローンした声質に変換します (OpenVoice)。より高速ですが、アクセントとリズムは Kokoro のままです。
+	Cloning engine	クローンエンジン
+	Cloning model	クローン用モデル
+	Uses the speech in the selected clip (3 s or more). The timbre is copied; the accent and rhythm are the natural voice's.	選択したクリップの音声を使います (3 s 以上)。声質をコピーし、アクセントとリズムは自然な音声のものになります。
+	Uses the best 10–25 s of speech in the selected clip. The voice speaks with your timbre, accent and rhythm; a clear recording works best.	選択したクリップから最も良い 10–25 s の音声を使います。声質、アクセント、リズムまで本人のとおりに話します。クリアな録音ほどうまくいきます。
+	Name, e.g. My voice	名前 (例: 自分の声)
+	Cloned voice name	クローン音声の名前
+	This is my voice, or the speaker agreed to it being cloned	自分の声である、または話者がクローンに同意しています
+	Consent to clone	クローンへの同意
+	Download cloning model	クローン用モデルをダウンロード
+	Natural voices need a one-time download.	自然な音声は最初に 1 回ダウンロードが必要です。
+	Download natural voices	自然な音声をダウンロード
+	Hear this voice	この音声を試聴
+	Vocal pitch	声の高さ
+	Emotion	感情
+	Pace	ペース
+	Numbers	数字
+	How digits are said in Malayalam: years, prices and numbers from 100 up in English words (2021: twenty twenty-one), as Malayali creators say them, or every number in Malayalam words	マラヤーラム語での数字の読み方: マラヤーリのクリエイターのように年・価格・100 以上の数を英語で読む (2021: twenty twenty-one) か、すべての数をマラヤーラム語で読むか
+	Voice style	ボイススタイル
+	Add a style reference with `filmcraft-cli voice style set` (tts.voiceStyles): an excited or calm stretch of the speaker's own Malayalam. A style without one reads after the nearest the voice has (amazed → excited → conversational, dramatic → calm → warm), else the main reference.	`filmcraft-cli voice style set` (tts.voiceStyles) でスタイルの参照を追加します。話者本人のマラヤーラム語の、興奮した部分や落ち着いた部分です。参照のないスタイルは、その音声にある最も近いスタイルを手本に読み上げ (amazed → excited → conversational、dramatic → calm → warm)、それもなければ main の参照を使います。
+	Use the emotion's preset	感情のプリセットを使用
+	Insert tag	タグを挿入
+	[excited] … [calm] … switch the voice style for the sentences after the tag; [plain] goes back; [breath] is a short pause of room tone. Tags are not read aloud.	[excited] … [calm] … はタグ以降の文のボイススタイルを切り替えます。[plain] で元に戻り、[breath] はルームトーンの短い間です。タグは読み上げられません。
+	Insert style tag	スタイルタグを挿入
+	Add pause inserts [pause 1s]. Change the number for a longer or shorter pause, e.g. [pause 500ms] or [pause 2s].	「間を追加」で [pause 1s] を挿入します。数値を変えると間を長くも短くもできます (例: [pause 500ms]、[pause 2s])。
+	Add pause	間を追加
+	Type what you want the voice to say	話させたい内容を入力してください
+	Synthesizing…	合成中…
+	Add to timeline	タイムラインに追加
+	English words	英語で読む
+	Malayalam words	マラヤーラム語で読む
+	English (United States)	英語 (米国)
+vocal pitch	Extra low	とても低い
+vocal pitch	Low	低い
+vocal pitch	Default	標準
+vocal pitch	High	高い
+vocal pitch	Extra high	とても高い
+speech emotion	Plain	プレーン
+speech emotion	Conversational	会話調
+speech emotion	Warm	温かい
+speech emotion	Excited	興奮
+speech emotion	Amazed	驚き
+speech emotion	Curious	好奇心
+speech emotion	Calm	穏やか
+speech emotion	Dramatic	ドラマチック
+sampling	Temperature	温度
+speech	Language	言語

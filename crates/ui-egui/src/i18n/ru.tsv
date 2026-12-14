@@ -4439,3 +4439,157 @@ music genre	Pop	Поп
 	Object Mask: click the thing in the Program monitor	Маска объекта: щёлкните объект в мониторе программы
 	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Щёлкните объект в мониторе программы; Shift+щелчок — добавить, Option+щелчок — убрать; затем отслеживайте маску её кнопками отслеживания
 	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Создаётся маска объекта (см. «Прогресс»); Shift+щелчок — добавить, Option+щелчок — убрать
+# AutoCut: Text to Speech, Export mode's Destinations, publishing and uploads
+	Default channel	Канал по умолчанию
+	Uploading… {pct}%	Загрузка… {pct}%
+	Connected	Подключено
+	Not available	Недоступно
+	Not connected	Не подключено
+	Connect a channel	Подключить канал
+	Connect	Подключить
+	Publish Reel	Опубликовать Reel
+	Upload to YouTube	Загрузить на YouTube
+	Export first, or type the path of a video	Сначала выполните экспорт или введите путь к видео
+	Check the file first	Сначала проверьте файл
+	Fix what the check found first	Сначала исправьте то, что нашла проверка
+	Publishing…	Публикация…
+	Finish the sign-in in your browser	Завершите вход в браузере
+	{n} problem(s) to fix before publishing	Проблем, которые нужно исправить перед публикацией: {n}
+	Ready to publish, with {n} warning(s)	Готово к публикации, предупреждений: {n}
+	Ready to publish	Готово к публикации
+	Upload failed: {e}	Не удалось загрузить: {e}
+	Uploaded to Google Photos	Загружено в Google Photos
+	Uploading {file} to Google Photos	Загрузка {file} в Google Photos
+	Uploaded to YouTube	Загружено на YouTube
+	Pick the channel in Google's account chooser in your browser	Выберите канал в окне выбора аккаунта Google в браузере
+	Uploading {file} to YouTube	Загрузка {file} на YouTube
+	16-bit half float	16 бит с плавающей точкой (половинная точность)
+	32-bit float	32 бит с плавающей точкой
+	Embed in Output File	Встроить в выходной файл
+	Caption	Подпись
+	Also show it in the profile grid	Показывать также в сетке профиля
+	Cover frame at	Кадр обложки на
+	The file's name	Имя файла
+	Tags	Теги
+	Privacy	Доступ
+	File to publish	Файл для публикации
+	Use the last export	Использовать последний экспорт
+	Check	Проверить
+	Export a Fixed Copy	Экспортировать исправленную копию
+	Open it	Открыть
+	the Media File is the export itself	медиафайл — это сам экспорт
+	not connected	не подключено
+	Share to feed	Поделиться в ленте
+	robots, expo	роботы, выставка
+	Every frame a keyframe	Каждый кадр ключевой
+	Open in Google Photos	Открыть в Google Photos
+	Open on YouTube	Открыть на YouTube
+	Last export: {file}	Последний экспорт: {file}
+	private	закрытый доступ
+	unlisted	доступ по ссылке
+	public	открытый доступ
+	YouTube	YouTube
+	YouTube Short	YouTube Short
+	Instagram Reel	Instagram Reel
+	Bit depth	Глубина цвета
+	Video is VR	Видео в формате VR
+	CEA-608 and CEA-708 closed captions in the video stream, from the first enabled caption track.	Скрытые субтитры CEA-608 и CEA-708 в видеопотоке из первой включённой дорожки субтитров.
+	every sentence heard clearly	все предложения звучат разборчиво
+	{n} sentence(s) not heard clearly after retakes: listen, or read it again with another take	предложений, неразборчивых и после повторов: {n}; прослушайте их или озвучьте заново другим дублем
+	not heard back: {reason}	не проверено на слух: {reason}
+	no Malayalam speech model	нет речевой модели для малаялам
+	Preview: {c}	Прослушивание: {c}
+	Narration added on {track}	Озвучивание добавлено на {track}
+	Narration updated	Озвучивание обновлено
+	Synthesizing narration…	Синтез озвучивания…
+	Text to Speech: {e}	Синтез речи: {e}
+	Cloned voice ready: {v}	Клонированный голос готов: {v}
+	Cloning model installed	Модель клонирования установлена
+	Voice cloning failed: {e}	Не удалось клонировать голос: {e}
+	Natural voices installed	Естественные голоса установлены
+	Download of the natural voices failed: {e}	Не удалось скачать естественные голоса: {e}
+	Select a clip with the voice to clone	Выберите клип с голосом для клонирования
+	Cloning voice {name}…	Клонирование голоса {name}…
+	{name} (download)	{name} (нужно скачать)
+	Cloned · natural ({model}) · {steps} steps, guidance {cfg}	Клон · естественный ({model}) · шагов: {steps}, следование {cfg}
+	Cloned · timbre only (OpenVoice) through {voice}	Клон · только тембр (OpenVoice) через {voice}
+	a natural voice	естественный голос
+	This voice reads plainly: natural cloned voices speak with an emotion	Этот голос читает нейтрально: с эмоцией говорят только естественные клонированные голоса
+	How the line is spoken: in Malayalam the voice reads after its own recording of that emotion (its voice style), with the emotion's temperature, emphasis and speed	Как произносится реплика: на малаялам голос читает по образцу собственной записи этой эмоции (своего стиля голоса), с температурой, акцентированием и скоростью этой эмоции
+	How the line is spoken: warm, excited, amazed…	Как произносится реплика: тепло, взволнованно, изумлённо…
+	References: main only	Образцы: только main
+	References: main, {styles}	Образцы: main, {styles}
+	{emotion} reads after the {style} one	{emotion}: читается по образцу {style}
+	Emphasis	Акцентирование
+	Expressiveness	Выразительность
+	How free the reading is: lower is steadier and flatter, higher livelier and riskier (1 is the model's own)	Насколько свободно чтение: ниже — ровнее и монотоннее, выше — живее и рискованнее (1 — значение самой модели)
+	How closely the voice follows the words and its style reference (guidance; 2 is the model's own)	Насколько точно голос следует словам и образцу стиля (следование; 2 — значение самой модели)
+	Speaking speed on top of the pace (1 is the natural rate)	Скорость речи поверх темпа (1 — естественная скорость)
+	The pitch range after the voice reads it: above 1 livelier (questions rise, stressed syllables lift), below 1 flatter (1 leaves the reading as it is)	Диапазон высоты тона после чтения: больше 1 — живее (вопросы звучат с подъёмом, ударные слоги выделяются), меньше 1 — ровнее (1 оставляет чтение как есть)
+	{name} (emotion's preset)	{name} (пресет эмоции)
+	the cloning model	модель клонирования
+	Download {name}? {size}, once.	Скачать {name}? {size}, один раз.
+	From {source}. Licence: {license}. Every file is checked against a pinned SHA-256.	Источник: {source}. Лицензия: {license}. Каждый файл проверяется по закреплённому SHA-256.
+	Working…	Выполняется…
+	Clone from selected clip	Клонировать из выбранного клипа
+	Download cloning model ({size})…	Скачать модель клонирования ({size})…
+	Download the natural voices? {mb} MB, once.	Скачать естественные голоса? {mb} MB, один раз.
+	From {source} and github.com/cmusphinx/cmudict (pronunciations). Licence: {license}. Every file is checked against a pinned SHA-256.	Источник: {source} и github.com/cmusphinx/cmudict (произношения). Лицензия: {license}. Каждый файл проверяется по закреплённому SHA-256.
+	Download natural voices ({mb} MB)…	Скачать естественные голоса ({mb} MB)…
+	Editing the selected narration	Редактирование выбранного озвучивания
+	New narration	Новое озвучивание
+	Your cloned voices	Ваши клонированные голоса
+	Natural voices	Естественные голоса
+	Basic voices (built in)	Базовые голоса (встроенные)
+	Clone a voice	Клонировать голос
+	Natural: your accent and rhythm	Естественно: ваш акцент и ритм
+	Fast: timbre only	Быстро: только тембр
+	VoxCPM speaks directly in the cloned voice: timbre, accent, rhythm and delivery.	VoxCPM говорит сразу клонированным голосом: тембр, акцент, ритм и подача.
+	A natural Kokoro voice re-voiced into the cloned timbre (OpenVoice). Faster; the accent and rhythm stay Kokoro's.	Естественный голос Kokoro, переозвученный клонированным тембром (OpenVoice). Быстрее; акцент и ритм остаются от Kokoro.
+	Cloning engine	Движок клонирования
+	Cloning model	Модель клонирования
+	Uses the speech in the selected clip (3 s or more). The timbre is copied; the accent and rhythm are the natural voice's.	Использует речь из выбранного клипа (3 s или больше). Копируется тембр; акцент и ритм — от естественного голоса.
+	Uses the best 10–25 s of speech in the selected clip. The voice speaks with your timbre, accent and rhythm; a clear recording works best.	Использует лучшие 10–25 s речи из выбранного клипа. Голос говорит вашим тембром, с вашим акцентом и ритмом; лучше всего подходит чистая запись.
+	Name, e.g. My voice	Название, например «Мой голос»
+	Cloned voice name	Название клонированного голоса
+	This is my voice, or the speaker agreed to it being cloned	Это мой голос, или говорящий согласился на его клонирование
+	Consent to clone	Согласие на клонирование
+	Download	Скачать
+	Download cloning model	Скачать модель клонирования
+	Natural voices need a one-time download.	Естественные голоса нужно один раз скачать.
+	Download natural voices	Скачать естественные голоса
+	Hear this voice	Прослушать этот голос
+	Vocal pitch	Высота голоса
+	Emotion	Эмоция
+	Pace	Темп
+	Numbers	Числа
+	How digits are said in Malayalam: years, prices and numbers from 100 up in English words (2021: twenty twenty-one), as Malayali creators say them, or every number in Malayalam words	Как произносятся цифры на малаялам: годы, цены и числа от 100 — английскими словами (2021: twenty twenty-one), как их называют авторы-малаяли, или все числа — словами на малаялам
+	Voice style	Стиль голоса
+	Add a style reference with `filmcraft-cli voice style set` (tts.voiceStyles): an excited or calm stretch of the speaker's own Malayalam. A style without one reads after the nearest the voice has (amazed → excited → conversational, dramatic → calm → warm), else the main reference.	Добавьте образец стиля командой `filmcraft-cli voice style set` (tts.voiceStyles): взволнованный или спокойный фрагмент собственной речи говорящего на малаялам. Стиль без образца читается по ближайшему из имеющихся у голоса (amazed → excited → conversational, dramatic → calm → warm), иначе по основному образцу.
+	Use the emotion's preset	Использовать пресет эмоции
+	Insert tag	Вставить тег
+	[excited] … [calm] … switch the voice style for the sentences after the tag; [plain] goes back; [breath] is a short pause of room tone. Tags are not read aloud.	[excited] … [calm] … меняют стиль голоса для предложений после тега; [plain] возвращает обычное чтение; [breath] — короткая пауза с фоном помещения. Теги не читаются вслух.
+	Insert style tag	Вставить тег стиля
+	Add pause inserts [pause 1s]. Change the number for a longer or shorter pause, e.g. [pause 500ms] or [pause 2s].	«Добавить паузу» вставляет [pause 1s]. Измените число, чтобы пауза была длиннее или короче, например [pause 500ms] или [pause 2s].
+	Add pause	Добавить паузу
+	Type what you want the voice to say	Введите, что должен сказать голос
+	Synthesizing…	Синтез…
+	Add to timeline	Добавить на таймлайн
+	English words	Английскими словами
+	Malayalam words	Словами на малаялам
+	English (United States)	Английский (США)
+vocal pitch	Extra low	Очень низкая
+vocal pitch	Low	Низкая
+vocal pitch	Default	По умолчанию
+vocal pitch	High	Высокая
+vocal pitch	Extra high	Очень высокая
+speech emotion	Plain	Нейтрально
+speech emotion	Conversational	Разговорно
+speech emotion	Warm	Тепло
+speech emotion	Excited	Взволнованно
+speech emotion	Amazed	Изумлённо
+speech emotion	Curious	С любопытством
+speech emotion	Calm	Спокойно
+speech emotion	Dramatic	Драматично
+sampling	Temperature	Температура
+speech	Language	Язык

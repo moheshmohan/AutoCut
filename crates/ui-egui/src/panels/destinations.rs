@@ -120,7 +120,7 @@ pub fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         if let Some(c) = &f.connect {
             let b = ui.add_enabled(c.enabled, egui::Button::new(c.label()));
             let b = if c.why.is_empty() { b } else { b.on_disabled_hover_text(&c.why) };
-            app.auto.add_response("export.publish.connect", &b, if c.why.is_empty() { "Connect" } else { &c.why });
+            app.auto.add_response("export.publish.connect", &b, if c.why.is_empty() { tl!("Connect") } else { &c.why });
             if b.clicked() {
                 click = Some(Click::Connect);
             }
@@ -137,28 +137,28 @@ pub fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             Destination::InstagramReel => {
                 ui.label(egui::RichText::new(tl!("Caption")).color(t.text_dim).size(12.0));
                 let r = ui.add(egui::TextEdit::multiline(&mut form.caption).desired_rows(4).desired_width(f32::INFINITY));
-                auto.add("export.publish.caption", r.rect, "Caption");
+                auto.add("export.publish.caption", r.rect, tl!("Caption"));
                 let (count, over) = model::caption_count(&form.caption);
                 let r = ui.label(egui::RichText::new(&count).size(11.0).color(if over { t.danger } else { t.text_faint }));
                 auto.add("export.publish.captionCount", r.rect, &count);
                 let r = ui.checkbox(&mut form.share_to_feed, tl!("Also show it in the profile grid"));
-                auto.add("export.publish.shareToFeed", r.rect, "Share to feed");
+                auto.add("export.publish.shareToFeed", r.rect, tl!("Share to feed"));
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(tl!("Cover frame at")).color(t.text_dim).size(12.0));
                     let r = ui.add(egui::DragValue::new(&mut form.cover_seconds).range(0.0..=model::MAX_COVER_SECONDS).speed(0.1).suffix(" s"));
-                    auto.add("export.publish.coverSeconds", r.rect, "Cover frame at");
+                    auto.add("export.publish.coverSeconds", r.rect, tl!("Cover frame at"));
                 });
             }
             _ => {
                 ui.label(egui::RichText::new(tl!("Title")).color(t.text_dim).size(12.0));
                 let r = ui.add(egui::TextEdit::singleline(&mut form.title).hint_text(tl!("The file's name")).desired_width(f32::INFINITY));
-                auto.add("export.publish.title", r.rect, "Title");
+                auto.add("export.publish.title", r.rect, tl!("Title"));
                 ui.label(egui::RichText::new(tl!("Description")).color(t.text_dim).size(12.0));
                 let r = ui.add(egui::TextEdit::multiline(&mut form.description).desired_rows(3).desired_width(f32::INFINITY));
-                auto.add("export.publish.description", r.rect, "Description");
+                auto.add("export.publish.description", r.rect, tl!("Description"));
                 ui.label(egui::RichText::new(tl!("Tags")).color(t.text_dim).size(12.0));
-                let r = ui.add(egui::TextEdit::singleline(&mut form.tags).hint_text("robots, expo").desired_width(f32::INFINITY));
-                auto.add("export.publish.tags", r.rect, "Tags");
+                let r = ui.add(egui::TextEdit::singleline(&mut form.tags).hint_text(tl!("robots, expo")).desired_width(f32::INFINITY));
+                auto.add("export.publish.tags", r.rect, tl!("Tags"));
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(tl!("Privacy")).color(t.text_dim).size(12.0));
                     let r = egui::ComboBox::from_id_salt("export.publish.privacy").selected_text(crate::i18n::t(&form.privacy)).show_ui(ui, |ui| {
@@ -211,14 +211,14 @@ pub fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         // the pre-flight
         ui.horizontal(|ui| {
             let b = ui.add_enabled(f.can_check(), egui::Button::new(tl!("Check")));
-            auto.add_response("export.publish.check", &b, "Check");
+            auto.add_response("export.publish.check", &b, tl!("Check"));
             if b.clicked() {
                 click = Some(Click::Check);
             }
             // offered only when a copy can mend every failure (not a length or a shape)
             if f.fix_offered {
                 let b = ui.add_enabled(f.can_fix(), egui::Button::new(tl!("Export a Fixed Copy")));
-                auto.add_response("export.publish.fix", &b, "Export a Fixed Copy");
+                auto.add_response("export.publish.fix", &b, tl!("Export a Fixed Copy"));
                 if b.clicked() && f.file.is_some() {
                     click = Some(Click::Fix);
                 }

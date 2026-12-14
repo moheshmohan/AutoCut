@@ -4452,3 +4452,155 @@ music genre	Pop	Pop
 	Object Mask: click the thing in the Program monitor	Masker Objek: klik bendanya di monitor Program
 	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Klik bendanya di monitor Program; Shift+klik untuk menambah, Option+klik untuk mengurangi; lalu lacak masker dengan tombol pelacaknya
 	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Membuat masker objek (lihat Kemajuan); Shift+klik untuk menambah, Option+klik untuk mengurangi
+# AutoCut: Text to Speech, Export mode's Destinations, publishing and uploads
+	Default channel	Kanal bawaan
+	Uploading… {pct}%	Mengunggah… {pct}%
+	Connected	Terhubung
+	Not available	Tidak tersedia
+	Not connected	Tidak terhubung
+	Connect a channel	Hubungkan kanal
+	Connect	Hubungkan
+	Publish Reel	Terbitkan Reel
+	Upload to YouTube	Unggah ke YouTube
+	Export first, or type the path of a video	Ekspor dulu, atau ketik jalur video
+	Check the file first	Periksa berkas dulu
+	Fix what the check found first	Perbaiki dulu temuan pemeriksaan
+	Publishing…	Menerbitkan…
+	Finish the sign-in in your browser	Selesaikan proses masuk di peramban Anda
+	{n} problem(s) to fix before publishing	{n} masalah harus diperbaiki sebelum diterbitkan
+	Ready to publish, with {n} warning(s)	Siap diterbitkan, dengan {n} peringatan
+	Ready to publish	Siap diterbitkan
+	Upload failed: {e}	Unggahan gagal: {e}
+	Uploaded to Google Photos	Diunggah ke Google Photos
+	Uploading {file} to Google Photos	Mengunggah {file} ke Google Photos
+	Uploaded to YouTube	Diunggah ke YouTube
+	Pick the channel in Google's account chooser in your browser	Pilih kanal di pemilih akun Google pada peramban Anda
+	Uploading {file} to YouTube	Mengunggah {file} ke YouTube
+	16-bit half float	16 bit titik mengambang (presisi setengah)
+	32-bit float	32 bit titik mengambang
+	Caption	Keterangan
+	Also show it in the profile grid	Tampilkan juga di kisi profil
+	Cover frame at	Bingkai sampul pada
+	The file's name	Nama berkas
+	Tags	Tag
+	Privacy	Privasi
+	File to publish	Berkas yang akan diterbitkan
+	Use the last export	Gunakan ekspor terakhir
+	Check	Periksa
+	Export a Fixed Copy	Ekspor Salinan yang Diperbaiki
+	Open it	Buka
+	the Media File is the export itself	Berkas Media adalah hasil ekspor itu sendiri
+	not connected	tidak terhubung
+	Share to feed	Bagikan ke feed
+	robots, expo	robot, pameran
+	All Intra	Semua intra
+	Every frame a keyframe	Setiap bingkai adalah bingkai kunci
+	Open in Google Photos	Buka di Google Photos
+	Open on YouTube	Buka di YouTube
+	Last export: {file}	Ekspor terakhir: {file}
+	private	pribadi
+	unlisted	tidak publik
+	public	publik
+	YouTube	YouTube
+	YouTube Short	YouTube Short
+	Instagram Reel	Instagram Reel
+	Bit depth	Kedalaman bit
+	every sentence heard clearly	setiap kalimat terdengar jelas
+	{n} sentence(s) not heard clearly after retakes: listen, or read it again with another take	{n} kalimat tidak terdengar jelas setelah diulang: dengarkan, atau bacakan ulang dengan versi lain
+	not heard back: {reason}	tidak didengarkan ulang: {reason}
+	no Malayalam speech model	tidak ada model ucapan bahasa Malayalam
+	Preview: {c}	Pratinjau: {c}
+	Narration added on {track}	Narasi ditambahkan di {track}
+	Narration updated	Narasi diperbarui
+	Synthesizing narration…	Menyintesis narasi…
+	Text to Speech: {e}	Teks ke Ucapan: {e}
+	Cloned voice ready: {v}	Suara kloning siap: {v}
+	Cloning model installed	Model kloning terpasang
+	Voice cloning failed: {e}	Kloning suara gagal: {e}
+	Natural voices installed	Suara alami terpasang
+	Download of the natural voices failed: {e}	Unduhan suara alami gagal: {e}
+	Select a clip with the voice to clone	Pilih klip yang berisi suara untuk dikloning
+	Cloning voice {name}…	Mengkloning suara {name}…
+	{name} (download)	{name} (unduh)
+	Cloned · natural ({model}) · {steps} steps, guidance {cfg}	Kloning · alami ({model}) · {steps} langkah, panduan {cfg}
+	Cloned · timbre only (OpenVoice) through {voice}	Kloning · hanya timbre (OpenVoice) melalui {voice}
+	a natural voice	suara alami
+	This voice reads plainly: natural cloned voices speak with an emotion	Suara ini membaca secara netral: suara kloning alami berbicara dengan emosi
+	How the line is spoken: in Malayalam the voice reads after its own recording of that emotion (its voice style), with the emotion's temperature, emphasis and speed	Cara baris diucapkan: dalam bahasa Malayalam, suara mengikuti rekamannya sendiri untuk emosi itu (gaya suaranya), dengan temperatur, penekanan, dan kecepatan emosi tersebut
+	How the line is spoken: warm, excited, amazed…	Cara baris diucapkan: hangat, bersemangat, takjub…
+	References: main only	Referensi: hanya main
+	References: main, {styles}	Referensi: main, {styles}
+	{emotion} reads after the {style} one	{emotion} mengikuti referensi {style}
+	Emphasis	Penekanan
+	Expressiveness	Ekspresivitas
+	How free the reading is: lower is steadier and flatter, higher livelier and riskier (1 is the model's own)	Seberapa bebas pembacaannya: lebih rendah lebih stabil dan datar, lebih tinggi lebih hidup dan berisiko (1 adalah nilai bawaan model)
+	How closely the voice follows the words and its style reference (guidance; 2 is the model's own)	Seberapa dekat suara mengikuti kata-kata dan referensi gayanya (panduan; 2 adalah nilai bawaan model)
+	Speaking speed on top of the pace (1 is the natural rate)	Kecepatan bicara di atas tempo (1 adalah laju alami)
+	The pitch range after the voice reads it: above 1 livelier (questions rise, stressed syllables lift), below 1 flatter (1 leaves the reading as it is)	Rentang nada setelah suara membacanya: di atas 1 lebih hidup (pertanyaan naik, suku kata bertekanan terangkat), di bawah 1 lebih datar (1 membiarkan pembacaan apa adanya)
+	{name} (emotion's preset)	{name} (preset emosi)
+	the cloning model	model kloning
+	Download {name}? {size}, once.	Unduh {name}? {size}, sekali saja.
+	From {source}. Licence: {license}. Every file is checked against a pinned SHA-256.	Dari {source}. Lisensi: {license}. Setiap berkas diperiksa dengan SHA-256 yang ditetapkan.
+	Working…	Memproses…
+	Clone from selected clip	Kloning dari klip terpilih
+	Download cloning model ({size})…	Unduh model kloning ({size})…
+	Download the natural voices? {mb} MB, once.	Unduh suara alami? {mb} MB, sekali saja.
+	From {source} and github.com/cmusphinx/cmudict (pronunciations). Licence: {license}. Every file is checked against a pinned SHA-256.	Dari {source} dan github.com/cmusphinx/cmudict (pelafalan). Lisensi: {license}. Setiap berkas diperiksa dengan SHA-256 yang ditetapkan.
+	Download natural voices ({mb} MB)…	Unduh suara alami ({mb} MB)…
+	Editing the selected narration	Mengedit narasi terpilih
+	New narration	Narasi baru
+	Your cloned voices	Suara kloning Anda
+	Natural voices	Suara alami
+	Basic voices (built in)	Suara dasar (bawaan)
+	Clone a voice	Kloning suara
+	Natural: your accent and rhythm	Alami: aksen dan ritme Anda
+	Fast: timbre only	Cepat: hanya timbre
+	VoxCPM speaks directly in the cloned voice: timbre, accent, rhythm and delivery.	VoxCPM berbicara langsung dengan suara kloning: timbre, aksen, ritme, dan cara penyampaian.
+	A natural Kokoro voice re-voiced into the cloned timbre (OpenVoice). Faster; the accent and rhythm stay Kokoro's.	Suara alami Kokoro yang diubah ke timbre kloning (OpenVoice). Lebih cepat; aksen dan ritmenya tetap milik Kokoro.
+	Cloning engine	Mesin kloning
+	Cloning model	Model kloning
+	Uses the speech in the selected clip (3 s or more). The timbre is copied; the accent and rhythm are the natural voice's.	Menggunakan ucapan di klip terpilih (3 s atau lebih). Timbre disalin; aksen dan ritmenya milik suara alami.
+	Uses the best 10–25 s of speech in the selected clip. The voice speaks with your timbre, accent and rhythm; a clear recording works best.	Menggunakan 10–25 s ucapan terbaik di klip terpilih. Suara berbicara dengan timbre, aksen, dan ritme Anda; rekaman yang jernih memberi hasil terbaik.
+	Name, e.g. My voice	Nama, mis. Suara saya
+	Cloned voice name	Nama suara kloning
+	This is my voice, or the speaker agreed to it being cloned	Ini suara saya, atau pembicaranya setuju suaranya dikloning
+	Consent to clone	Persetujuan kloning
+	Download	Unduh
+	Download cloning model	Unduh model kloning
+	Natural voices need a one-time download.	Suara alami perlu diunduh sekali.
+	Download natural voices	Unduh suara alami
+	Hear this voice	Dengarkan suara ini
+	Vocal pitch	Nada suara
+	Emotion	Emosi
+	Pace	Tempo
+	Numbers	Angka
+	How digits are said in Malayalam: years, prices and numbers from 100 up in English words (2021: twenty twenty-one), as Malayali creators say them, or every number in Malayalam words	Cara angka diucapkan dalam bahasa Malayalam: tahun, harga, dan angka mulai 100 dengan kata bahasa Inggris (2021: twenty twenty-one), seperti yang diucapkan kreator Malayali, atau setiap angka dengan kata bahasa Malayalam
+	Voice style	Gaya suara
+	Add a style reference with `filmcraft-cli voice style set` (tts.voiceStyles): an excited or calm stretch of the speaker's own Malayalam. A style without one reads after the nearest the voice has (amazed → excited → conversational, dramatic → calm → warm), else the main reference.	Tambahkan referensi gaya dengan `filmcraft-cli voice style set` (tts.voiceStyles): potongan rekaman bersemangat atau tenang dari pembicara itu sendiri dalam bahasa Malayalam. Gaya tanpa referensi mengikuti yang terdekat yang dimiliki suara (amazed → excited → conversational, dramatic → calm → warm), atau referensi main jika tidak ada.
+	Use the emotion's preset	Gunakan preset emosi
+	Insert tag	Sisipkan tag
+	[excited] … [calm] … switch the voice style for the sentences after the tag; [plain] goes back; [breath] is a short pause of room tone. Tags are not read aloud.	[excited] … [calm] … mengganti gaya suara untuk kalimat setelah tag; [plain] kembali ke semula; [breath] adalah jeda singkat berisi suara ruangan. Tag tidak dibacakan.
+	Insert style tag	Sisipkan tag gaya
+	Add pause inserts [pause 1s]. Change the number for a longer or shorter pause, e.g. [pause 500ms] or [pause 2s].	Tambah jeda menyisipkan [pause 1s]. Ubah angkanya untuk jeda yang lebih panjang atau lebih pendek, mis. [pause 500ms] atau [pause 2s].
+	Add pause	Tambah jeda
+	Type what you want the voice to say	Ketik apa yang ingin diucapkan suara
+	Synthesizing…	Menyintesis…
+	Add to timeline	Tambahkan ke linimasa
+	English words	Kata bahasa Inggris
+	Malayalam words	Kata bahasa Malayalam
+	English (United States)	Inggris (Amerika Serikat)
+vocal pitch	Extra low	Sangat rendah
+vocal pitch	Low	Rendah
+vocal pitch	Default	Bawaan
+vocal pitch	High	Tinggi
+vocal pitch	Extra high	Sangat tinggi
+speech emotion	Plain	Netral
+speech emotion	Conversational	Percakapan
+speech emotion	Warm	Hangat
+speech emotion	Excited	Bersemangat
+speech emotion	Amazed	Takjub
+speech emotion	Curious	Penasaran
+speech emotion	Calm	Tenang
+speech emotion	Dramatic	Dramatis
+sampling	Temperature	Temperatur
+speech	Language	Bahasa

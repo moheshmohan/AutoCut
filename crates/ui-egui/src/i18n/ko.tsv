@@ -4473,3 +4473,155 @@ music genre	Pop	팝
 	Object Mask: click the thing in the Program monitor	객체 마스크: 프로그램 모니터에서 대상을 클릭하세요
 	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	프로그램 모니터에서 대상을 클릭하세요. Shift+클릭으로 추가하고 Option+클릭으로 제외한 다음, 마스크의 추적 버튼으로 마스크를 추적하세요
 	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	객체 마스크를 만드는 중(진행 상황 참조). Shift+클릭으로 추가, Option+클릭으로 제외
+# AutoCut: Text to Speech, Export mode's Destinations, publishing and uploads
+	Default channel	기본 채널
+	Uploading… {pct}%	업로드 중… {pct}%
+	Connected	연결됨
+	Not available	사용할 수 없음
+	Not connected	연결 안 됨
+	Connect a channel	채널 연결
+	Connect	연결
+	Publish Reel	릴스 게시
+	Upload to YouTube	YouTube에 업로드
+	Export first, or type the path of a video	먼저 내보내거나 영상 경로를 입력하세요
+	Check the file first	먼저 파일을 확인하세요
+	Fix what the check found first	먼저 확인에서 찾은 문제를 고치세요
+	Publishing…	게시하는 중…
+	Finish the sign-in in your browser	브라우저에서 로그인을 마치세요
+	{n} problem(s) to fix before publishing	게시하기 전에 고칠 문제 {n}개
+	Ready to publish, with {n} warning(s)	게시 준비됨, 경고 {n}개
+	Ready to publish	게시 준비됨
+	Upload failed: {e}	업로드 실패: {e}
+	Uploaded to Google Photos	Google Photos에 업로드했습니다
+	Uploading {file} to Google Photos	{file}을(를) Google Photos에 업로드하는 중
+	Uploaded to YouTube	YouTube에 업로드했습니다
+	Pick the channel in Google's account chooser in your browser	브라우저의 Google 계정 선택 화면에서 채널을 고르세요
+	Uploading {file} to YouTube	{file}을(를) YouTube에 업로드하는 중
+	16-bit half float	16비트 반정밀도 부동 소수점
+	32-bit float	32비트 부동 소수점
+	Caption	캡션
+	Also show it in the profile grid	프로필 그리드에도 표시
+	Cover frame at	커버 프레임 위치
+	The file's name	파일 이름
+	Tags	태그
+	Privacy	공개 상태
+	File to publish	게시할 파일
+	Use the last export	마지막 내보내기 사용
+	Check	확인
+	Export a Fixed Copy	수정한 사본 내보내기
+	Open it	열기
+	the Media File is the export itself	미디어 파일은 내보낸 파일 그 자체입니다
+	not connected	연결 안 됨
+	Share to feed	피드에도 공유
+	robots, expo	로봇, 엑스포
+	All Intra	올 인트라
+	Every frame a keyframe	모든 프레임을 키프레임으로
+	Open in Google Photos	Google Photos에서 열기
+	Open on YouTube	YouTube에서 열기
+	Last export: {file}	마지막 내보내기: {file}
+	private	비공개
+	unlisted	일부 공개
+	public	공개
+	YouTube	YouTube
+	YouTube Short	YouTube Short
+	Instagram Reel	Instagram 릴스
+	Bit depth	비트 심도
+	every sentence heard clearly	모든 문장이 또렷하게 들립니다
+	{n} sentence(s) not heard clearly after retakes: listen, or read it again with another take	다시 읽은 뒤에도 또렷하게 들리지 않는 문장 {n}개: 들어 보거나 다른 테이크로 다시 읽으세요
+	not heard back: {reason}	다시 들어 확인하지 못함: {reason}
+	no Malayalam speech model	말라얄람어 음성 모델 없음
+	Preview: {c}	미리보기: {c}
+	Narration added on {track}	{track}에 내레이션을 추가했습니다
+	Narration updated	내레이션을 업데이트했습니다
+	Synthesizing narration…	내레이션을 합성하는 중…
+	Text to Speech: {e}	텍스트 음성 변환: {e}
+	Cloned voice ready: {v}	복제한 목소리 준비됨: {v}
+	Cloning model installed	복제 모델 설치됨
+	Voice cloning failed: {e}	목소리 복제 실패: {e}
+	Natural voices installed	자연스러운 목소리 설치됨
+	Download of the natural voices failed: {e}	자연스러운 목소리 내려받기 실패: {e}
+	Select a clip with the voice to clone	복제할 목소리가 담긴 클립을 선택하세요
+	Cloning voice {name}…	{name} 목소리를 복제하는 중…
+	{name} (download)	{name} (내려받기)
+	Cloned · natural ({model}) · {steps} steps, guidance {cfg}	복제 · 자연 ({model}) · {steps}단계, 가이던스 {cfg}
+	Cloned · timbre only (OpenVoice) through {voice}	복제 · 음색만 (OpenVoice), {voice} 사용
+	a natural voice	자연스러운 목소리
+	This voice reads plainly: natural cloned voices speak with an emotion	이 목소리는 감정 없이 읽습니다. 감정을 담아 말하는 것은 자연스러운 복제 목소리뿐입니다
+	How the line is spoken: in Malayalam the voice reads after its own recording of that emotion (its voice style), with the emotion's temperature, emphasis and speed	문장을 말하는 방식: 말라얄람어에서는 목소리가 그 감정으로 직접 녹음한 자기 음성(목소리 스타일)을 따라 읽으며, 감정별 온도, 강조, 속도를 적용합니다
+	How the line is spoken: warm, excited, amazed…	문장을 말하는 방식: 따뜻하게, 신나게, 놀라며…
+	References: main only	참조: main만
+	References: main, {styles}	참조: main, {styles}
+	{emotion} reads after the {style} one	{emotion}은(는) {style} 참조를 따라 읽습니다
+	Emphasis	강조
+	Expressiveness	표현력
+	How free the reading is: lower is steadier and flatter, higher livelier and riskier (1 is the model's own)	읽기의 자유도: 낮을수록 안정적이고 단조로우며, 높을수록 생동감 있지만 불안정해집니다 (1은 모델 기본값)
+	How closely the voice follows the words and its style reference (guidance; 2 is the model's own)	목소리가 글과 스타일 참조를 얼마나 충실히 따르는지 (가이던스, 2는 모델 기본값)
+	Speaking speed on top of the pace (1 is the natural rate)	빠르기에 더해 적용하는 말하기 속도 (1은 자연스러운 속도)
+	The pitch range after the voice reads it: above 1 livelier (questions rise, stressed syllables lift), below 1 flatter (1 leaves the reading as it is)	목소리가 읽은 뒤의 음높이 폭: 1보다 크면 생동감 있게 (질문은 올라가고 강세 음절은 높아짐), 1보다 작으면 단조롭게 (1은 읽은 그대로 둠)
+	{name} (emotion's preset)	{name} (감정 사전 설정)
+	the cloning model	복제 모델
+	Download {name}? {size}, once.	{name}을(를) 내려받을까요? {size}, 한 번만.
+	From {source}. Licence: {license}. Every file is checked against a pinned SHA-256.	출처 {source}. 라이선스: {license}. 모든 파일을 고정된 SHA-256으로 확인합니다.
+	Working…	작업 중…
+	Clone from selected clip	선택한 클립에서 복제
+	Download cloning model ({size})…	복제 모델 내려받기 ({size})…
+	Download the natural voices? {mb} MB, once.	자연스러운 목소리를 내려받을까요? {mb}MB, 한 번만.
+	From {source} and github.com/cmusphinx/cmudict (pronunciations). Licence: {license}. Every file is checked against a pinned SHA-256.	출처 {source} 및 github.com/cmusphinx/cmudict (발음). 라이선스: {license}. 모든 파일을 고정된 SHA-256으로 확인합니다.
+	Download natural voices ({mb} MB)…	자연스러운 목소리 내려받기 ({mb}MB)…
+	Editing the selected narration	선택한 내레이션 편집 중
+	New narration	새 내레이션
+	Your cloned voices	내 복제 목소리
+	Natural voices	자연스러운 목소리
+	Basic voices (built in)	기본 목소리 (내장)
+	Clone a voice	목소리 복제
+	Natural: your accent and rhythm	자연: 내 억양과 리듬
+	Fast: timbre only	빠름: 음색만
+	VoxCPM speaks directly in the cloned voice: timbre, accent, rhythm and delivery.	VoxCPM이 복제한 목소리로 직접 말합니다. 음색, 억양, 리듬, 말투까지 담깁니다.
+	A natural Kokoro voice re-voiced into the cloned timbre (OpenVoice). Faster; the accent and rhythm stay Kokoro's.	Kokoro의 자연스러운 목소리를 복제한 음색으로 바꿉니다 (OpenVoice). 더 빠르지만 억양과 리듬은 Kokoro 그대로입니다.
+	Cloning engine	복제 엔진
+	Cloning model	복제 모델
+	Uses the speech in the selected clip (3 s or more). The timbre is copied; the accent and rhythm are the natural voice's.	선택한 클립의 음성을 사용합니다 (3 s 이상). 음색은 복사되고, 억양과 리듬은 자연스러운 목소리의 것입니다.
+	Uses the best 10–25 s of speech in the selected clip. The voice speaks with your timbre, accent and rhythm; a clear recording works best.	선택한 클립에서 가장 좋은 10–25 s 분량의 음성을 사용합니다. 내 음색, 억양, 리듬으로 말하며, 깨끗하게 녹음할수록 좋습니다.
+	Name, e.g. My voice	이름 (예: 내 목소리)
+	Cloned voice name	복제 목소리 이름
+	This is my voice, or the speaker agreed to it being cloned	내 목소리이거나, 화자가 복제에 동의했습니다
+	Consent to clone	복제 동의
+	Download	내려받기
+	Download cloning model	복제 모델 내려받기
+	Natural voices need a one-time download.	자연스러운 목소리는 한 번 내려받아야 합니다.
+	Download natural voices	자연스러운 목소리 내려받기
+	Hear this voice	이 목소리 들어 보기
+	Vocal pitch	음높이
+	Emotion	감정
+	Pace	빠르기
+	Numbers	숫자
+	How digits are said in Malayalam: years, prices and numbers from 100 up in English words (2021: twenty twenty-one), as Malayali creators say them, or every number in Malayalam words	말라얄람어에서 숫자를 읽는 방식: 말라얄리 크리에이터처럼 연도, 가격, 100 이상의 숫자를 영어로 읽거나 (2021: twenty twenty-one), 모든 숫자를 말라얄람어로 읽습니다
+	Voice style	목소리 스타일
+	Add a style reference with `filmcraft-cli voice style set` (tts.voiceStyles): an excited or calm stretch of the speaker's own Malayalam. A style without one reads after the nearest the voice has (amazed → excited → conversational, dramatic → calm → warm), else the main reference.	`filmcraft-cli voice style set` (tts.voiceStyles)로 스타일 참조를 추가하세요. 화자가 직접 말한 말라얄람어 중 신나거나 차분한 구간입니다. 참조가 없는 스타일은 그 목소리에 있는 가장 가까운 스타일을 따라 읽고 (amazed → excited → conversational, dramatic → calm → warm), 그것도 없으면 main 참조를 따릅니다.
+	Use the emotion's preset	감정 사전 설정 사용
+	Insert tag	태그 삽입
+	[excited] … [calm] … switch the voice style for the sentences after the tag; [plain] goes back; [breath] is a short pause of room tone. Tags are not read aloud.	[excited] … [calm] …은 태그 뒤 문장의 목소리 스타일을 바꿉니다. [plain]은 원래대로 돌아가고, [breath]는 룸 톤으로 된 짧은 쉼입니다. 태그는 소리 내어 읽지 않습니다.
+	Insert style tag	스타일 태그 삽입
+	Add pause inserts [pause 1s]. Change the number for a longer or shorter pause, e.g. [pause 500ms] or [pause 2s].	쉼 추가는 [pause 1s]를 삽입합니다. 숫자를 바꾸면 쉼을 늘리거나 줄일 수 있습니다. 예: [pause 500ms] 또는 [pause 2s].
+	Add pause	쉼 추가
+	Type what you want the voice to say	목소리로 말할 내용을 입력하세요
+	Synthesizing…	합성하는 중…
+	Add to timeline	타임라인에 추가
+	English words	영어로
+	Malayalam words	말라얄람어로
+	English (United States)	영어 (미국)
+vocal pitch	Extra low	매우 낮음
+vocal pitch	Low	낮음
+vocal pitch	Default	기본
+vocal pitch	High	높음
+vocal pitch	Extra high	매우 높음
+speech emotion	Plain	담담함
+speech emotion	Conversational	대화체
+speech emotion	Warm	따뜻함
+speech emotion	Excited	신남
+speech emotion	Amazed	놀람
+speech emotion	Curious	호기심
+speech emotion	Calm	차분함
+speech emotion	Dramatic	극적
+sampling	Temperature	온도
+speech	Language	언어

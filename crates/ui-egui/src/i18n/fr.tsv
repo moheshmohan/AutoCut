@@ -4475,3 +4475,155 @@ music genre	Pop	Pop
 	Object Mask: click the thing in the Program monitor	Masque d'objet : cliquez sur l'objet dans le moniteur programme
 	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Cliquez sur l'objet dans le moniteur programme ; Maj+clic pour l'étendre, Option+clic pour en retirer ; puis suivez le masque avec ses boutons de suivi
 	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Masquage de l'objet (voir Progression) ; Maj+clic pour l'étendre, Option+clic pour en retirer
+# AutoCut: Text to Speech, Export mode's Destinations, publishing and uploads
+	Default channel	Chaîne par défaut
+	Uploading… {pct}%	Envoi… {pct} %
+	Connected	Connecté
+	Not available	Non disponible
+	Not connected	Non connecté
+	Connect a channel	Connecter une chaîne
+	Connect	Connecter
+	Publish Reel	Publier le Reel
+	Upload to YouTube	Mettre en ligne sur YouTube
+	Export first, or type the path of a video	Exportez d'abord, ou saisissez le chemin d'une vidéo
+	Check the file first	Vérifiez d'abord le fichier
+	Fix what the check found first	Corrigez d'abord ce que la vérification a relevé
+	Publishing…	Publication…
+	Finish the sign-in in your browser	Terminez la connexion dans votre navigateur
+	{n} problem(s) to fix before publishing	{n} problème(s) à corriger avant de publier
+	Ready to publish, with {n} warning(s)	Prêt à publier, avec {n} avertissement(s)
+	Ready to publish	Prêt à publier
+	Upload failed: {e}	Échec de l'envoi : {e}
+	Uploaded to Google Photos	Envoyé vers Google Photos
+	Uploading {file} to Google Photos	Envoi de {file} vers Google Photos
+	Uploaded to YouTube	Mis en ligne sur YouTube
+	Pick the channel in Google's account chooser in your browser	Choisissez la chaîne dans le sélecteur de compte Google de votre navigateur
+	Uploading {file} to YouTube	Mise en ligne de {file} sur YouTube
+	16-bit half float	16 bits à virgule flottante (demi-précision)
+	32-bit float	32 bits à virgule flottante
+	Caption	Légende
+	Also show it in the profile grid	L'afficher aussi dans la grille du profil
+	Cover frame at	Image de couverture à
+	The file's name	Le nom du fichier
+	Tags	Tags
+	Privacy	Visibilité
+	File to publish	Fichier à publier
+	Use the last export	Utiliser le dernier export
+	Check	Vérifier
+	Export a Fixed Copy	Exporter une copie corrigée
+	Open it	L'ouvrir
+	the Media File is the export itself	le fichier média est l'export lui-même
+	not connected	non connecté
+	Share to feed	Partager dans le fil
+	robots, expo	robots, salon
+	All Intra	Intra uniquement
+	Every frame a keyframe	Chaque image est une image clé
+	Open in Google Photos	Ouvrir dans Google Photos
+	Open on YouTube	Ouvrir sur YouTube
+	Last export: {file}	Dernier export : {file}
+	private	privée
+	unlisted	non répertoriée
+	public	publique
+	YouTube	YouTube
+	YouTube Short	YouTube Short
+	Instagram Reel	Instagram Reel
+	Bit depth	Profondeur de bits
+	every sentence heard clearly	chaque phrase entendue clairement
+	{n} sentence(s) not heard clearly after retakes: listen, or read it again with another take	{n} phrase(s) mal entendue(s) malgré les reprises : écoutez, ou relisez avec une autre prise
+	not heard back: {reason}	non réécouté : {reason}
+	no Malayalam speech model	aucun modèle de parole pour le malayalam
+	Preview: {c}	Aperçu : {c}
+	Narration added on {track}	Narration ajoutée sur {track}
+	Narration updated	Narration mise à jour
+	Synthesizing narration…	Synthèse de la narration…
+	Text to Speech: {e}	Synthèse vocale : {e}
+	Cloned voice ready: {v}	Voix clonée prête : {v}
+	Cloning model installed	Modèle de clonage installé
+	Voice cloning failed: {e}	Échec du clonage de la voix : {e}
+	Natural voices installed	Voix naturelles installées
+	Download of the natural voices failed: {e}	Échec du téléchargement des voix naturelles : {e}
+	Select a clip with the voice to clone	Sélectionnez un clip contenant la voix à cloner
+	Cloning voice {name}…	Clonage de la voix {name}…
+	{name} (download)	{name} (à télécharger)
+	Cloned · natural ({model}) · {steps} steps, guidance {cfg}	Clonée · naturelle ({model}) · {steps} étapes, guidage {cfg}
+	Cloned · timbre only (OpenVoice) through {voice}	Clonée · timbre seul (OpenVoice) via {voice}
+	a natural voice	une voix naturelle
+	This voice reads plainly: natural cloned voices speak with an emotion	Cette voix lit sans émotion : les voix clonées naturelles parlent avec une émotion
+	How the line is spoken: in Malayalam the voice reads after its own recording of that emotion (its voice style), with the emotion's temperature, emphasis and speed	Ton de la réplique : en malayalam, la voix s'inspire de son propre enregistrement de cette émotion (son style de voix), avec la température, l'emphase et la vitesse de l'émotion
+	How the line is spoken: warm, excited, amazed…	Ton de la réplique : chaleureux, enthousiaste, émerveillé…
+	References: main only	Références : main seulement
+	References: main, {styles}	Références : main, {styles}
+	{emotion} reads after the {style} one	{emotion} s'inspire de la référence {style}
+	Emphasis	Emphase
+	Expressiveness	Expressivité
+	How free the reading is: lower is steadier and flatter, higher livelier and riskier (1 is the model's own)	Liberté de la lecture : plus bas, plus stable et plus plat ; plus haut, plus vivant et plus risqué (1 est la valeur du modèle)
+	How closely the voice follows the words and its style reference (guidance; 2 is the model's own)	Fidélité de la voix au texte et à sa référence de style (guidage ; 2 est la valeur du modèle)
+	Speaking speed on top of the pace (1 is the natural rate)	Vitesse d'élocution en plus du rythme (1 est le débit naturel)
+	The pitch range after the voice reads it: above 1 livelier (questions rise, stressed syllables lift), below 1 flatter (1 leaves the reading as it is)	L'étendue de hauteur une fois la lecture faite : au-dessus de 1, plus vivante (les questions montent, les syllabes accentuées ressortent), en dessous de 1, plus plate (1 laisse la lecture telle quelle)
+	{name} (emotion's preset)	{name} (préréglage de l'émotion)
+	the cloning model	le modèle de clonage
+	Download {name}? {size}, once.	Télécharger {name} ? {size}, une seule fois.
+	From {source}. Licence: {license}. Every file is checked against a pinned SHA-256.	Depuis {source}. Licence : {license}. Chaque fichier est vérifié avec un SHA-256 épinglé.
+	Working…	Traitement…
+	Clone from selected clip	Cloner depuis le clip sélectionné
+	Download cloning model ({size})…	Télécharger le modèle de clonage ({size})…
+	Download the natural voices? {mb} MB, once.	Télécharger les voix naturelles ? {mb} Mo, une seule fois.
+	From {source} and github.com/cmusphinx/cmudict (pronunciations). Licence: {license}. Every file is checked against a pinned SHA-256.	Depuis {source} et github.com/cmusphinx/cmudict (prononciations). Licence : {license}. Chaque fichier est vérifié avec un SHA-256 épinglé.
+	Download natural voices ({mb} MB)…	Télécharger les voix naturelles ({mb} Mo)…
+	Editing the selected narration	Modification de la narration sélectionnée
+	New narration	Nouvelle narration
+	Your cloned voices	Vos voix clonées
+	Natural voices	Voix naturelles
+	Basic voices (built in)	Voix de base (intégrées)
+	Clone a voice	Cloner une voix
+	Natural: your accent and rhythm	Naturel : votre accent et votre rythme
+	Fast: timbre only	Rapide : timbre seul
+	VoxCPM speaks directly in the cloned voice: timbre, accent, rhythm and delivery.	VoxCPM parle directement avec la voix clonée : timbre, accent, rythme et diction.
+	A natural Kokoro voice re-voiced into the cloned timbre (OpenVoice). Faster; the accent and rhythm stay Kokoro's.	Une voix naturelle Kokoro reconvertie dans le timbre cloné (OpenVoice). Plus rapide ; l'accent et le rythme restent ceux de Kokoro.
+	Cloning engine	Moteur de clonage
+	Cloning model	Modèle de clonage
+	Uses the speech in the selected clip (3 s or more). The timbre is copied; the accent and rhythm are the natural voice's.	Utilise la parole du clip sélectionné (3 s ou plus). Le timbre est copié ; l'accent et le rythme sont ceux de la voix naturelle.
+	Uses the best 10–25 s of speech in the selected clip. The voice speaks with your timbre, accent and rhythm; a clear recording works best.	Utilise les meilleures 10–25 s de parole du clip sélectionné. La voix parle avec votre timbre, votre accent et votre rythme ; un enregistrement net donne les meilleurs résultats.
+	Name, e.g. My voice	Nom, par ex. Ma voix
+	Cloned voice name	Nom de la voix clonée
+	This is my voice, or the speaker agreed to it being cloned	C'est ma voix, ou la personne qui parle a accepté qu'elle soit clonée
+	Consent to clone	Consentement au clonage
+	Download	Télécharger
+	Download cloning model	Télécharger le modèle de clonage
+	Natural voices need a one-time download.	Les voix naturelles nécessitent un téléchargement unique.
+	Download natural voices	Télécharger les voix naturelles
+	Hear this voice	Écouter cette voix
+	Vocal pitch	Hauteur de la voix
+	Emotion	Émotion
+	Pace	Rythme
+	Numbers	Nombres
+	How digits are said in Malayalam: years, prices and numbers from 100 up in English words (2021: twenty twenty-one), as Malayali creators say them, or every number in Malayalam words	Façon de dire les chiffres en malayalam : années, prix et nombres à partir de 100 en mots anglais (2021 : twenty twenty-one), comme les disent les créateurs malayalis, ou chaque nombre en mots malayalam
+	Voice style	Style de voix
+	Add a style reference with `filmcraft-cli voice style set` (tts.voiceStyles): an excited or calm stretch of the speaker's own Malayalam. A style without one reads after the nearest the voice has (amazed → excited → conversational, dramatic → calm → warm), else the main reference.	Ajoutez une référence de style avec `filmcraft-cli voice style set` (tts.voiceStyles) : un passage enthousiaste ou calme dans le malayalam de la personne elle-même. Un style sans référence s'inspire de la plus proche dont la voix dispose (amazed → excited → conversational, dramatic → calm → warm), sinon de la référence principale.
+	Use the emotion's preset	Utiliser le préréglage de l'émotion
+	Insert tag	Insérer une balise
+	[excited] … [calm] … switch the voice style for the sentences after the tag; [plain] goes back; [breath] is a short pause of room tone. Tags are not read aloud.	[excited] … [calm] … changent le style de voix des phrases qui suivent la balise ; [plain] revient au style de départ ; [breath] est une courte pause d'ambiance. Les balises ne sont pas lues à voix haute.
+	Insert style tag	Insérer une balise de style
+	Add pause inserts [pause 1s]. Change the number for a longer or shorter pause, e.g. [pause 500ms] or [pause 2s].	« Ajouter une pause » insère [pause 1s]. Modifiez le nombre pour une pause plus longue ou plus courte, par ex. [pause 500ms] ou [pause 2s].
+	Add pause	Ajouter une pause
+	Type what you want the voice to say	Tapez ce que la voix doit dire
+	Synthesizing…	Synthèse…
+	Add to timeline	Ajouter à la timeline
+	English words	Mots anglais
+	Malayalam words	Mots malayalam
+	English (United States)	Anglais (États-Unis)
+vocal pitch	Extra low	Très grave
+vocal pitch	Low	Grave
+vocal pitch	Default	Par défaut
+vocal pitch	High	Aigu
+vocal pitch	Extra high	Très aigu
+speech emotion	Plain	Neutre
+speech emotion	Conversational	Décontracté
+speech emotion	Warm	Chaleureux
+speech emotion	Excited	Enthousiaste
+speech emotion	Amazed	Émerveillé
+speech emotion	Curious	Curieux
+speech emotion	Calm	Calme
+speech emotion	Dramatic	Dramatique
+sampling	Temperature	Température
+speech	Language	Langue

@@ -122,7 +122,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             }
         });
         ui.add_space(6.0);
-        label(ui, &t, tl!("Language"));
+        // the language spoken (not the interface's)
+        let language = crate::i18n::tr_ctx("speech", "Language");
+        label(ui, &t, language);
         let cb = egui::ComboBox::from_id_salt("tts-language").selected_text(model::language_name(&d.language)).width(w).show_ui(ui, |ui| {
             for (id, name) in filmcraft_tts::LANGUAGES {
                 if ui.selectable_label(d.language == *id, crate::i18n::t(name)).clicked() {
@@ -130,7 +132,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 }
             }
         });
-        auto.add("tts.language", visible(ui, cb.response.rect), tl!("Language"));
+        auto.add("tts.language", visible(ui, cb.response.rect), language);
         ui.add_space(10.0);
         label(ui, &t, tl!("Voice"));
         let cloned_list = filmcraft_engine::voice_clone::cloned_json();

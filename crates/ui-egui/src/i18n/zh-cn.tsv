@@ -4641,3 +4641,117 @@ music genre	Pop	流行
 	A {w} × {h} box on {name}	{name} 上 {w} × {h} 的框
 	{n} open	{n} 条未处理
 	Comment {id} saved to the review inbox	注释 {id} 已保存到审阅收件箱
+# AutoCut: Text to Speech, Export mode's Destinations, publishing and uploads
+	16-bit half float	16 位半精度浮点
+	32-bit float	32 位浮点
+	the Media File is the export itself	媒体文件就是导出的文件本身
+	not connected	未连接
+	Share to feed	同时分享到动态
+	robots, expo	机器人, 博览会
+	All Intra	全帧内
+	Every frame a keyframe	每一帧都是关键帧
+	private	私密
+	unlisted	不公开列出
+	public	公开
+	YouTube	YouTube
+	YouTube Short	YouTube Short
+	Instagram Reel	Instagram Reel
+	Bit depth	位深度
+	every sentence heard clearly	每个句子都听得清楚
+	{n} sentence(s) not heard clearly after retakes: listen, or read it again with another take	{n} 个句子重录后仍听不清：请试听，或换一条重新朗读
+	not heard back: {reason}	未回听确认：{reason}
+	no Malayalam speech model	没有马拉雅拉姆语语音模型
+	Preview: {c}	预览：{c}
+	Narration added on {track}	已在 {track} 上添加旁白
+	Narration updated	旁白已更新
+	Synthesizing narration…	正在合成旁白…
+	Text to Speech: {e}	文字转语音：{e}
+	Cloned voice ready: {v}	克隆声音已就绪：{v}
+	Cloning model installed	已安装克隆模型
+	Voice cloning failed: {e}	声音克隆失败：{e}
+	Natural voices installed	已安装自然声音
+	Download of the natural voices failed: {e}	自然声音下载失败：{e}
+	Select a clip with the voice to clone	请选择包含要克隆的声音的剪辑
+	Cloning voice {name}…	正在克隆声音 {name}…
+	{name} (download)	{name}（需下载）
+	Cloned · natural ({model}) · {steps} steps, guidance {cfg}	克隆 · 自然（{model}）· {steps} 步，引导 {cfg}
+	Cloned · timbre only (OpenVoice) through {voice}	克隆 · 仅音色（OpenVoice），经由 {voice}
+	a natural voice	自然声音
+	This voice reads plainly: natural cloned voices speak with an emotion	此声音不带情感朗读：只有自然克隆声音才能带情感说话
+	How the line is spoken: in Malayalam the voice reads after its own recording of that emotion (its voice style), with the emotion's temperature, emphasis and speed	这句话的说法：在马拉雅拉姆语中，声音会参照它自己用该情感录制的录音（其声音风格）朗读，并使用该情感的温度、强调和速度
+	How the line is spoken: warm, excited, amazed…	这句话的说法：温暖、兴奋、惊叹…
+	References: main only	参考：仅 main
+	References: main, {styles}	参考：main、{styles}
+	{emotion} reads after the {style} one	{emotion} 参照 {style} 的录音朗读
+	Emphasis	强调
+	Expressiveness	语调起伏
+	How free the reading is: lower is steadier and flatter, higher livelier and riskier (1 is the model's own)	朗读的自由度：越低越稳定、越平淡，越高越生动、也越容易出错（1 为模型自身的值）
+	How closely the voice follows the words and its style reference (guidance; 2 is the model's own)	声音遵循文字及其风格参考的紧密程度（引导；2 为模型自身的值）
+	Speaking speed on top of the pace (1 is the natural rate)	在语速基础上再调整的说话速度（1 为自然速度）
+	The pitch range after the voice reads it: above 1 livelier (questions rise, stressed syllables lift), below 1 flatter (1 leaves the reading as it is)	声音朗读后的音高范围：大于 1 更生动（疑问句上扬，重读音节抬高），小于 1 更平淡（1 保持朗读原样）
+	{name} (emotion's preset)	{name}（情感预设）
+	the cloning model	克隆模型
+	Download {name}? {size}, once.	下载 {name}？{size}，仅需一次。
+	From {source}. Licence: {license}. Every file is checked against a pinned SHA-256.	来源 {source}。许可：{license}。每个文件都会按固定的 SHA-256 校验。
+	Working…	正在处理…
+	Clone from selected clip	从所选剪辑克隆
+	Download cloning model ({size})…	下载克隆模型（{size}）…
+	Download the natural voices? {mb} MB, once.	下载自然声音？{mb} MB，仅需一次。
+	From {source} and github.com/cmusphinx/cmudict (pronunciations). Licence: {license}. Every file is checked against a pinned SHA-256.	来源 {source} 和 github.com/cmusphinx/cmudict（发音）。许可：{license}。每个文件都会按固定的 SHA-256 校验。
+	Download natural voices ({mb} MB)…	下载自然声音（{mb} MB）…
+	Editing the selected narration	正在编辑所选旁白
+	New narration	新旁白
+	Your cloned voices	你的克隆声音
+	Natural voices	自然声音
+	Basic voices (built in)	基础声音（内置）
+	Clone a voice	克隆声音
+	Natural: your accent and rhythm	自然：你的口音和节奏
+	Fast: timbre only	快速：仅音色
+	VoxCPM speaks directly in the cloned voice: timbre, accent, rhythm and delivery.	VoxCPM 直接用克隆的声音说话：音色、口音、节奏和语气都一致。
+	A natural Kokoro voice re-voiced into the cloned timbre (OpenVoice). Faster; the accent and rhythm stay Kokoro's.	将 Kokoro 的自然声音转换为克隆的音色（OpenVoice）。速度更快；口音和节奏仍是 Kokoro 的。
+	Cloning engine	克隆引擎
+	Cloning model	克隆模型
+	Uses the speech in the selected clip (3 s or more). The timbre is copied; the accent and rhythm are the natural voice's.	使用所选剪辑中的语音（3 s 或以上）。只复制音色；口音和节奏来自自然声音。
+	Uses the best 10–25 s of speech in the selected clip. The voice speaks with your timbre, accent and rhythm; a clear recording works best.	使用所选剪辑中最好的 10–25 s 语音。声音会带有你的音色、口音和节奏；录音越清晰效果越好。
+	Name, e.g. My voice	名称，例如：我的声音
+	Cloned voice name	克隆声音名称
+	This is my voice, or the speaker agreed to it being cloned	这是我的声音，或说话人已同意被克隆
+	Consent to clone	同意克隆
+	Download cloning model	下载克隆模型
+	Natural voices need a one-time download.	自然声音需要下载一次。
+	Download natural voices	下载自然声音
+	Hear this voice	试听此声音
+	Vocal pitch	音高
+	Emotion	情感
+	Pace	语速
+	Numbers	数字
+	How digits are said in Malayalam: years, prices and numbers from 100 up in English words (2021: twenty twenty-one), as Malayali creators say them, or every number in Malayalam words	马拉雅拉姆语中数字的读法：像马拉雅利创作者那样，年份、价格和 100 以上的数字用英语读（2021：twenty twenty-one），或所有数字都用马拉雅拉姆语读
+	Voice style	声音风格
+	Add a style reference with `filmcraft-cli voice style set` (tts.voiceStyles): an excited or calm stretch of the speaker's own Malayalam. A style without one reads after the nearest the voice has (amazed → excited → conversational, dramatic → calm → warm), else the main reference.	用 `filmcraft-cli voice style set`（tts.voiceStyles）添加风格参考：一段说话人自己用马拉雅拉姆语说的兴奋或平静的话。没有参考的风格会参照该声音已有的最接近的风格朗读（amazed → excited → conversational，dramatic → calm → warm），都没有时参照 main 参考。
+	Use the emotion's preset	使用情感预设
+	Insert tag	插入标签
+	[excited] … [calm] … switch the voice style for the sentences after the tag; [plain] goes back; [breath] is a short pause of room tone. Tags are not read aloud.	[excited] … [calm] … 会切换标签之后句子的声音风格；[plain] 恢复原样；[breath] 是一小段环境底噪的停顿。标签不会被读出来。
+	Insert style tag	插入风格标签
+	Add pause inserts [pause 1s]. Change the number for a longer or shorter pause, e.g. [pause 500ms] or [pause 2s].	“添加停顿”会插入 [pause 1s]。修改数字可加长或缩短停顿，例如 [pause 500ms] 或 [pause 2s]。
+	Add pause	添加停顿
+	Type what you want the voice to say	输入你想让声音说的话
+	Synthesizing…	正在合成…
+	Add to timeline	添加到时间轴
+	English words	用英语读
+	Malayalam words	用马拉雅拉姆语读
+	English (United States)	英语（美国）
+vocal pitch	Extra low	极低
+vocal pitch	Low	低
+vocal pitch	Default	默认
+vocal pitch	High	高
+vocal pitch	Extra high	极高
+speech emotion	Plain	平实
+speech emotion	Conversational	口语化
+speech emotion	Warm	温暖
+speech emotion	Excited	兴奋
+speech emotion	Amazed	惊叹
+speech emotion	Curious	好奇
+speech emotion	Calm	平静
+speech emotion	Dramatic	戏剧化
+sampling	Temperature	温度
+speech	Language	语言

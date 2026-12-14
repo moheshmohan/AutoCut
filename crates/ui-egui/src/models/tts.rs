@@ -689,7 +689,8 @@ impl Knob {
     /// Its name, translated.
     pub fn name(self) -> &'static str {
         match self {
-            Knob::Temperature => tl!("Temperature"),
+            // the sampling temperature, not a colour's
+            Knob::Temperature => crate::i18n::tr_ctx("sampling", "Temperature"),
             Knob::Emphasis => tl!("Emphasis"),
             Knob::Speed => tl!("Speed"),
             Knob::Expressiveness => tl!("Expressiveness"),
