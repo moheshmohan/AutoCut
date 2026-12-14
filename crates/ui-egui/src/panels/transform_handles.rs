@@ -2,6 +2,9 @@
 //! (its header or one of its properties), or double-clicking a clip's picture in the Program
 //! monitor, draws a box around the clip's picture with eight handles and the anchor point. The
 //! Transform effect gets the same box for its own properties while it is the selected effect.
+//! Motion's box is Motion's own frame; the Transform box and the double-click on a picture follow
+//! where the render places the clip's pixels, Auto Reframe's cover included
+//! (`filmcraft_render::layer_matrix`).
 //!
 //! Dragging inside the box changes Position. A handle changes Scale about the anchor point; with
 //! Uniform Scale off a side handle changes only the width and a top or bottom handle only the
@@ -61,7 +64,7 @@ enum Grab {
 #[derive(Clone, Copy, Debug)]
 struct Placement {
     /// Where the effect's Position is measured → screen: the sequence frame for Motion, the clip
-    /// (through Motion) for Transform.
+    /// (where the render places its pixels: Motion and Auto Reframe's cover) for Transform.
     outer: Affine,
     /// Clip pixels → screen.
     to_screen: Affine,
@@ -161,7 +164,11 @@ fn placement(app: &FilmcraftApp, it: &TrackItem, e: &EffectInstance, mt: Tick, p
             .then_apply(&skew)
             .then_apply(&Affine::scale(sw, sh))
             .then_apply(&Affine::translate(-anchor.x, -anchor.y));
-        (motion, motion.then_apply(&own), position, anchor)
+        // Transform moves the clip's own pixels, which the render then places with Motion and
+        // Auto Reframe's cover (`filmcraft_render::layer_matrix`); Motion's own box below keeps
+        // Motion alone
+        let layer = view.then_apply(&filmcraft_render::layer_matrix(project, seq, it, size, filmcraft_render::source_par(project, it.item), mt));
+        (layer, layer.then_apply(&own), position, anchor)
     } else {
         let frame_centre = Vec2::new(f64::from(seq.settings.width) / 2.0, f64::from(seq.settings.height) / 2.0);
         (view, motion, point("position", frame_centre), point("anchor", centre))
@@ -378,7 +385,8 @@ fn rotate_pointer(painter: &egui::Painter, at: Pos2, out: egui::Vec2) {
     }
 }
 
-/// The top-most clip at the playhead whose picture is under `p`.
+/// The top-most clip at the playhead whose picture is under `p`, where the render places it
+/// (Motion, and Auto Reframe's cover).
 fn clip_under(app: &FilmcraftApp, pic: Rect, frame: (u32, u32), p: Pos2) -> Option<ClipId> {
     let seq = app.session.active_sequence()?;
     let t = app.session.playhead();
@@ -386,7 +394,7 @@ fn clip_under(app: &FilmcraftApp, pic: Rect, frame: (u32, u32), p: Pos2) -> Opti
     let project = &app.session.project;
     seq.video_tracks.iter().rev().filter(|tr| tr.enabled).filter_map(|tr| tr.item_at(t)).filter(|it| it.enabled).find_map(|it| {
         let size = filmcraft_render::source_size(project, it.item).unwrap_or(frame);
-        let m = view.then_apply(&filmcraft_render::motion_matrix(seq, it, size, filmcraft_render::source_par(project, it.item), it.source_time_at(t)));
+        let m = view.then_apply(&filmcraft_render::layer_matrix(project, seq, it, size, filmcraft_render::source_par(project, it.item), it.source_time_at(t)));
         inside(&quad_of(&m, size), p).then_some(it.id)
     })
 }

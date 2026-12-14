@@ -91,7 +91,8 @@ None of these were made in AV405 (it leaves `crates/ui-egui` and the app alone).
 they can wait for the re-home; under A they are worth doing by hand:
 - **Overlays on Auto Reframe clips** (a bug since AV347): `panels/masks.rs` and
   `panels/transform_handles.rs` call `filmcraft_render::layer_matrix` where they place the clip's
-  pixels (upstream `02bdac14d`, `65ce5cf03`).
+  pixels (upstream `02bdac14d`, `65ce5cf03`). Done 14 December as AV349, with the Transform
+  effect's box and the Comment tool's click (AutoCut's own) as well.
 - **The Mixer's input meter while recording:** the cpal input measures `take_peaks`
   (`apps/filmcraft/src/audio_in.rs`), and the Mixer panel calls `voiceover::post_input_meter` each
   frame (upstream `27352dd36`).

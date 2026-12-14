@@ -76,6 +76,7 @@ mod project_panel_ui;
 mod properties_scroll_ui;
 mod recipes_ui;
 mod recovery_ui;
+mod reframe_overlays_ui;
 mod remix_ui;
 mod review_ui;
 mod safe_zones_ui;

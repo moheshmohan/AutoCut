@@ -98,7 +98,8 @@ pub fn scrub_marks(app: &mut FilmcraftApp, ui: &egui::Ui, bar: Rect, shown: (Tic
 }
 
 /// The clip a point on the picture is on: a graphic's layer under it, else the top-most picture
-/// under it (a graphic fills the frame, so only its layers count).
+/// under it where the render places it, Auto Reframe's cover included (a graphic fills the
+/// frame, so only its layers count).
 fn clip_at(app: &FilmcraftApp, pic: Rect, frame: (u32, u32), p: Pos2) -> Option<u64> {
     if let Some(v) = crate::panels::graphics::visible_layers(app, pic, frame).iter().find(|v| v.hit(p)) {
         return Some(v.clip.0);
@@ -115,7 +116,8 @@ fn clip_at(app: &FilmcraftApp, pic: Rect, frame: (u32, u32), p: Pos2) -> Option<
         .filter(|it| it.enabled && !matches!(project.item(it.item).map(|i| &i.kind), Some(ItemKind::Graphic { .. })))
         .find_map(|it| {
             let size = filmcraft_render::source_size(project, it.item).unwrap_or(frame);
-            let m = view.then_apply(&filmcraft_render::motion_matrix(seq, it, size, filmcraft_render::source_par(project, it.item), it.source_time_at(t)));
+            let m =
+                view.then_apply(&filmcraft_render::layer_matrix(project, seq, it, size, filmcraft_render::source_par(project, it.item), it.source_time_at(t)));
             let q = m.inverse()?.apply(Vec2::new(f64::from(p.x), f64::from(p.y)));
             (q.x >= 0.0 && q.y >= 0.0 && q.x <= f64::from(size.0) && q.y <= f64::from(size.1)).then_some(it.id.0)
         })

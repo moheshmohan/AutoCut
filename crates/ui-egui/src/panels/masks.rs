@@ -5,7 +5,9 @@
 //! the whole mask, feather, expansion and corner-roundness handles; a marquee or Shift-click
 //! selects several vertices, which move together; the pen places a free-draw Bézier mask; the
 //! Object Mask tool masks the thing clicked, `clip.objectMask`: Shift-click adds to it,
-//! Option-click takes away, the mask's track buttons follow it through the clip).
+//! Option-click takes away, the mask's track buttons follow it through the clip). Outlines,
+//! handles and clicks sit where the render places the clip's pixels: Motion, and Auto Reframe's
+//! cover on the sequence's aspect (`filmcraft_render::layer_matrix`).
 //!
 //! Automation ids: `effectControls.<effect>.mask.{ellipse,polygon,pen,presets,object}`, the presets
 //! menu's `effectControls.<effect>.mask.preset.<key>` (`roundedRectangle`, `star`, `heart`,
@@ -252,14 +254,28 @@ pub(crate) fn effect_rows(
 /// Only the left button drags on the monitor; a middle or right drag leaves the mask alone.
 const LEFT: egui::PointerButton = egui::PointerButton::Primary;
 
-/// Clip pixels → screen points for the clip's current Motion and the monitor picture rect.
+/// Clip pixels → screen points on the monitor picture rect, where the render places the clip's
+/// pixels at `mt`: Motion, and Auto Reframe's cover on the sequence's aspect; an adjustment layer
+/// through Motion alone (`filmcraft_render::layer_matrix`).
 fn clip_to_screen(app: &FilmcraftApp, it: &TrackItem, mt: Tick, pic: Rect, frame: (u32, u32)) -> Option<Affine> {
     let seq = app.session.active_sequence()?;
-    let size = filmcraft_render::source_size(&app.session.project, it.item).unwrap_or(frame);
-    let motion = filmcraft_render::motion_matrix(seq, it, size, filmcraft_render::source_par(&app.session.project, it.item), mt);
+    let project = &app.session.project;
+    let size = filmcraft_render::source_size(project, it.item).unwrap_or(frame);
+    let layer = filmcraft_render::layer_matrix(project, seq, it, size, filmcraft_render::source_par(project, it.item), mt);
     let view = Affine::translate(pic.min.x as f64, pic.min.y as f64)
         .then_apply(&Affine::scale(pic.width() as f64 / frame.0 as f64, pic.height() as f64 / frame.1 as f64));
-    Some(view.then_apply(&motion))
+    Some(view.then_apply(&layer))
+}
+
+/// The clip as the pen's mask will leave it: `masks.add` gives effect `effect` a mask (Add), and
+/// once Auto Reframe itself has one the render drops its cover. The pen places its points
+/// through that placement, so a first mask drawn on Auto Reframe shows where it was drawn.
+fn with_new_mask(item: &TrackItem, effect: usize) -> TrackItem {
+    let mut item = item.clone();
+    if let Some(e) = item.effects.get_mut(effect) {
+        e.masks.push(filmcraft_project::Mask::new("", MaskPath::rect(0.0, 0.0, 1.0, 1.0)));
+    }
+    item
 }
 
 fn sp(m: &Affine, v: Vec2) -> Pos2 {
@@ -763,7 +779,8 @@ fn pen_overlay(app: &mut FilmcraftApp, ui: &mut egui::Ui, pic: Rect, frame: (u32
         return;
     };
     let mt = it.source_time_at(ph.clamp(it.start, it.end() - Tick(1)));
-    let Some(to_screen) = clip_to_screen(app, &it, mt, pic, frame) else { return };
+    // the points are kept in clip pixels, placed as the clip will be once the mask is on it
+    let Some(to_screen) = clip_to_screen(app, &with_new_mask(&it, draft.effect), mt, pic, frame) else { return };
     let Some(to_clip) = to_screen.inverse() else { return };
     let col = Color32::from_rgb(0x5a, 0xb4, 0xff);
     let resp = ui.interact(pic, egui::Id::new("mask-pen"), Sense::click_and_drag());
