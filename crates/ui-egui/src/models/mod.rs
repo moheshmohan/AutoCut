@@ -13,7 +13,9 @@
 //! - [`generate_audio`]: the Generate Audio panel and its music preview.
 //! - [`review`]: the Program monitor's Comment tool.
 //! - [`motion_track`]: the Program monitor's Track tool (Track Object).
+//! - [`aim360`]: aiming a 360° clip's camera by hand on the Program monitor.
 
+pub mod aim360;
 pub mod generate_audio;
 pub mod motion_track;
 pub mod review;
