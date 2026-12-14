@@ -301,8 +301,10 @@ fn projects_with_absolute_media_paths_open_and_resolve_as_before() {
     assert_eq!(ids.len(), 2);
     let proj = d.join("project").join("cut.fcproj");
     s.execute("file.saveAs", json!({"path": proj.to_string_lossy()})).unwrap();
-    // the project as an older build wrote it: every path absolute, one of them to a missing file
+    // the project as an older build wrote it: every path absolute, one of them to a missing file,
+    // and no saved absolute paths to fall back to (AV324)
     let mut doc: Value = serde_json::from_slice(&std::fs::read(&proj).unwrap()).unwrap();
+    doc["project"].as_object_mut().unwrap().remove("saved_media_paths");
     let file = |id: filmcraft_project::ItemId| format!("/project/items/{}/kind/Media/media/File/path", id.0);
     *doc.pointer_mut(&file(ids[0])).unwrap() = json!(a.to_string_lossy());
     *doc.pointer_mut(&file(ids[1])).unwrap() = json!(b.to_string_lossy());
