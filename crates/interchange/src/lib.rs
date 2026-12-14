@@ -952,10 +952,12 @@ FCM: NON-DROP FRAME
     #[test]
     fn sequences_within_the_range_are_unchanged() {
         let (mut imp, _) = import(TWO_CUTS.as_bytes(), Format::Edl, None).unwrap();
-        let before = imp.project.sequence(imp.sequences[0]).cloned();
+        // compared as text: the clips' intrinsic Motion anchor and position are NaN (not yet
+        // set), which is never equal to itself
+        let before = format!("{:?}", imp.project.sequence(imp.sequences[0]));
         let mut report = Report::default();
         bound_sequence_times(&mut imp, &mut report).unwrap();
-        assert_eq!(imp.project.sequence(imp.sequences[0]).cloned(), before);
+        assert_eq!(format!("{:?}", imp.project.sequence(imp.sequences[0])), before);
         assert!(!report.mentions("beyond the supported time range"), "{report}");
     }
 }
