@@ -13,8 +13,9 @@ they are. Their drafts keep the `UiState` serde names agents use with `ui.set`. 
 Showcase panel; the Templates panel with Save as Template; the Generate Audio panel and its music
 preview; Export mode's Destinations and publishing form, its Upload to Google Photos and Upload to
 YouTube, and its EXR bit depth, Video is VR and embedded captions rows (`models/export.rs`, whose
-state is flattened into Export mode's); the Program monitor's Comment and Track tools, Aim 360°
-Camera, the Platform Safe Zones and the Object Mask tool.
+state is flattened into Export mode's); the Text to Speech panel with voice cloning, the emotion,
+the Malayalam voice styles, the strict check and the model downloads; the Program monitor's
+Comment and Track tools, Aim 360° Camera, the Platform Safe Zones and the Object Mask tool.
 
 ## Lined Script coverage
 

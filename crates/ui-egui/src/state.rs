@@ -512,7 +512,7 @@ pub struct UiState {
     pub essential_sound_tab: String,
     /// Text to Speech panel: the script and voice settings being written or edited.
     #[serde(default)]
-    pub tts: crate::panels::tts::TtsDraft,
+    pub tts: crate::models::tts::TtsDraft,
     /// Generate Audio panel: the sound effect or music bed being made.
     #[serde(default)]
     pub generate_audio: crate::models::generate_audio::GenerateAudioDraft,

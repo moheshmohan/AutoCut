@@ -13,6 +13,8 @@
 //! - [`generate_audio`]: the Generate Audio panel and its music preview.
 //! - [`export`]: Export mode's Destinations and publishing, its uploads after an export, and the
 //!   rows AutoCut added to its Media File settings.
+//! - [`tts`]: the Text to Speech panel (cloning, emotion, the Malayalam voice styles, the strict
+//!   check and the model downloads).
 //! - [`review`]: the Program monitor's Comment tool.
 //! - [`motion_track`]: the Program monitor's Track tool (Track Object).
 //! - [`aim360`]: aiming a 360° clip's camera by hand on the Program monitor.
@@ -28,6 +30,7 @@ pub mod review;
 pub mod safe_zones;
 pub mod showcase;
 pub mod templates;
+pub mod tts;
 
 use serde_json::Value;
 
