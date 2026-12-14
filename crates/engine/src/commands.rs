@@ -1440,13 +1440,14 @@ fn edit_at_source(s: &mut Session, insert: bool) -> Result<Value> {
     let (vr, ar) = crate::sequence_tools::split_source_ranges(s, item, range)?;
     let base = vr.start.min(ar.start);
     let (vat, aat) = (at + (vr.start - base), at + (ar.start - base));
+    // equal ranges are one linked edit; the split Ins may still have moved both off the ordinary In
     let ids = if vr == ar {
-        place_item(s, item, range, at, tg.video_dest, tg.audio_dest, insert, label, None)?
+        place_item(s, item, vr, at, tg.video_dest, tg.audio_dest, insert, label, None)?
     } else {
         place_item(s, item, vr, vat, tg.video_dest, tg.audio_dest, insert, label, Some((ar, aat)))?
     };
     let end =
-        if vr == ar { at + s.sequence_rate().snap_nearest(range.duration) } else { s.sequence_rate().snap_nearest((vat + vr.duration).max(aat + ar.duration)) };
+        if vr == ar { at + s.sequence_rate().snap_nearest(vr.duration) } else { s.sequence_rate().snap_nearest((vat + vr.duration).max(aat + ar.duration)) };
     s.set_playhead(end);
     Ok(json!({"clips": ids.iter().map(|c| c.0).collect::<Vec<_>>()}))
 }
