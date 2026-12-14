@@ -753,8 +753,6 @@ mod tests {
         d.cache.fonts = Some(json!({}));
         use_soundfont(&mut s, &mut d, "oscillators");
         assert!(d.cache.fonts.is_none());
-        // no sequence: nothing is added, and the engine says why
-        let status = add(&mut s, &mut d);
-        assert!(!status.is_empty() && !status.starts_with("Added"), "{status}");
+        // (Add at playhead writes a WAV file: generate_audio_ui covers it end to end)
     }
 }
