@@ -521,7 +521,7 @@ pub struct UiState {
     pub generate: crate::panels::generate::GenerateDraft,
     /// Showcase panel: the AutoCut showcase under review (subject, entries, script, export).
     #[serde(default)]
-    pub showcase: crate::panels::showcase::ShowcaseDraft,
+    pub showcase: crate::models::showcase::ShowcaseDraft,
     /// Templates panel: the browser's filters and the template being filled.
     #[serde(default)]
     pub templates: crate::panels::templates::TemplatesDraft,

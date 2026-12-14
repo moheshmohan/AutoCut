@@ -1065,9 +1065,9 @@ mod tests {
     /// of their choices and the music moods and genres.
     fn autocut_panel_names() -> Vec<&'static str> {
         let mut out: Vec<&'static str> = Vec::new();
-        out.extend(crate::panels::showcase::MOODS.iter().map(|(_, n)| *n));
-        out.extend(crate::panels::showcase::STYLES.iter().map(|(_, n)| *n));
-        out.extend(crate::panels::showcase::LOUDNESS.iter().map(|(_, n)| *n));
+        out.extend(crate::models::showcase::MOODS.iter().map(|(_, n)| *n));
+        out.extend(crate::models::showcase::STYLES.iter().map(|(_, n)| *n));
+        out.extend(crate::models::showcase::LOUDNESS.iter().map(|(_, n)| *n));
         out.extend(crate::panels::templates::ASPECTS.iter().map(|(_, n)| *n));
         out.extend(crate::panels::templates::SLOT_COUNTS.iter().map(|(_, n, ..)| *n));
         out.extend(crate::panels::generate::MODES.iter().map(|(_, n)| *n));
@@ -1089,6 +1089,7 @@ mod tests {
         let mut strings = Vec::new();
         for text in [
             include_str!("../panels/showcase.rs"),
+            include_str!("../models/showcase.rs"),
             include_str!("../panels/templates.rs"),
             include_str!("../panels/generate.rs"),
             include_str!("../panels/generate_audio.rs"),

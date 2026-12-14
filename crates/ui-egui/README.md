@@ -3,6 +3,15 @@
 The egui frontend draws panels and dialogs, and dispatches project changes through the engine.
 Interactive controls keep stable automation ids regardless of the interface language.
 
+## Panel models
+
+Some of AutoCut's panels keep their state, the engine commands their buttons run and the jobs they
+follow in a model under `src/models/`, with no drawing; the panel in `src/panels/` only draws it
+and hands back what the user did. The models use the engine, serde and the interface strings, never
+egui, the app or the panels (a unit test scans them), so they can move to another interface as
+they are. Their drafts keep the `UiState` serde names agents use with `ui.set`. Models: the
+Showcase panel.
+
 ## Lined Script coverage
 
 Lined Script opens project items in tabs. Its internal Help tab appears when the last script closes and can be reopened from the question-mark menu. Practice edits and marks reset when the user leaves Help.

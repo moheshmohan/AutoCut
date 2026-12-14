@@ -49,6 +49,7 @@ pub mod i18n;
 pub mod icons;
 pub mod links;
 pub mod menus;
+pub mod models;
 pub mod native_dialogs;
 pub mod panels;
 pub mod perf;
