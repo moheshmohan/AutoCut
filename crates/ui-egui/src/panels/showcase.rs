@@ -50,8 +50,8 @@ const MAX_TEXT: usize = 600;
 const THUMBS_PER_FRAME: usize = 64;
 /// The shapes "Make shorts" offers.
 const SHORT_ASPECTS: [&str; 4] = ["9:16", "1:1", "4:5", "16:9"];
-/// Music moods (`audio.generate`).
-const MOODS: [(&str, &str); 9] = [
+/// Music moods (`audio.generate`): (id, English name; translated where drawn).
+pub(crate) const MOODS: [(&str, &str); 9] = [
     ("epic", "Epic"),
     ("tense", "Tense"),
     ("uplifting", "Uplifting"),
@@ -139,9 +139,9 @@ impl Default for OutroDraft {
 
 /// Longest outro text a field takes (the outro checks its own limits when it is built).
 const MAX_OUTRO_TEXT: usize = 90;
-/// The themes and loudness targets the panel offers.
-const STYLES: [(&str, &str); 3] = [("", "As planned"), ("tech", "Tech"), ("classic", "Classic")];
-const LOUDNESS: [(&str, &str); 4] = [("", "Off"), ("social", "Social (−14 LUFS)"), ("voice", "Voice (−16)"), ("broadcast", "Broadcast (−23)")];
+/// The themes and loudness targets the panel offers (names translated where drawn).
+pub(crate) const STYLES: [(&str, &str); 3] = [("", "As planned"), ("tech", "Tech"), ("classic", "Classic")];
+pub(crate) const LOUDNESS: [(&str, &str); 4] = [("", "Off"), ("social", "Social (−14 LUFS)"), ("voice", "Voice (−16)"), ("broadcast", "Broadcast (−23)")];
 
 impl OutroDraft {
     /// From a plan's `outro` object.
@@ -533,8 +533,8 @@ pub fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
     } else if app.ui.showcase.reported_job != Some(id) {
         app.ui.showcase.reported_job = Some(id);
         app.ui.status = match v.error {
-            Some(e) => format!("Showcase: {e}"),
-            None => format!("Showcase: {}", v.status),
+            Some(e) => tlf!("Showcase: {what}", what = e),
+            None => tlf!("Showcase: {what}", what = v.status),
         };
     }
 }
@@ -594,11 +594,11 @@ enum Action {
 /// Voices for the narration menu: `(id, name)` — no narration, the cloned voices, then the
 /// natural and built-in ones.
 fn voices() -> Vec<(String, String)> {
-    let mut out = vec![(String::new(), "No narration".to_string())];
+    let mut out = vec![(String::new(), tl!("No narration").to_string())];
     let cloned = filmcraft_engine::voice_clone::cloned_json();
     for v in cloned.as_array().map(Vec::as_slice).unwrap_or_default() {
         if let (Some(id), Some(name)) = (v["id"].as_str(), v["name"].as_str()) {
-            out.push((id.to_string(), format!("{name} (cloned)")));
+            out.push((id.to_string(), tlf!("{name} (cloned)", name)));
         }
     }
     let models = filmcraft_engine::transcript::models_dir();
@@ -636,11 +636,11 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         // what is here, and the Analyze… form
         ui.horizontal(|ui| {
             let shown = d.entries.iter().filter(|e| e.include && !e.merge_previous).count();
-            let what = if d.entries.is_empty() { "No showcase planned yet".to_string() } else { format!("{} entries, {shown} in the video", d.entries.len()) };
+            let what = if d.entries.is_empty() { tl!("No showcase planned yet").to_string() } else { tlf!("{n} entries, {shown} in the video", n = d.entries.len(), shown) };
             ui.label(egui::RichText::new(what).color(t.text_dim).size(11.5));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let b = ui.add_enabled(!busy, egui::Button::new("Analyze…"));
-                add(auto, ui, "showcase.analyzeOpen", b.rect, "Analyze…");
+                let b = ui.add_enabled(!busy, egui::Button::new(tl!("Analyze…")));
+                add(auto, ui, "showcase.analyzeOpen", b.rect, tl!("Analyze…"));
                 if b.clicked() {
                     d.analyze_open = !d.analyze_open;
                 }
@@ -654,34 +654,35 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             egui::Frame::new().fill(t.field_bg).stroke(egui::Stroke::new(1.0, t.field_border)).corner_radius(4.0).inner_margin(8.0).show(ui, |ui| {
                 ui.set_width(w - 18.0);
                 let fw = w - 18.0;
-                label(ui, &t, "Find every clip that shows");
-                let r = ui.add(egui::TextEdit::singleline(&mut d.subject).hint_text("robot").desired_width(fw).char_limit(80));
-                add(auto, ui, "showcase.subject", r.rect, "Subject");
-                label(ui, &t, "Filmed since (optional)");
-                let r = ui.add(egui::TextEdit::singleline(&mut d.since).hint_text("2020 or 2020-06-15").desired_width(fw).char_limit(10));
-                add(auto, ui, "showcase.since", r.rect, "Filmed since");
-                label(ui, &t, "Or describe the video");
-                let r = ui.add(egui::TextEdit::singleline(&mut d.prompt).hint_text("make a video of every robot since 2020").desired_width(fw).char_limit(400));
-                add(auto, ui, "showcase.prompt", r.rect, "Describe the video");
-                label(ui, &t, "From a Google Photos album (optional)");
-                let r = ui.add(egui::TextEdit::singleline(&mut d.album).hint_text("the album's exact title").desired_width(fw).char_limit(500));
-                add(auto, ui, "showcase.album", r.rect, "Google Photos album");
+                label(ui, &t, tl!("Find every clip that shows"));
+                let r = ui.add(egui::TextEdit::singleline(&mut d.subject).hint_text(tl!("robot")).desired_width(fw).char_limit(80));
+                add(auto, ui, "showcase.subject", r.rect, tl!("Subject"));
+                label(ui, &t, tl!("Filmed since (optional)"));
+                let r = ui.add(egui::TextEdit::singleline(&mut d.since).hint_text(tl!("2020 or 2020-06-15")).desired_width(fw).char_limit(10));
+                add(auto, ui, "showcase.since", r.rect, tl!("Filmed since"));
+                label(ui, &t, tl!("Or describe the video"));
+                let r =
+                    ui.add(egui::TextEdit::singleline(&mut d.prompt).hint_text(tl!("make a video of every robot since 2020")).desired_width(fw).char_limit(400));
+                add(auto, ui, "showcase.prompt", r.rect, tl!("Describe the video"));
+                label(ui, &t, tl!("From a Google Photos album (optional)"));
+                let r = ui.add(egui::TextEdit::singleline(&mut d.album).hint_text(tl!("the album's exact title")).desired_width(fw).char_limit(500));
+                add(auto, ui, "showcase.album", r.rect, tl!("Google Photos album"));
                 ui.label(
-                    egui::RichText::new(
-                        "A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.",
-                    )
+                    egui::RichText::new(tl!(
+                        "A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build."
+                    ))
                     .color(t.text_dim)
                     .size(11.0),
                 );
                 ui.horizontal(|ui| {
                     let ready = available.is_ok() && (!d.subject.trim().is_empty() || !d.prompt.trim().is_empty());
-                    let b = ui.add_enabled(ready, egui::Button::new(egui::RichText::new("Analyze").strong()));
-                    add(auto, ui, "showcase.analyze", b.rect, "Analyze");
+                    let b = ui.add_enabled(ready, egui::Button::new(egui::RichText::new(tl!("Analyze")).strong()));
+                    add(auto, ui, "showcase.analyze", b.rect, tl!("Analyze"));
                     if b.clicked() {
                         actions.push(Action::Analyze);
                     }
-                    let c = ui.button("Cancel");
-                    add(auto, ui, "showcase.analyzeCancel", c.rect, "Cancel");
+                    let c = ui.button(tl!("Cancel"));
+                    add(auto, ui, "showcase.analyzeCancel", c.rect, tl!("Cancel"));
                     if c.clicked() {
                         d.analyze_open = false;
                     }
@@ -692,7 +693,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.add_space(6.0);
         let toggle_text = if d.shorts_open { format!("{} ▾", tl!("Shorts")) } else { tl!("Make shorts from this sequence…").to_string() };
         let toggle = ui.add_enabled(!busy, egui::Button::new(toggle_text).small());
-        add(auto, ui, "showcase.shortsOpen", toggle.rect, "Make shorts");
+        add(auto, ui, "showcase.shortsOpen", toggle.rect, tl!("Make shorts"));
         if toggle.clicked() {
             d.shorts_open = !d.shorts_open;
         }
@@ -702,7 +703,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(tl!("Shorts")).color(t.text).size(12.0));
                     let r = ui.add(egui::DragValue::new(&mut d.shorts_count).range(1..=20));
-                    add(auto, ui, "showcase.shortsCount", r.rect, "How many shorts");
+                    add(auto, ui, "showcase.shortsCount", r.rect, tl!("How many shorts"));
                     let cb = egui::ComboBox::from_id_salt("showcase-shorts-aspect").selected_text(d.shorts_aspect.clone()).show_ui(ui, |ui| {
                         for a in SHORT_ASPECTS {
                             if ui.selectable_label(d.shorts_aspect == a, a).clicked() {
@@ -710,14 +711,14 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             }
                         }
                     });
-                    add(auto, ui, "showcase.shortsAspect", cb.response.rect, "Shape");
+                    add(auto, ui, "showcase.shortsAspect", cb.response.rect, tl!("Shape"));
                 });
                 let r = ui.add(egui::TextEdit::singleline(&mut d.shorts_export).hint_text(tl!("Export folder (optional)")).desired_width(w - 18.0).char_limit(4096));
-                add(auto, ui, "showcase.shortsExport", r.rect, "Export folder");
+                add(auto, ui, "showcase.shortsExport", r.rect, tl!("Export folder"));
                 let about = tl!("The transcript's best passages, on whole sentences, each a new sequence reframed to follow the speaker, with big captions.");
                 ui.label(egui::RichText::new(about).color(t.text_dim).size(11.0));
                 let b = ui.add_enabled(available.is_ok(), egui::Button::new(egui::RichText::new(tl!("Make shorts")).strong()));
-                add(auto, ui, "showcase.shorts", b.rect, "Make shorts");
+                add(auto, ui, "showcase.shorts", b.rect, tl!("Make shorts"));
                 if b.clicked() {
                     actions.push(Action::Shorts);
                 }
@@ -740,8 +741,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     if j.fraction > 0.0 {
                         ui.add(egui::ProgressBar::new(j.fraction).desired_width(w - 18.0).fill(t.accent).show_percentage());
                     }
-                    let b = ui.small_button("Cancel");
-                    add(auto, ui, "showcase.cancel", b.rect, "Cancel");
+                    let b = ui.small_button(tl!("Cancel"));
+                    add(auto, ui, "showcase.cancel", b.rect, tl!("Cancel"));
                     if b.clicked() {
                         actions.push(Action::Cancel(j.id));
                     }
@@ -749,13 +750,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             });
         }
         ui.add_space(10.0);
-        label(ui, &t, "Title");
-        let r = ui.add(egui::TextEdit::singleline(&mut d.title).hint_text("Every Robot I've Filmed").desired_width(w).char_limit(200));
-        add(auto, ui, "showcase.title", r.rect, "Title");
+        label(ui, &t, tl!("Title"));
+        let r = ui.add(egui::TextEdit::singleline(&mut d.title).hint_text(tl!("Every Robot I've Filmed")).desired_width(w).char_limit(200));
+        add(auto, ui, "showcase.title", r.rect, tl!("Title"));
         ui.add_space(6.0);
         ui.columns(2, |cols| {
             if let [left, right] = cols {
-                label(left, &t, "Voice");
+                label(left, &t, tl!("Voice"));
                 let name = voices.iter().find(|(id, _)| *id == d.voice).map_or_else(|| d.voice.clone(), |(_, n)| n.clone());
                 let cb = egui::ComboBox::from_id_salt("showcase-voice").selected_text(name).width(left.available_width()).show_ui(left, |ui| {
                     for (id, n) in &voices {
@@ -764,23 +765,24 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         }
                     }
                 });
-                add(auto, left, "showcase.voice", cb.response.rect, "Voice");
-                label(right, &t, "Mood");
-                let mood = MOODS.iter().find(|(id, _)| *id == d.mood).map_or(d.mood.as_str(), |(_, n)| n).to_string();
+                add(auto, left, "showcase.voice", cb.response.rect, tl!("Voice"));
+                label(right, &t, tl!("Mood"));
+                let mood = MOODS.iter().find(|(id, _)| *id == d.mood).map_or(d.mood.as_str(), |(_, n)| crate::i18n::t(n)).to_string();
                 let cb = egui::ComboBox::from_id_salt("showcase-mood").selected_text(mood).width(right.available_width()).show_ui(right, |ui| {
                     for (id, n) in MOODS {
-                        if ui.selectable_label(d.mood == id, n).clicked() {
+                        if ui.selectable_label(d.mood == id, crate::i18n::t(n)).clicked() {
                             d.mood = id.to_string();
                         }
                     }
                 });
-                add(auto, right, "showcase.mood", cb.response.rect, "Mood");
+                add(auto, right, "showcase.mood", cb.response.rect, tl!("Mood"));
             }
         });
         // the look, and the channel's own outro
         ui.add_space(6.0);
-        let toggle = ui.add(egui::Button::new(if d.look.open { "Look and channel outro ▾" } else { "Look and channel outro…" }).small());
-        add(auto, ui, "showcase.lookOpen", toggle.rect, "Look and channel outro");
+        let look_text = if d.look.open { format!("{} ▾", tl!("Look and channel outro")) } else { tl!("Look and channel outro…").to_string() };
+        let toggle = ui.add(egui::Button::new(look_text).small());
+        add(auto, ui, "showcase.lookOpen", toggle.rect, tl!("Look and channel outro"));
         if toggle.clicked() {
             d.look.open = !d.look.open;
         }
@@ -788,9 +790,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             look_form(ui, auto, &t, &mut d.look, w, &mut actions);
         }
         ui.add_space(6.0);
-        label(ui, &t, "Intro");
-        let r = ui.add(egui::TextEdit::multiline(&mut d.intro).hint_text("What the narrator says first").desired_width(w).desired_rows(2).char_limit(MAX_TEXT));
-        add(auto, ui, "showcase.intro", r.rect, "Intro");
+        label(ui, &t, tl!("Intro"));
+        let r =
+            ui.add(egui::TextEdit::multiline(&mut d.intro).hint_text(tl!("What the narrator says first")).desired_width(w).desired_rows(2).char_limit(MAX_TEXT));
+        add(auto, ui, "showcase.intro", r.rect, tl!("Intro"));
         // the entries, oldest first
         let mut number = 0;
         for (i, e) in d.entries.iter_mut().enumerate() {
@@ -805,22 +808,22 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 let fw = w - 18.0;
                 ui.horizontal(|ui| {
                     let c = ui.checkbox(&mut e.include, "");
-                    add(auto, ui, &format!("showcase.entry.{i}.include"), c.rect, "Include in the video");
+                    add(auto, ui, &format!("showcase.entry.{i}.include"), c.rect, tl!("Include in the video"));
                     let (tr, resp) = ui.allocate_exact_size(vec2(64.0, 36.0), Sense::click());
                     ui.painter().rect_filled(tr, 2.0, egui::Color32::from_rgb(12, 12, 12));
                     if let Some(Some((tex, sz))) = thumbs.get(i) {
                         ui.painter().image(*tex, crate::panels::monitor::fit(tr, sz.x, sz.y), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
                     }
-                    add(auto, ui, &format!("showcase.entry.{i}.thumb"), tr, "Play in the Source monitor");
+                    add(auto, ui, &format!("showcase.entry.{i}.thumb"), tr, tl!("Play in the Source monitor"));
                     if let Some((item, _, best)) = shots(&e.entry).into_iter().next()
-                        && resp.on_hover_text("Play in the Source monitor").clicked()
+                        && resp.on_hover_text(tl!("Play in the Source monitor")).clicked()
                     {
                         actions.push(Action::Play { item, seconds: best });
                     }
                     ui.vertical(|ui| {
                         let head = match (e.include, e.merge_previous && number > 0 && e.include) {
-                            (false, _) => "Left out".to_string(),
-                            (true, true) => format!("With #{number}"),
+                            (false, _) => tl!("Left out").to_string(),
+                            (true, true) => tlf!("With #{number}", number),
                             (true, false) => format!("#{number}"),
                         };
                         let when = e.entry["unix"].as_i64().map(date).unwrap_or_default();
@@ -831,33 +834,39 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 // its name, what it is like, and the words over it
                 let field_w = (fw - CAPTION_W - 6.0).max(40.0);
                 egui::Grid::new(("showcase-entry", i)).num_columns(2).spacing([6.0, 4.0]).show(ui, |ui| {
-                    caption(ui, &t, "Name");
-                    let r = ui.add(egui::TextEdit::singleline(&mut e.label).hint_text("What it is").desired_width(field_w).char_limit(MAX_LABEL));
-                    add(auto, ui, &format!("showcase.entry.{i}.label"), r.rect, "Label");
+                    caption(ui, &t, tl!("Name"));
+                    let r = ui.add(egui::TextEdit::singleline(&mut e.label).hint_text(tl!("What it is")).desired_width(field_w).char_limit(MAX_LABEL));
+                    add(auto, ui, &format!("showcase.entry.{i}.label"), r.rect, tl!("Label"));
                     ui.end_row();
-                    caption(ui, &t, "About");
+                    caption(ui, &t, tl!("About"));
                     let r = ui.add(
-                        egui::TextEdit::multiline(&mut e.description).hint_text("What it looks like and does").desired_width(field_w).desired_rows(1).char_limit(MAX_TEXT),
+                        egui::TextEdit::multiline(&mut e.description)
+                            .hint_text(tl!("What it looks like and does"))
+                            .desired_width(field_w)
+                            .desired_rows(1)
+                            .char_limit(MAX_TEXT),
                     );
-                    add(auto, ui, &format!("showcase.entry.{i}.description"), r.rect, "Description");
+                    add(auto, ui, &format!("showcase.entry.{i}.description"), r.rect, tl!("Description"));
                     ui.end_row();
                     if shown || !e.include {
-                        caption(ui, &t, "Says");
-                        let line = egui::TextEdit::multiline(&mut e.line).hint_text("What the narrator says").desired_width(field_w).desired_rows(2).char_limit(MAX_TEXT);
+                        caption(ui, &t, tl!("Says"));
+                        let line = egui::TextEdit::multiline(&mut e.line)
+                            .hint_text(tl!("What the narrator says"))
+                            .desired_width(field_w)
+                            .desired_rows(2)
+                            .char_limit(MAX_TEXT);
                         let r = ui.add_enabled(e.include, line);
-                        add(auto, ui, &format!("showcase.entry.{i}.line"), r.rect, "Narration line");
+                        add(auto, ui, &format!("showcase.entry.{i}.line"), r.rect, tl!("Narration line"));
                         ui.end_row();
                     }
                 });
                 ui.horizontal(|ui| {
-                    let m = ui.add_enabled(i > 0, egui::Checkbox::new(&mut e.merge_previous, "Merge with previous"));
-                    add(auto, ui, &format!("showcase.entry.{i}.merge"), m.rect, "Merge with previous");
+                    let m = ui.add_enabled(i > 0, egui::Checkbox::new(&mut e.merge_previous, tl!("Merge with previous")));
+                    add(auto, ui, &format!("showcase.entry.{i}.merge"), m.rect, tl!("Merge with previous"));
                     let list = shots(&e.entry);
-                    let twirl = ui.add(
-                        egui::Label::new(egui::RichText::new(format!("{} {} shot(s)", if e.open { "▾" } else { "▸" }, list.len())).color(t.text_dim).size(11.5))
-                            .sense(Sense::click()),
-                    );
-                    add(auto, ui, &format!("showcase.entry.{i}.shots"), twirl.rect, "Shots");
+                    let shots_text = format!("{} {}", if e.open { "▾" } else { "▸" }, tlf!("{n} shot(s)", n = list.len()));
+                    let twirl = ui.add(egui::Label::new(egui::RichText::new(shots_text).color(t.text_dim).size(11.5)).sense(Sense::click()));
+                    add(auto, ui, &format!("showcase.entry.{i}.shots"), twirl.rect, tl!("Shots"));
                     if twirl.clicked() {
                         e.open = !e.open;
                     }
@@ -868,14 +877,14 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         let shot = &e.entry["shots"][k];
                         let text = if shot["photo"] == Value::Bool(true) {
                             match shot["move"].as_str() {
-                                Some(m) => format!("▶ {name} (photo, {m})"),
-                                None => format!("▶ {name} (photo)"),
+                                Some(m) => tlf!("▶ {name} (photo, {how})", name, how = m),
+                                None => tlf!("▶ {name} (photo)", name),
                             }
                         } else {
-                            format!("▶ {name} at {best:.1} s")
+                            tlf!("▶ {name} at {seconds} s", name, seconds = format!("{best:.1}"))
                         };
                         let b = ui.small_button(text);
-                        add(auto, ui, &format!("showcase.entry.{i}.shot.{k}"), b.rect, "Play shot");
+                        add(auto, ui, &format!("showcase.entry.{i}.shot.{k}"), b.rect, tl!("Play shot"));
                         if b.clicked() {
                             actions.push(Action::Play { item, seconds: best });
                         }
@@ -884,9 +893,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             });
         }
         ui.add_space(8.0);
-        label(ui, &t, "Outro");
-        let r = ui.add(egui::TextEdit::multiline(&mut d.outro).hint_text("What the narrator says last").desired_width(w).desired_rows(2).char_limit(MAX_TEXT));
-        add(auto, ui, "showcase.outro", r.rect, "Outro");
+        label(ui, &t, tl!("Outro"));
+        let r =
+            ui.add(egui::TextEdit::multiline(&mut d.outro).hint_text(tl!("What the narrator says last")).desired_width(w).desired_rows(2).char_limit(MAX_TEXT));
+        add(auto, ui, "showcase.outro", r.rect, tl!("Outro"));
     });
 
     // footer: where to export, then Write script | Build | Build and export
@@ -894,12 +904,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let fw = rect.width() - PAD * 2.0;
     let row1 = Rect::from_min_size(pos2(fx, rect.max.y - FOOTER_H + 8.0), vec2(fw, 24.0));
     let mut top = ui.new_child(egui::UiBuilder::new().max_rect(row1).id_salt("showcase-export").layout(egui::Layout::left_to_right(egui::Align::Center)));
-    let up = top.checkbox(&mut d.upload, "Upload to Google Photos");
-    app.auto.add("showcase.upload", up.rect, "Upload to Google Photos");
+    let up = top.checkbox(&mut d.upload, tl!("Upload to Google Photos"));
+    app.auto.add("showcase.upload", up.rect, tl!("Upload to Google Photos"));
     let pw = top.available_width();
     let hint = default_export_path(&d.title);
     let r = top.add(egui::TextEdit::singleline(&mut d.export_path).hint_text(hint).desired_width(pw).char_limit(4096));
-    app.auto.add("showcase.exportPath", r.rect, "Export to");
+    app.auto.add("showcase.exportPath", r.rect, tl!("Export to"));
     let fy = rect.max.y - FOOTER_H + 44.0;
     let third = (fw - 16.0) / 3.0;
     let included = d.entries.iter().any(|e| e.include);
@@ -907,9 +917,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let can_build = available.is_ok() && !busy && included;
     let can_export = can_build;
     let buttons = [
-        ("showcase.writeScript", "Write script", can_write, Action::WriteScript),
-        ("showcase.build", "Build", can_build, Action::Build { export: false }),
-        ("showcase.buildExport", "Build and export", can_export, Action::Build { export: true }),
+        ("showcase.writeScript", tl!("Write script"), can_write, Action::WriteScript),
+        ("showcase.build", tl!("Build"), can_build, Action::Build { export: false }),
+        ("showcase.buildExport", tl!("Build and export"), can_export, Action::Build { export: true }),
     ];
     for (k, (id, text, enabled, action)) in buttons.into_iter().enumerate() {
         let r = Rect::from_min_size(pos2(fx + k as f32 * (third + 8.0), fy), vec2(third, 28.0));
@@ -934,7 +944,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         let r = match a {
             Action::Analyze => {
                 let p = app.ui.showcase.make_params();
-                app.session.execute("autocut.makeShowcase", p).map(|_| "Finding the clips…")
+                app.session.execute("autocut.makeShowcase", p).map(|_| tl!("Finding the clips…"))
             }
             Action::Shorts => {
                 let p = app.ui.showcase.shorts_params();
@@ -949,7 +959,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 if !d.entries.is_empty() {
                     p["entries"] = Value::Array(d.reviewed_entries());
                 }
-                app.session.execute("autocut.showcasePlan", p).map(|_| "Writing the script…")
+                app.session.execute("autocut.showcasePlan", p).map(|_| tl!("Writing the script…"))
             }
             Action::Build { export } => {
                 let d = &app.ui.showcase;
@@ -958,19 +968,21 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     p["export"] = json!(d.export_to());
                     p["upload"] = json!(d.upload);
                 }
-                app.session.execute("autocut.showcaseBuild", p).map(|_| "Building the showcase…")
+                app.session.execute("autocut.showcaseBuild", p).map(|_| tl!("Building the showcase…"))
             }
-            Action::Cancel(job) => app.session.execute("jobs.cancel", json!({"job": job})).map(|_| "Cancelling…"),
+            Action::Cancel(job) => app.session.execute("jobs.cancel", json!({"job": job})).map(|_| tl!("Cancelling…")),
             Action::PickLogo => {
-                let dialog =
-                    crate::native_dialogs::FileDialog::OpenFile { filter: "Image".into(), exts: ["png", "jpg", "jpeg", "webp"].map(String::from).to_vec() };
+                let dialog = crate::native_dialogs::FileDialog::OpenFile {
+                    filter: tl!("Image").into(),
+                    exts: ["png", "jpg", "jpeg", "webp"].map(String::from).to_vec(),
+                };
                 app.pick_ui(dialog, |app, paths| {
                     if let Some(p) = paths.into_iter().next() {
                         app.ui.showcase.look.outro.logo = p;
                         app.ui.showcase.look.outro.on = true;
                     }
                 });
-                Ok("Choose the channel's logo")
+                Ok(tl!("Choose the channel's logo"))
             }
             Action::Play { item, seconds } => {
                 let r = app
@@ -978,7 +990,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     .execute("source.open", json!({"item": item}))
                     .and_then(|_| app.session.execute("source.setPlayhead", json!({"seconds": (seconds - 1.0).max(0.0)})));
                 match r {
-                    Ok(_) => app.play_source().map(|()| "Playing the shot").map_err(filmcraft_engine::EngineError::Other),
+                    Ok(_) => app.play_source().map(|()| tl!("Playing the shot")).map_err(filmcraft_engine::EngineError::Other),
                     Err(e) => Err(e),
                 }
             }
@@ -997,48 +1009,48 @@ fn look_form(ui: &mut egui::Ui, auto: &mut crate::automation::Registry, t: &crat
         ui.set_width(w - 18.0);
         let fw = w - 18.0;
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Style").color(t.text).size(12.0));
-            let shown = STYLES.iter().find(|(id, _)| *id == l.style).map_or(l.style.as_str(), |(_, n)| n).to_string();
+            ui.label(egui::RichText::new(tl!("Style")).color(t.text).size(12.0));
+            let shown = STYLES.iter().find(|(id, _)| *id == l.style).map_or(l.style.as_str(), |(_, n)| crate::i18n::t(n)).to_string();
             let cb = egui::ComboBox::from_id_salt("showcase-style").selected_text(shown).show_ui(ui, |ui| {
                 for (id, n) in STYLES {
-                    if ui.selectable_label(l.style == id, n).clicked() {
+                    if ui.selectable_label(l.style == id, crate::i18n::t(n)).clicked() {
                         l.style = id.to_string();
                     }
                 }
             });
-            add(auto, ui, "showcase.style", cb.response.rect, "Style");
-            ui.label(egui::RichText::new("Loudness").color(t.text).size(12.0));
-            let shown = LOUDNESS.iter().find(|(id, _)| *id == l.loudness).map_or(l.loudness.as_str(), |(_, n)| n).to_string();
+            add(auto, ui, "showcase.style", cb.response.rect, tl!("Style"));
+            ui.label(egui::RichText::new(tl!("Loudness")).color(t.text).size(12.0));
+            let shown = LOUDNESS.iter().find(|(id, _)| *id == l.loudness).map_or(l.loudness.as_str(), |(_, n)| crate::i18n::t(n)).to_string();
             let cb = egui::ComboBox::from_id_salt("showcase-loudness").selected_text(shown).show_ui(ui, |ui| {
                 for (id, n) in LOUDNESS {
-                    if ui.selectable_label(l.loudness == id, n).clicked() {
+                    if ui.selectable_label(l.loudness == id, crate::i18n::t(n)).clicked() {
                         l.loudness = id.to_string();
                     }
                 }
             });
-            add(auto, ui, "showcase.loudness", cb.response.rect, "Loudness");
+            add(auto, ui, "showcase.loudness", cb.response.rect, tl!("Loudness"));
         });
         ui.horizontal(|ui| {
-            let c = ui.checkbox(&mut l.timeline, "Timeline of the years");
-            add(auto, ui, "showcase.timeline", c.rect, "Timeline");
-            let c = ui.checkbox(&mut l.embed_captions, "Captions in the export");
-            add(auto, ui, "showcase.embedCaptions", c.rect, "Embed captions");
+            let c = ui.checkbox(&mut l.timeline, tl!("Timeline of the years"));
+            add(auto, ui, "showcase.timeline", c.rect, tl!("Timeline"));
+            let c = ui.checkbox(&mut l.embed_captions, tl!("Captions in the export"));
+            add(auto, ui, "showcase.embedCaptions", c.rect, tl!("Embed captions"));
         });
         ui.add_space(4.0);
         let o = &mut l.outro;
-        let c = ui.checkbox(&mut o.on, "Channel outro (logo, subscribe button, end screen)");
-        add(auto, ui, "showcase.outroOn", c.rect, "Channel outro");
+        let c = ui.checkbox(&mut o.on, tl!("Channel outro (logo, subscribe button, end screen)"));
+        add(auto, ui, "showcase.outroOn", c.rect, tl!("Channel outro"));
         if !o.on {
             return;
         }
         ui.horizontal(|ui| {
-            let b = ui.small_button("Choose…");
-            add(auto, ui, "showcase.outroLogoBrowse", b.rect, "Choose the logo");
+            let b = ui.small_button(tl!("Choose…"));
+            add(auto, ui, "showcase.outroLogoBrowse", b.rect, tl!("Choose the logo"));
             if b.clicked() {
                 actions.push(Action::PickLogo);
             }
-            let r = ui.add(egui::TextEdit::singleline(&mut o.logo).hint_text("Logo (PNG)").desired_width(ui.available_width()).char_limit(4096));
-            add(auto, ui, "showcase.outroLogo", r.rect, "Logo");
+            let r = ui.add(egui::TextEdit::singleline(&mut o.logo).hint_text(tl!("Logo (PNG)")).desired_width(ui.available_width()).char_limit(4096));
+            add(auto, ui, "showcase.outroLogo", r.rect, tl!("Logo"));
         });
         let field_w = (fw - 70.0).max(40.0);
         egui::Grid::new("showcase-outro").num_columns(2).spacing([6.0, 4.0]).show(ui, |ui| {
@@ -1048,23 +1060,23 @@ fn look_form(ui: &mut egui::Ui, auto: &mut crate::automation::Registry, t: &crat
                 add(auto, ui, id, r.rect, name);
                 ui.end_row();
             };
-            row(ui, "Channel", "showcase.outroChannel", &mut o.channel, "the channel's name");
-            row(ui, "Handle", "showcase.outroHandle", &mut o.handle, "@handle");
-            row(ui, "Tagline", "showcase.outroTagline", &mut o.tagline, "what the channel is about");
-            row(ui, "Button", "showcase.outroCta", &mut o.cta, "the subscribe button's words");
-            row(ui, "Clicked", "showcase.outroCtaDone", &mut o.cta_done, "the button once clicked");
-            row(ui, "Typed", "showcase.outroTerminal", &mut o.terminal, "> a line typed out");
-            row(ui, "Footage", "showcase.outroBackground", &mut o.background, "item:from:to, item…");
+            row(ui, tl!("Channel"), "showcase.outroChannel", &mut o.channel, tl!("the channel's name"));
+            row(ui, tl!("Handle"), "showcase.outroHandle", &mut o.handle, tl!("@handle"));
+            row(ui, tl!("Tagline"), "showcase.outroTagline", &mut o.tagline, tl!("what the channel is about"));
+            row(ui, tl!("Button"), "showcase.outroCta", &mut o.cta, tl!("the subscribe button's words"));
+            row(ui, tl!("Clicked"), "showcase.outroCtaDone", &mut o.cta_done, tl!("the button once clicked"));
+            row(ui, tl!("Typed"), "showcase.outroTerminal", &mut o.terminal, tl!("> a line typed out"));
+            row(ui, tl!("Footage"), "showcase.outroBackground", &mut o.background, tl!("item:from:to, item…"));
         });
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Seconds").color(t.text_dim).size(11.0));
+            ui.label(egui::RichText::new(tl!("Seconds")).color(t.text_dim).size(11.0));
             let r = ui.add(egui::DragValue::new(&mut o.seconds).range(8.0..=30.0).speed(0.1));
-            add(auto, ui, "showcase.outroSeconds", r.rect, "Outro length");
+            add(auto, ui, "showcase.outroSeconds", r.rect, tl!("Outro length"));
         });
         ui.label(
-            egui::RichText::new(
-                "Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.",
-            )
+            egui::RichText::new(tl!(
+                "Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it."
+            ))
             .color(t.text_dim)
             .size(11.0),
         );

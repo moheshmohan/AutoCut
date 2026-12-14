@@ -4109,3 +4109,330 @@
 	Unsaved changes to “{name}” were discarded	“{name}”의 저장되지 않은 변경 사항이 삭제되었습니다
 # File > Link Media with only proxy files missing
 	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	모든 미디어가 온라인입니다. 프록시 파일 {n}개가 없습니다. 클립 > 프록시 > 프록시 연결…로 연결하거나 다시 만드세요: 클립 > 프록시 > 프록시 만들기…
+# AutoCut's panels: Showcase, Templates and Save as Template, Generate, Generate Audio, Recipes
+	Showcase: {what}	쇼케이스: {what}
+	No narration	내레이션 없음
+	{name} (cloned)	{name} (복제)
+	No showcase planned yet	아직 계획된 쇼케이스가 없습니다
+	{n} entries, {shown} in the video	항목 {n}개, 영상에 {shown}개
+	Analyze…	분석…
+	Find every clip that shows	다음이 나오는 클립 모두 찾기
+	robot	로봇
+	Subject	대상
+	Filmed since (optional)	촬영 시작일 (선택)
+	2020 or 2020-06-15	2020 또는 2020-06-15
+	Filmed since	촬영 시작일
+	Or describe the video	또는 영상 설명
+	make a video of every robot since 2020	2020년 이후의 모든 로봇으로 영상 만들기
+	Describe the video	영상 설명
+	From a Google Photos album (optional)	Google Photos 앨범에서 (선택)
+	the album's exact title	앨범의 정확한 제목
+	Google Photos album	Google Photos 앨범
+	A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.	비전 모델이 모든 영상 클립을 살펴본 뒤 클립을 항목으로 묶고 내레이션을 씁니다. 만들기를 선택하기 전에는 아무것도 만들지 않습니다.
+	Shorts	쇼츠
+	Make shorts from this sequence…	이 시퀀스로 쇼츠 만들기…
+	Make shorts	쇼츠 만들기
+	How many shorts	쇼츠 개수
+	Export folder (optional)	내보내기 폴더 (선택)
+	Export folder	내보내기 폴더
+	The transcript's best passages, on whole sentences, each a new sequence reframed to follow the speaker, with big captions.	대본에서 가장 좋은 구간을 문장 단위로 골라, 각각 화자를 따라가도록 리프레임한 새 시퀀스로 만들고 큰 자막을 넣습니다.
+	Finding the best passages for shorts…	쇼츠에 쓸 가장 좋은 구간을 찾는 중…
+	Every Robot I've Filmed	내가 찍은 모든 로봇
+	Mood	분위기
+	Look and channel outro	룩과 채널 아웃트로
+	Look and channel outro…	룩과 채널 아웃트로…
+	Intro	인트로
+	What the narrator says first	내레이터가 처음 하는 말
+	Include in the video	영상에 포함
+	Play in the Source monitor	소스 모니터에서 재생
+	Left out	제외됨
+	With #{number}	#{number}에 합침
+	What it is	무엇인지
+	What it looks like and does	생김새와 하는 일
+	Says	대사
+	What the narrator says	내레이터가 하는 말
+	Narration line	내레이션 문장
+	Merge with previous	이전 항목과 병합
+	{n} shot(s)	샷 {n}개
+	Shots	샷
+	▶ {name} (photo, {how})	▶ {name} (사진, {how})
+	▶ {name} (photo)	▶ {name} (사진)
+	▶ {name} at {seconds} s	▶ {name} {seconds}초 지점
+	Play shot	샷 재생
+	Outro	아웃트로
+	What the narrator says last	내레이터가 마지막에 하는 말
+	Upload to Google Photos	Google Photos에 업로드
+	Export to	내보낼 위치
+	Write script	대본 쓰기
+	Build	만들기
+	Build and export	만들고 내보내기
+	Finding the clips…	클립을 찾는 중…
+	Writing the script…	대본을 쓰는 중…
+	Building the showcase…	쇼케이스를 만드는 중…
+	Cancelling…	취소하는 중…
+	Choose the channel's logo	채널 로고 선택
+	Playing the shot	샷 재생 중
+	Timeline of the years	연도 타임라인
+	Captions in the export	내보내기에 자막 포함
+	Embed captions	자막 삽입
+	Channel outro (logo, subscribe button, end screen)	채널 아웃트로 (로고, 구독 버튼, 최종 화면)
+	Channel outro	채널 아웃트로
+	Choose…	선택…
+	Choose the logo	로고 선택
+	Logo (PNG)	로고 (PNG)
+	the channel's name	채널 이름
+	Handle	핸들
+	@handle	@핸들
+	Tagline	태그라인
+	what the channel is about	채널 소개
+	Button	버튼
+	the subscribe button's words	구독 버튼 문구
+	Clicked	클릭 후
+	the button once clicked	클릭한 뒤의 버튼
+	Typed	타이핑
+	> a line typed out	> 타이핑되는 한 줄
+	Footage	푸티지
+	item:from:to, item…	항목:시작:끝, 항목…
+	Outro length	아웃트로 길이
+	Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.	마지막 5–20초는 YouTube 최종 화면을 위해 가운데를 비워 둡니다. 가운데 왼쪽에 영상 타일, 그 오른쪽에 구독 버튼이 들어갑니다.
+	Epic	웅장함
+	Tense	긴장감
+	Uplifting	고양됨
+	Calm	차분함
+	Happy	행복함
+	Dreamy	몽환적
+	Energetic	활기참
+	Sad	슬픔
+	As planned	계획대로
+	Classic	클래식
+	Social (−14 LUFS)	소셜 (−14 LUFS)
+	Voice (−16)	음성 (−16)
+	Broadcast (−23)	방송 (−23)
+	Read the template folder again	템플릿 폴더 다시 읽기
+	Layout	레이아웃
+	All categories	모든 카테고리
+	Media slots	미디어 슬롯
+	{n} of {total} templates	템플릿 {total}개 중 {n}개
+	{n} of {total} templates ({bad} in the folder could not be read: template.list says why)	템플릿 {total}개 중 {n}개 (폴더에서 {bad}개를 읽지 못함: 이유는 template.list에 있음)
+	The template {id} is gone	템플릿 {id}이(가) 없습니다
+	Only Google Photos picks	Google Photos에서 고른 항목만
+	Auto-fill from the bin	빈에서 자동 채우기
+	needs {n}	{n}개 필요
+	optional	선택
+	{n} of {total} ({need})	{total}개 중 {n}개 ({need})
+	the template's own text	템플릿의 기본 텍스트
+	and	및
+	Transcribed from {slots} when you build (needs a speech model: Transcribe…)	만들 때 {slots}에서 받아쓰기합니다 (음성 모델 필요: 받아쓰기…)
+	Nothing in the project fits	프로젝트에 맞는 항목이 없습니다
+	Add from the project…	프로젝트에서 추가…
+	Add from the project	프로젝트에서 추가
+	Empty: a {mood} bed at {bpm} bpm is generated	비어 있음: {bpm} bpm의 {mood} 배경 음악이 생성됩니다
+	Empty: the template's placeholder stays	비어 있음: 템플릿의 자리 표시자가 유지됩니다
+	Built: it is open in the Timeline to tweak.	만들었습니다. 타임라인에 열려 있으니 다듬어 보세요.
+	Show the Timeline	타임라인 보기
+	Nothing in the project fits the empty slots	빈 슬롯에 맞는 항목이 프로젝트에 없습니다
+	Filled {n} slots from the project	프로젝트에서 슬롯 {n}개를 채웠습니다
+	Preview: {what}	미리보기: {what}
+	Preview: {n} frames	미리보기: {n}프레임
+	the sequence	시퀀스
+	Built “{name}”, {seconds} s{warn}	“{name}”을(를) 만들었습니다, {seconds}초{warn}
+	Build: {e}	만들기: {e}
+	Any layout	모든 레이아웃
+	Any number of clips	클립 수 무관
+	One clip or photo	클립 또는 사진 1개
+	2 or 3 clips	클립 2~3개
+	4 to 6 clips	클립 4~6개
+	7 or more clips	클립 7개 이상
+	Generation: {e}	생성: {e}
+	Generated 1 item	항목 1개를 생성했습니다
+	Generated {n} items	항목 {n}개를 생성했습니다
+	A clip that carries on the movement of the picture just before the playhead.	재생 헤드 바로 앞 화면의 움직임을 이어 가는 클립입니다.
+	A short clip from a description, optionally starting from a picture.	설명으로 만드는 짧은 클립이며, 그림에서 시작할 수도 있습니다.
+	A sound effect or music from a description.	설명으로 만드는 효과음이나 음악입니다.
+	Fills the gap under the playhead with a clip that carries on from the frame before it.	재생 헤드 아래의 빈 곳을 앞 프레임에서 이어지는 클립으로 채웁니다.
+	Changes what the frame under the playhead shows, and lays the result over the clip.	재생 헤드 아래 프레임의 내용을 바꾸고 결과를 클립 위에 올립니다.
+	Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.	타임라인에서 선택한 클립(없으면 재생 헤드 아래 클립)을 다시 만듭니다. 형태와 움직임은 그대로 두고 룩은 설명을 따릅니다.
+	A picture from a description, optionally after reference pictures.	설명으로 만드는 그림이며, 참조 그림을 따를 수도 있습니다.
+	Tool	도구
+	the data folder	데이터 폴더
+	No {kind} generation tool is set up on this computer.	이 컴퓨터에 설정된 {kind} 생성 도구가 없습니다.
+	Describe yours in {path} (docs/generation.md shows how).	{path}에 직접 설명하세요 (방법은 docs/generation.md 참고).
+	{name} (not installed)	{name} (설치 안 됨)
+	Made with {credit}	{credit}(으)로 제작
+	What it can do: {can}.	할 수 있는 일: {can}.
+	This tool's program is not on this computer.	이 도구의 프로그램이 이 컴퓨터에 없습니다.
+	What to change	바꿀 내용
+	What the new clip shows	새 클립에 보일 내용
+	What happens (optional)	일어나는 일 (선택)
+	Describe the sound	소리 설명
+	What happens in the clip	클립에서 일어나는 일
+	Describe the picture	그림 설명
+	Add a small red sailboat on the sea	바다에 작은 빨간 돛단배 추가
+	A watercolour painting of a lighthouse on a rocky coast	바위 해안의 등대를 그린 수채화
+	Leave empty to carry on from the frame before the gap	비워 두면 빈 곳 앞 프레임에서 이어 갑니다
+	Waves breaking on rocks, distant gulls	바위에 부서지는 파도, 멀리서 우는 갈매기
+	The camera pushes in slowly while the waves break	파도가 부서지는 동안 카메라가 천천히 다가감
+	A white lighthouse on a rocky coast at golden hour	골든 아워의 바위 해안에 선 흰 등대
+	Use the frame under the playhead as a reference	재생 헤드 아래 프레임을 참조로 사용
+	Use the media selected in the Project panel as references ({n})	프로젝트 패널에서 선택한 미디어를 참조로 사용 ({n})
+	Transparent background (a cut-out)	투명 배경 (오려 낸 그림)
+	Place at the playhead	재생 헤드에 배치
+	Movement of the placed picture	배치한 그림의 움직임
+	Start from the frame under the playhead	재생 헤드 아래 프레임에서 시작
+	Start from the picture selected in the Project panel ({n})	프로젝트 패널에서 선택한 그림에서 시작 ({n})
+	Carry on the movement before the playhead	재생 헤드 앞의 움직임 이어 가기
+	Carry on the movement before the playhead (this tool cannot)	재생 헤드 앞의 움직임 이어 가기 (이 도구로는 불가)
+	Sound effect	효과음
+	Kind of sound	소리 종류
+	As long as the clip selected in the timeline	타임라인에서 선택한 클립만큼 길게
+	As long as the clip selected in the timeline (none is)	타임라인에서 선택한 클립만큼 길게 (선택된 클립 없음)
+	Track	트랙
+	Every gap of the track	트랙의 모든 빈 곳
+	{name} (this tool cannot)	{name} (이 도구로는 불가)
+	What the clip is made from	클립을 만들 재료
+	This tool cannot make a clip again (its entry has no `restyles`).	이 도구는 클립을 다시 만들 수 없습니다 (항목에 `restyles`가 없음).
+	{name} (its adapter is not on this computer)	{name} (어댑터가 이 컴퓨터에 없음)
+	How the clip is made again	클립을 다시 만드는 방식
+	Change the first frame first (optional)	첫 프레임 먼저 바꾸기 (선택)
+	Replace the man with the robot from the second picture, in the same pose	남자를 두 번째 그림의 로봇으로 바꾸고 같은 자세 유지
+	Change the first frame first	첫 프레임 먼저 바꾸기
+	Use the media selected in the Project panel in that change ({n})	그 변경에 프로젝트 패널에서 선택한 미디어 사용 ({n})
+	How closely the clip is followed	원본 클립을 따르는 정도
+	Lay it over the clip	클립 위에 올리기
+	Also use the media selected in the Project panel as references ({n})	프로젝트 패널에서 선택한 미디어도 참조로 사용 ({n})
+	Animate the changed frame	바뀐 프레임에 애니메이션 적용
+	Length on the timeline	타임라인에서의 길이
+	How many to choose from	고를 수 있는 개수
+	New variation	새 변형
+	variation {n}	변형 {n}
+	each one a new variation	매번 새 변형
+	Generated in this project	이 프로젝트에서 생성됨
+	Place	배치
+	Use	사용
+	Use this variation	이 변형 사용
+	Put this one in the place of the variation on the timeline	타임라인의 변형을 이것으로 바꾸기
+	Generating…	생성 중…
+	Fill the gap	빈 곳 채우기
+	Carry the shot on	샷 이어 가기
+	Augment the scene	장면 보강
+	Make the clip again	클립 다시 만들기
+	One generation at a time	한 번에 하나만 생성할 수 있습니다
+	Describe what to make first	먼저 만들 것을 설명하세요
+	Set up a generation tool first	먼저 생성 도구를 설정하세요
+	Open a sequence first	먼저 시퀀스를 여세요
+	Generating in the background…	백그라운드에서 생성 중…
+	Placed at the playhead	재생 헤드에 배치했습니다
+	This variation is on the timeline now	이 변형이 이제 타임라인에 있습니다
+	Picture	그림
+	Sound	소리
+	Fill gap	빈 곳 채우기
+	Augment	보강
+	Restyle clip	클립 스타일 변경
+	The frame before the gap	빈 곳 앞의 프레임
+	The frame after the gap	빈 곳 뒤의 프레임
+	Both: from the frame before to the frame after	둘 다: 앞 프레임에서 뒤 프레임까지
+	The movement before the gap (carries it on)	빈 곳 앞의 움직임 (이어 감)
+	The description only	설명만
+depth move	Still	정지
+	Move in depth: automatic	깊이 움직임: 자동
+	Push in	다가가기
+	Pull out	멀어지기
+	Drift left	왼쪽으로 흐르기
+	Drift right	오른쪽으로 흐르기
+	Drift up	위로 흐르기
+	Drift down	아래로 흐르기
+	Whoosh	휙
+	Impact	임팩트
+	Riser	라이저
+	Swish	스윽
+	Chime	차임
+	Shutter	셔터
+sound effect	Pop	팝
+	Thump	쿵
+	Drone	드론
+	Engine Rev	엔진 회전
+	Engine Launch	엔진 출발
+	Engine Fly-by	엔진 통과음
+	A swept noise pass for transitions and fast moves.	전환과 빠른 움직임에 쓰는 스윕 노이즈입니다.
+	A cinematic hit: a sub boom, a crack and a long tail.	영화 같은 타격음: 서브 붐, 크랙, 긴 여운.
+	Tension that builds to a cut and stops dead.	컷까지 고조되다가 뚝 멈추는 긴장감.
+	A soft, short brush of air: a gentler transition sound than the whoosh.	부드럽고 짧은 바람 소리: 휙보다 은은한 전환음.
+	A soft bell on the key's tonic and fifth, for a new chapter or a reveal.	조의 으뜸음과 5도로 울리는 부드러운 벨. 새 챕터나 공개 장면에.
+	A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.	카메라 셔터: 작은 금속성 울림이 있는 빠른 기계식 찰칵 두 번. 빠른 컷이나 사진에.
+	A soft bubble pop, for a quick cut, a sticker or a reveal.	부드러운 거품 터지는 소리. 빠른 컷, 스티커, 공개 장면에.
+	A soft, warm low hit: shorter than the impact, with no sub-bass boom.	부드럽고 따뜻한 저음 타격: 임팩트보다 짧고 서브베이스 붐이 없습니다.
+	A low, slowly moving chord under a scene.	장면 아래에 깔리는 천천히 움직이는 낮은 화음.
+	A car engine blipped twice from idle, crackling as the revs fall.	공회전에서 두 번 짧게 회전을 올리고, 회전이 떨어지며 탁탁거리는 자동차 엔진.
+	A car engine on its launch limiter, launched and pulled through two gear changes.	런치 리미터에 걸린 자동차 엔진이 출발해 기어를 두 번 바꾸며 가속합니다.
+	A car passing flat out from left to right, its pitch falling as it goes by.	전속력으로 왼쪽에서 오른쪽으로 지나가는 차. 지나가며 음높이가 내려갑니다.
+	Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it.	길이에 정확히 맞추고 마디 끝에서 끝나도록 편곡한 음악: 섹션별 드럼, 베이스, 멜로디, 패드가 있고 목소리 아래에 깔리도록 -20 LUFS입니다. 느낌으로 찾고 미리 들은 뒤 추가하세요.
+	Drums	드럼
+music stem	Bass	베이스
+	Melody	멜로디
+	Pad	패드
+	the job disappeared	작업이 사라졌습니다
+	the job stopped	작업이 중지되었습니다
+	{mood} {genre} · seed {seed} · {instruments}	{mood} {genre} · 시드 {seed} · {instruments}
+	Music preview: {e}	음악 미리 듣기: {e}
+	GeneralUser GS installed: music now plays on it	GeneralUser GS 설치됨: 이제 음악이 이것으로 연주됩니다
+	GeneralUser GS download failed: {e}	GeneralUser GS 내려받기 실패: {e}
+	Neural music placed	뉴럴 음악을 배치했습니다
+	Neural music: {e}	뉴럴 음악: {e}
+	Playing {what}	{what} 재생 중
+	Preview ready ({what}) — {e}	미리 듣기 준비됨 ({what}) — {e}
+	each cue a new variation	큐마다 새 변형
+	Generate and add at playhead	생성하여 재생 헤드에 추가
+	Add at playhead	재생 헤드에 추가
+	Engine	엔진
+	ACE-Step 1.5 (neural, background)	ACE-Step 1.5 (뉴럴, 백그라운드)
+	Procedural (instant, previewable)	절차적 (즉시, 미리 듣기 가능)
+	Genre	장르
+	Any ({genre})	아무거나 ({genre})
+	Any (the mood's usual)	아무거나 (분위기의 기본 장르)
+	Styles that fit	어울리는 스타일
+	{feel}\nFor: {uses}	{feel}\n용도: {uses}
+	Style {n}	스타일 {n}
+	Energy	에너지
+	Tempo	템포
+	ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.	ACE-Step은 백그라운드에서 렌더링하고(몇 초~1분) 준비되면 재생 헤드에 음악을 배치합니다.
+	Rendering…	렌더링 중…
+	Regenerate	다시 생성
+	a new variation	새 변형
+	Stems	스템
+	{stem} on	{stem} 켜기
+	{stem} level	{stem} 레벨
+	Place stems on their own tracks	스템을 각각의 트랙에 배치
+	Instruments	악기
+	Automatic (GeneralUser GS when installed)	자동 (설치되어 있으면 GeneralUser GS)
+	Built-in oscillator voices	내장 오실레이터 음색
+	SoundFont: {name}	SoundFont: {name}
+	Download it first (below)	먼저 내려받으세요 (아래)
+	Playing on {name}	{name}(으)로 연주
+	a SoundFont	SoundFont
+	Playing on the built-in oscillator voices	내장 오실레이터 음색으로 연주
+	Cancel download	내려받기 취소
+	Download GeneralUser GS {version}? {size} MB, once.	GeneralUser GS {version}을(를) 내려받을까요? {size}MB, 한 번만.
+	By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.	제작 {author}, 출처 {source}. 라이선스: {license}. {provenance} 모든 파일을 고정된 SHA-256으로 확인합니다.
+	I agree — download	동의 — 내려받기
+	Agree and download	동의하고 내려받기
+	Real instruments: GeneralUser GS, a free General MIDI SoundFont.	실제 악기: 무료 General MIDI SoundFont인 GeneralUser GS.
+	Get GeneralUser GS ({size} MB)…	GeneralUser GS 받기 ({size}MB)…
+	Get GeneralUser GS	GeneralUser GS 받기
+	Your own .sf2 file (path)	내 .sf2 파일 (경로)
+	SoundFont file	SoundFont 파일
+	Use SoundFont file	SoundFont 파일 사용
+	Rendering the music preview…	음악 미리 듣기를 렌더링하는 중…
+	{mood} {genre} · seed {seed}	{mood} {genre} · 시드 {seed}
+	Music plays on {name}	음악이 {name}(으)로 연주됩니다
+	the chosen instruments	선택한 악기
+	Downloading GeneralUser GS…	GeneralUser GS를 내려받는 중…
+	Generating music with ACE-Step…	ACE-Step으로 음악을 생성하는 중…
+	the cue	큐
+	Added {what} as {stems} stems	{what}을(를) 스템 {stems}개로 추가했습니다
+	Added {what} on {track}	{what}을(를) {track}에 추가했습니다
+	an audio track	오디오 트랙
+	Electronic	일렉트로닉
+music genre	Pop	팝
+	Ambient	앰비언트
+	Lo-fi	로파이
+	Piano	피아노

@@ -4666,3 +4666,321 @@
 	Unsaved changes to “{name}” were discarded	「{name}」の未保存の変更は破棄されました
 # File > Link Media with only proxy files missing
 	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	すべてのメディアはオンラインです。プロキシファイルが {n} 個見つかりません。クリップ > プロキシ > プロキシを関連付け… で関連付けるか、作り直してください: クリップ > プロキシ > プロキシを作成…
+# AutoCut's panels: Showcase, Templates and Save as Template, Generate, Generate Audio, Recipes
+	Showcase: {what}	ショーケース: {what}
+	No narration	ナレーションなし
+	{name} (cloned)	{name} (クローン)
+	No showcase planned yet	まだショーケースは計画されていません
+	{n} entries, {shown} in the video	{n} 件のエントリー、動画に {shown} 件
+	Analyze…	分析…
+	Find every clip that shows	次が映っているクリップをすべて検索
+	robot	ロボット
+	Filmed since (optional)	この日以降に撮影 (任意)
+	2020 or 2020-06-15	2020 または 2020-06-15
+	Filmed since	この日以降に撮影
+	Or describe the video	または動画を説明
+	make a video of every robot since 2020	2020 年以降のロボットをすべて動画にして
+	Describe the video	動画を説明
+	From a Google Photos album (optional)	Google Photos のアルバムから (任意)
+	the album's exact title	アルバムの正確なタイトル
+	Google Photos album	Google Photos のアルバム
+	A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.	画像認識モデルがすべての動画クリップを確認し、クリップをエントリーにまとめてナレーションを書きます。「作成」を選ぶまで何も作成されません。
+	How many shorts	ショートの数
+	Export folder	書き出し先フォルダー
+	Every Robot I've Filmed	これまでに撮ったすべてのロボット
+	Mood	ムード
+	Look and channel outro	ルックとチャンネルのアウトロ
+	Look and channel outro…	ルックとチャンネルのアウトロ…
+	Intro	イントロ
+	What the narrator says first	ナレーターが最初に話す内容
+	Include in the video	動画に含める
+	Play in the Source monitor	ソースモニターで再生
+	Left out	除外
+	With #{number}	#{number} と結合
+	What it is	何であるか
+	What it looks like and does	見た目と動き
+	Says	セリフ
+	What the narrator says	ナレーターが話す内容
+	Narration line	ナレーションの一文
+	Merge with previous	前と結合
+	{n} shot(s)	ショット {n} 件
+	Shots	ショット
+	▶ {name} (photo, {how})	▶ {name} (写真、{how})
+	▶ {name} (photo)	▶ {name} (写真)
+	▶ {name} at {seconds} s	▶ {name} の {seconds} 秒
+	Play shot	ショットを再生
+	Outro	アウトロ
+	What the narrator says last	ナレーターが最後に話す内容
+	Export to	書き出し先
+	Write script	台本を作成
+	Build	作成
+	Build and export	作成して書き出し
+	Finding the clips…	クリップを検索中…
+	Writing the script…	台本を作成中…
+	Building the showcase…	ショーケースを作成中…
+	Cancelling…	キャンセル中…
+	Choose the channel's logo	チャンネルのロゴを選択してください
+	Playing the shot	ショットを再生中
+	Timeline of the years	年のタイムライン
+	Captions in the export	書き出しにキャプションを含める
+	Embed captions	キャプションを埋め込む
+	Channel outro (logo, subscribe button, end screen)	チャンネルのアウトロ (ロゴ、登録ボタン、終了画面)
+	Channel outro	チャンネルのアウトロ
+	Choose…	選択…
+	Choose the logo	ロゴを選択
+	Logo (PNG)	ロゴ (PNG)
+	the channel's name	チャンネル名
+	Handle	ハンドル
+	@handle	@ハンドル
+	Tagline	キャッチコピー
+	what the channel is about	チャンネルの内容
+	Button	ボタン
+	the subscribe button's words	登録ボタンの文字
+	Clicked	クリック後
+	the button once clicked	クリック後のボタン
+	Typed	タイプ表示
+	> a line typed out	> タイプ表示される一行
+	Footage	映像素材
+	item:from:to, item…	項目:開始:終了, 項目…
+	Outro length	アウトロの長さ
+	Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.	最後の 5–20 秒は YouTube の終了画面のために中央を空けます。中央の左に動画タイル、その右に登録ボタンが入ります。
+	Epic	壮大
+	Tense	緊迫
+	Uplifting	高揚
+	Calm	穏やか
+	Happy	楽しい
+	Dreamy	夢見心地
+	Energetic	エネルギッシュ
+	Sad	悲しい
+	As planned	計画どおり
+	Classic	クラシック
+	Social (−14 LUFS)	SNS (−14 LUFS)
+	Voice (−16)	音声 (−16)
+	Broadcast (−23)	放送 (−23)
+	Read the template folder again	テンプレートフォルダーを再読み込み
+	Layout	レイアウト
+	All categories	すべてのカテゴリー
+	Media slots	メディアのスロット
+	{n} of {total} templates	テンプレート {total} 件中 {n} 件
+	{n} of {total} templates ({bad} in the folder could not be read: template.list says why)	テンプレート {total} 件中 {n} 件 (フォルダー内の {bad} 件は読み込めませんでした。理由は template.list に表示されます)
+	The template {id} is gone	テンプレート {id} はありません
+	Only Google Photos picks	Google Photos で選んだものだけ
+	Auto-fill from the bin	ビンから自動入力
+	needs {n}	{n} 件必要
+	optional	任意
+	{n} of {total} ({need})	{total} 件中 {n} 件 ({need})
+	the template's own text	テンプレート本来のテキスト
+	and	と
+	Transcribed from {slots} when you build (needs a speech model: Transcribe…)	作成時に {slots} から文字起こしします (音声モデルが必要: 文字起こし…)
+	Nothing in the project fits	プロジェクトに合うものがありません
+	Add from the project…	プロジェクトから追加…
+	Add from the project	プロジェクトから追加
+	Empty: a {mood} bed at {bpm} bpm is generated	空: {mood} の BGM ({bpm} bpm) が生成されます
+	Empty: the template's placeholder stays	空: テンプレートのプレースホルダーのまま
+	Built: it is open in the Timeline to tweak.	作成しました。タイムラインで開いているので調整できます。
+	Show the Timeline	タイムラインを表示
+	Nothing in the project fits the empty slots	空のスロットに合うものがプロジェクトにありません
+	Filled {n} slots from the project	プロジェクトから {n} 個のスロットを埋めました
+	Preview: {what}	プレビュー: {what}
+	Preview: {n} frames	プレビュー: {n} フレーム
+	the sequence	シーケンス
+	Built “{name}”, {seconds} s{warn}	「{name}」を作成しました ({seconds} 秒){warn}
+	Build: {e}	作成: {e}
+	Any layout	すべてのレイアウト
+	Any number of clips	クリップ数を問わない
+	One clip or photo	クリップか写真 1 つ
+	2 or 3 clips	クリップ 2〜3 個
+	4 to 6 clips	クリップ 4〜6 個
+	7 or more clips	クリップ 7 個以上
+	Generation: {e}	生成: {e}
+	Generated 1 item	1 件を生成しました
+	Generated {n} items	{n} 件を生成しました
+	A clip that carries on the movement of the picture just before the playhead.	再生ヘッドの直前の映像の動きを引き継ぐクリップです。
+	A short clip from a description, optionally starting from a picture.	説明から短いクリップを作ります。画像から始めることもできます。
+	A sound effect or music from a description.	説明から効果音や音楽を作ります。
+	Fills the gap under the playhead with a clip that carries on from the frame before it.	再生ヘッドの下のギャップを、直前のフレームから続くクリップで埋めます。
+	Changes what the frame under the playhead shows, and lays the result over the clip.	再生ヘッドの位置のフレームの内容を変え、結果をクリップの上に重ねます。
+	Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.	タイムラインで選択したクリップ (なければ再生ヘッドの位置のクリップ) を作り直します。形と動きはそのままで、見た目が説明に従います。
+	A picture from a description, optionally after reference pictures.	説明から画像を作ります。参照画像に沿わせることもできます。
+	Tool	ツール
+	the data folder	データフォルダー
+	No {kind} generation tool is set up on this computer.	このコンピューターには {kind} の生成ツールが設定されていません。
+	Describe yours in {path} (docs/generation.md shows how).	{path} に記述してください (方法は docs/generation.md を参照)。
+	{name} (not installed)	{name} (未インストール)
+	Made with {credit}	{credit} で作成
+	What it can do: {can}.	できること: {can}。
+	This tool's program is not on this computer.	このツールのプログラムはこのコンピューターにありません。
+	What to change	変更する内容
+	What the new clip shows	新しいクリップに映すもの
+	What happens (optional)	起きること (任意)
+	Describe the sound	音を説明
+	What happens in the clip	クリップで起きること
+	Describe the picture	画像を説明
+	Add a small red sailboat on the sea	海に小さな赤いヨットを加える
+	A watercolour painting of a lighthouse on a rocky coast	岩だらけの海岸に立つ灯台の水彩画
+	Leave empty to carry on from the frame before the gap	空のままにするとギャップ直前のフレームから続けます
+	Waves breaking on rocks, distant gulls	岩に砕ける波、遠くのカモメ
+	The camera pushes in slowly while the waves break	波が砕ける中、カメラがゆっくり寄っていく
+	A white lighthouse on a rocky coast at golden hour	ゴールデンアワーの岩だらけの海岸に立つ白い灯台
+	Use the frame under the playhead as a reference	再生ヘッドの位置のフレームを参照にする
+	Use the media selected in the Project panel as references ({n})	プロジェクトパネルで選択したメディアを参照にする ({n})
+	Transparent background (a cut-out)	透明な背景 (切り抜き)
+	Place at the playhead	再生ヘッドの位置に配置
+	Movement of the placed picture	配置した画像の動き
+	Start from the frame under the playhead	再生ヘッドの位置のフレームから開始
+	Start from the picture selected in the Project panel ({n})	プロジェクトパネルで選択した画像から開始 ({n})
+	Carry on the movement before the playhead	再生ヘッド直前の動きを引き継ぐ
+	Carry on the movement before the playhead (this tool cannot)	再生ヘッド直前の動きを引き継ぐ (このツールではできません)
+	Sound effect	効果音
+	Kind of sound	音の種類
+	As long as the clip selected in the timeline	タイムラインで選択したクリップと同じ長さ
+	As long as the clip selected in the timeline (none is)	タイムラインで選択したクリップと同じ長さ (選択されていません)
+	Track	トラック
+	Every gap of the track	トラックのすべてのギャップ
+	{name} (this tool cannot)	{name} (このツールではできません)
+	What the clip is made from	クリップの作成元
+	This tool cannot make a clip again (its entry has no `restyles`).	このツールはクリップを作り直せません (エントリーに `restyles` がありません)。
+	{name} (its adapter is not on this computer)	{name} (アダプターがこのコンピューターにありません)
+	How the clip is made again	クリップの作り直し方
+	Change the first frame first (optional)	先に最初のフレームを変更 (任意)
+	Replace the man with the robot from the second picture, in the same pose	男性を 2 枚目の画像のロボットに置き換え、同じポーズにする
+	Change the first frame first	先に最初のフレームを変更
+	Use the media selected in the Project panel in that change ({n})	その変更にプロジェクトパネルで選択したメディアを使う ({n})
+	How closely the clip is followed	元のクリップへの忠実度
+	Lay it over the clip	クリップの上に重ねる
+	Also use the media selected in the Project panel as references ({n})	プロジェクトパネルで選択したメディアも参照にする ({n})
+	Animate the changed frame	変更したフレームをアニメーション化
+	Length on the timeline	タイムライン上の長さ
+	How many to choose from	選択肢の数
+	New variation	新しいバリエーション
+	variation {n}	バリエーション {n}
+	each one a new variation	毎回新しいバリエーション
+	Generated in this project	このプロジェクトで生成
+	Place	配置
+	Use	使用
+	Use this variation	このバリエーションを使用
+	Put this one in the place of the variation on the timeline	タイムライン上のバリエーションをこれに置き換える
+	Generating…	生成中…
+	Fill the gap	ギャップを埋める
+	Carry the shot on	ショットを延長
+	Augment the scene	シーンを拡張
+	Make the clip again	クリップを作り直す
+	One generation at a time	生成は一度に 1 つだけです
+	Describe what to make first	まず作るものを説明してください
+	Set up a generation tool first	まず生成ツールを設定してください
+	Open a sequence first	まずシーケンスを開いてください
+	Generating in the background…	バックグラウンドで生成中…
+	Placed at the playhead	再生ヘッドの位置に配置しました
+	This variation is on the timeline now	このバリエーションがタイムラインに配置されました
+	Picture	画像
+	Sound	サウンド
+	Fill gap	ギャップを埋める
+	Augment	拡張
+	Restyle clip	クリップのスタイル変更
+	The frame before the gap	ギャップ直前のフレーム
+	The frame after the gap	ギャップ直後のフレーム
+	Both: from the frame before to the frame after	両方: 直前のフレームから直後のフレームまで
+	The movement before the gap (carries it on)	ギャップ直前の動き (引き継ぐ)
+	The description only	説明のみ
+depth move	Still	動きなし
+	Move in depth: automatic	奥行きの動き: 自動
+	Push in	寄る
+	Pull out	引く
+	Drift left	左へ漂う
+	Drift right	右へ漂う
+	Drift up	上へ漂う
+	Drift down	下へ漂う
+	Whoosh	ウーシュ
+	Impact	インパクト
+	Riser	ライザー
+	Swish	スウィッシュ
+	Chime	チャイム
+sound effect	Pop	ポップ
+	Thump	ドスン
+	Drone	ドローン
+	Engine Rev	エンジンの空ぶかし
+	Engine Launch	エンジンの発進
+	Engine Fly-by	エンジンの通過音
+	A swept noise pass for transitions and fast moves.	トランジションや素早い動きに使う、スイープするノイズ音です。
+	A cinematic hit: a sub boom, a crack and a long tail.	映画的なヒット音です。重低音のブーム、パキッという音、長い余韻。
+	Tension that builds to a cut and stops dead.	カットに向けて高まり、ぴたりと止まる緊張感です。
+	A soft, short brush of air: a gentler transition sound than the whoosh.	柔らかく短い空気の音です。ウーシュより穏やかなトランジション音。
+	A soft bell on the key's tonic and fifth, for a new chapter or a reveal.	キーの主音と 5 度で鳴る柔らかなベル。新しい章や見せ場に。
+	A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.	カメラのシャッター音。小さな金属音を伴う素早い 2 回の機械的なクリックで、素早いカットや写真に。
+	A soft bubble pop, for a quick cut, a sticker or a reveal.	柔らかい泡のはじける音。素早いカット、ステッカー、見せ場に。
+	A soft, warm low hit: shorter than the impact, with no sub-bass boom.	柔らかく温かい低音のヒット。インパクトより短く、重低音のブームはありません。
+	A low, slowly moving chord under a scene.	シーンの下でゆっくり動く低い和音。
+	A car engine blipped twice from idle, crackling as the revs fall.	アイドリングから 2 回空ぶかしし、回転が落ちるときにパチパチ鳴る車のエンジン。
+	A car engine on its launch limiter, launched and pulled through two gear changes.	ローンチリミッターで待機し、発進して 2 回シフトアップする車のエンジン。
+	A car passing flat out from left to right, its pitch falling as it goes by.	全開で左から右へ通り過ぎる車。通過とともに音程が下がります。
+	Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it.	長さにぴったり合わせ、小節の終わりで終わるように編曲した音楽です。ドラム、ベース、メロディー、パッドがセクションに分かれ、声の下に収まる -20 LUFS です。雰囲気で探し、プレビューしてから追加します。
+	Drums	ドラム
+music stem	Bass	ベース
+	Melody	メロディー
+	Pad	パッド
+	the job disappeared	ジョブが消えました
+	the job stopped	ジョブが停止しました
+	{mood} {genre} · seed {seed} · {instruments}	{mood} {genre} · シード {seed} · {instruments}
+	Music preview: {e}	音楽のプレビュー: {e}
+	GeneralUser GS installed: music now plays on it	GeneralUser GS をインストールしました。音楽はこれで再生されます
+	GeneralUser GS download failed: {e}	GeneralUser GS のダウンロードに失敗しました: {e}
+	Neural music placed	ニューラル音楽を配置しました
+	Neural music: {e}	ニューラル音楽: {e}
+	Playing {what}	{what} を再生中
+	Preview ready ({what}) — {e}	プレビューの準備ができました ({what}) — {e}
+	each cue a new variation	キューごとに新しいバリエーション
+	Generate and add at playhead	生成して再生ヘッドの位置に追加
+	Add at playhead	再生ヘッドの位置に追加
+	Engine	エンジン
+	ACE-Step 1.5 (neural, background)	ACE-Step 1.5 (ニューラル、バックグラウンド)
+	Procedural (instant, previewable)	プロシージャル (即時、プレビュー可)
+	Genre	ジャンル
+	Any ({genre})	指定なし ({genre})
+	Any (the mood's usual)	指定なし (ムードの定番)
+	Styles that fit	合うスタイル
+	{feel}\nFor: {uses}	{feel}\n用途: {uses}
+	Style {n}	スタイル {n}
+	Energy	エネルギー
+	Tempo	テンポ
+	ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.	ACE-Step はバックグラウンドで生成し (数秒〜1 分)、準備ができると再生ヘッドの位置に音楽を配置します。
+	Rendering…	レンダリング中…
+	Regenerate	再生成
+	a new variation	新しいバリエーション
+	Stems	ステム
+	{stem} on	{stem} オン
+	{stem} level	{stem} のレベル
+	Place stems on their own tracks	ステムをそれぞれのトラックに配置
+	Instruments	楽器
+	Automatic (GeneralUser GS when installed)	自動 (インストール済みなら GeneralUser GS)
+	Built-in oscillator voices	内蔵のオシレーター音源
+	SoundFont: {name}	SoundFont: {name}
+	Download it first (below)	先にダウンロードしてください (下記)
+	Playing on {name}	{name} で再生
+	a SoundFont	SoundFont
+	Playing on the built-in oscillator voices	内蔵のオシレーター音源で再生
+	Cancel download	ダウンロードをキャンセル
+	Download GeneralUser GS {version}? {size} MB, once.	GeneralUser GS {version} をダウンロードしますか？ {size} MB、1 回だけです。
+	By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.	作者 {author}、入手元 {source}。ライセンス: {license}。{provenance} すべてのファイルを固定の SHA-256 で検証します。
+	I agree — download	同意してダウンロード
+	Agree and download	同意してダウンロード
+	Real instruments: GeneralUser GS, a free General MIDI SoundFont.	本物の楽器: 無料の General MIDI SoundFont、GeneralUser GS。
+	Get GeneralUser GS ({size} MB)…	GeneralUser GS を入手 ({size} MB)…
+	Get GeneralUser GS	GeneralUser GS を入手
+	Your own .sf2 file (path)	自分の .sf2 ファイル (パス)
+	SoundFont file	SoundFont ファイル
+	Use SoundFont file	SoundFont ファイルを使用
+	Rendering the music preview…	音楽のプレビューをレンダリング中…
+	{mood} {genre} · seed {seed}	{mood} {genre} · シード {seed}
+	Music plays on {name}	音楽は {name} で再生されます
+	the chosen instruments	選んだ楽器
+	Downloading GeneralUser GS…	GeneralUser GS をダウンロード中…
+	Generating music with ACE-Step…	ACE-Step で音楽を生成中…
+	the cue	キュー
+	Added {what} as {stems} stems	{what} を {stems} 個のステムとして追加しました
+	Added {what} on {track}	{what} を {track} に追加しました
+	an audio track	オーディオトラック
+	Electronic	エレクトロニック
+music genre	Pop	ポップ
+	Ambient	アンビエント
+	Lo-fi	ローファイ
+	Piano	ピアノ

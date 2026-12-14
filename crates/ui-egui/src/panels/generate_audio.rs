@@ -247,40 +247,62 @@ fn finite(x: f64, or: f64) -> f64 {
 
 fn kind_name(k: Kind) -> &'static str {
     match k {
-        Kind::Whoosh => "Whoosh",
-        Kind::Impact => "Impact",
-        Kind::Riser => "Riser",
-        Kind::Swish => "Swish",
-        Kind::Chime => "Chime",
-        Kind::Shutter => "Shutter",
-        Kind::Pop => "Pop",
-        Kind::Thump => "Thump",
-        Kind::Drone => "Drone",
-        Kind::EngineRev => "Engine Rev",
-        Kind::EngineLaunch => "Engine Launch",
-        Kind::EngineFlyby => "Engine Fly-by",
-        Kind::Music => "Music",
+        Kind::Whoosh => tl!("Whoosh"),
+        Kind::Impact => tl!("Impact"),
+        Kind::Riser => tl!("Riser"),
+        Kind::Swish => tl!("Swish"),
+        Kind::Chime => tl!("Chime"),
+        Kind::Shutter => tl!("Shutter"),
+        // "Pop" is also a text animation and a music genre: its own context
+        Kind::Pop => crate::i18n::tr_ctx("sound effect", "Pop"),
+        Kind::Thump => tl!("Thump"),
+        Kind::Drone => tl!("Drone"),
+        Kind::EngineRev => tl!("Engine Rev"),
+        Kind::EngineLaunch => tl!("Engine Launch"),
+        Kind::EngineFlyby => tl!("Engine Fly-by"),
+        Kind::Music => tl!("Music"),
     }
 }
 
 fn kind_hint(k: Kind) -> &'static str {
     match k {
-        Kind::Whoosh => "A swept noise pass for transitions and fast moves.",
-        Kind::Impact => "A cinematic hit: a sub boom, a crack and a long tail.",
-        Kind::Riser => "Tension that builds to a cut and stops dead.",
-        Kind::Swish => "A soft, short brush of air: a gentler transition sound than the whoosh.",
-        Kind::Chime => "A soft bell on the key's tonic and fifth, for a new chapter or a reveal.",
-        Kind::Shutter => "A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.",
-        Kind::Pop => "A soft bubble pop, for a quick cut, a sticker or a reveal.",
-        Kind::Thump => "A soft, warm low hit: shorter than the impact, with no sub-bass boom.",
-        Kind::Drone => "A low, slowly moving chord under a scene.",
-        Kind::EngineRev => "A car engine blipped twice from idle, crackling as the revs fall.",
-        Kind::EngineLaunch => "A car engine on its launch limiter, launched and pulled through two gear changes.",
-        Kind::EngineFlyby => "A car passing flat out from left to right, its pitch falling as it goes by.",
-        Kind::Music => {
+        Kind::Whoosh => tl!("A swept noise pass for transitions and fast moves."),
+        Kind::Impact => tl!("A cinematic hit: a sub boom, a crack and a long tail."),
+        Kind::Riser => tl!("Tension that builds to a cut and stops dead."),
+        Kind::Swish => tl!("A soft, short brush of air: a gentler transition sound than the whoosh."),
+        Kind::Chime => tl!("A soft bell on the key's tonic and fifth, for a new chapter or a reveal."),
+        Kind::Shutter => tl!("A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo."),
+        Kind::Pop => tl!("A soft bubble pop, for a quick cut, a sticker or a reveal."),
+        Kind::Thump => tl!("A soft, warm low hit: shorter than the impact, with no sub-bass boom."),
+        Kind::Drone => tl!("A low, slowly moving chord under a scene."),
+        Kind::EngineRev => tl!("A car engine blipped twice from idle, crackling as the revs fall."),
+        Kind::EngineLaunch => tl!("A car engine on its launch limiter, launched and pulled through two gear changes."),
+        Kind::EngineFlyby => tl!("A car passing flat out from left to right, its pitch falling as it goes by."),
+        Kind::Music => tl!(
             "Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it."
-        }
+        ),
     }
+}
+
+/// A stem's name, translated.
+fn stem_name(s: Stem) -> &'static str {
+    match s {
+        Stem::Drums => tl!("Drums"),
+        // "Bass" is also an equalizer band: its own context
+        Stem::Bass => crate::i18n::tr_ctx("music stem", "Bass"),
+        Stem::Melody => tl!("Melody"),
+        Stem::Pad => tl!("Pad"),
+    }
+}
+
+/// A music mood's name, translated.
+fn mood_name(m: Mood) -> &'static str {
+    crate::i18n::t(m.name())
+}
+
+/// A music genre's name, translated ("Pop" is also a text animation and a sound effect).
+fn genre_name(g: Genre) -> &'static str {
+    crate::i18n::tr_ctx("music genre", g.name())
 }
 
 /// What the panel asked for this frame (run after the widgets, when the draft is not borrowed).
@@ -305,14 +327,14 @@ fn job_progress(app: &FilmcraftApp, id: u64) -> Option<(f32, String)> {
 /// State of job `id`: `None` while running, else its result.
 fn job_outcome(app: &FilmcraftApp, id: u64) -> Option<Result<(), String>> {
     use std::sync::atomic::Ordering;
-    let Some(j) = app.session.jobs.iter().find(|j| j.id == id) else { return Some(Err("the job disappeared".into())) };
+    let Some(j) = app.session.jobs.iter().find(|j| j.id == id) else { return Some(Err(tl!("the job disappeared").into())) };
     if !j.progress.finished.load(Ordering::Relaxed) {
         return None;
     }
     Some(match &*j.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
         Some(Ok(_)) => Ok(()),
         Some(Err(e)) => Err(e.clone()),
-        None => Err("the job stopped".into()),
+        None => Err(tl!("the job stopped").into()),
     })
 }
 
@@ -324,13 +346,19 @@ fn poll(app: &mut FilmcraftApp) {
         app.ui.generate_audio.preview_job = None;
         match app.session.music_preview.outcome(job) {
             Some(Ok(p)) => {
-                let what = format!("{} {} · seed {} · {}", p.track.plan.mood.name(), p.track.plan.genre.name(), p.request.seed, p.track.instruments);
+                let what = tlf!(
+                    "{mood} {genre} · seed {seed} · {instruments}",
+                    mood = mood_name(p.track.plan.mood),
+                    genre = genre_name(p.track.plan.genre),
+                    seed = p.request.seed,
+                    instruments = p.track.instruments
+                );
                 play(app, &what, p.warning.clone());
             }
-            Some(Err(e)) => app.ui.status = format!("Music preview: {e}"),
+            Some(Err(e)) => app.ui.status = tlf!("Music preview: {e}", e),
             None => {
                 if let Err(e) = done {
-                    app.ui.status = format!("Music preview: {e}");
+                    app.ui.status = tlf!("Music preview: {e}", e);
                 }
             }
         }
@@ -341,8 +369,8 @@ fn poll(app: &mut FilmcraftApp) {
         app.ui.generate_audio.soundfont_job = None;
         app.ui.generate_audio.cache.fonts = None;
         app.ui.status = match r {
-            Ok(()) => "GeneralUser GS installed: music now plays on it".into(),
-            Err(e) => format!("GeneralUser GS download failed: {e}"),
+            Ok(()) => tl!("GeneralUser GS installed: music now plays on it").into(),
+            Err(e) => tlf!("GeneralUser GS download failed: {e}", e),
         };
     }
     if let Some(job) = app.ui.generate_audio.neural_job
@@ -350,8 +378,8 @@ fn poll(app: &mut FilmcraftApp) {
     {
         app.ui.generate_audio.neural_job = None;
         app.ui.status = match r {
-            Ok(()) => "Neural music placed".into(),
-            Err(e) => format!("Neural music: {e}"),
+            Ok(()) => tl!("Neural music placed").into(),
+            Err(e) => tlf!("Neural music: {e}", e),
         };
     }
     let d = &mut app.ui.generate_audio;
@@ -368,11 +396,11 @@ fn play(app: &mut FilmcraftApp, what: &str, warning: Option<String>) {
             app.ui.generate_audio.previewing = true;
             let len = std::time::Duration::try_from_secs_f64(if secs.is_finite() { secs.clamp(0.0, 3600.0) } else { 0.0 }).unwrap_or_default();
             app.ui.generate_audio.cache.preview_ends = Some(web_time::Instant::now() + len);
-            app.ui.status = format!("Playing {what}");
+            app.ui.status = tlf!("Playing {what}", what);
         }
         Err(e) => {
             app.ui.generate_audio.previewing = false;
-            app.ui.status = format!("Preview ready ({what}) — {e}");
+            app.ui.status = tlf!("Preview ready ({what}) — {e}", what, e);
         }
     }
     if let Some(w) = warning {
@@ -443,7 +471,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             ui.label(egui::RichText::new(text).color(t.text).size(12.5).strong());
             ui.add_space(2.0);
         };
-        label(ui, "Sound");
+        label(ui, tl!("Sound"));
         let kind = d.kind();
         let cb = egui::ComboBox::from_id_salt("generate-audio-kind").selected_text(kind_name(kind)).width(w).show_ui(ui, |ui| {
             for k in Kind::ALL {
@@ -454,7 +482,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 }
             }
         });
-        auto.add("generateAudio.kind", visible(ui, cb.response.rect), "Sound");
+        auto.add("generateAudio.kind", visible(ui, cb.response.rect), tl!("Sound"));
         let kind = d.kind();
         ui.label(egui::RichText::new(kind_hint(kind)).color(t.text_dim).size(11.0));
         if kind == Kind::Music {
@@ -462,29 +490,29 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             return;
         }
         ui.add_space(10.0);
-        label(ui, "Length");
+        label(ui, tl!("Length"));
         ui.spacing_mut().slider_width = w - 70.0;
         let s = ui.add(egui::Slider::new(&mut d.seconds, 0.2..=kind.max_seconds()).logarithmic(true).max_decimals(1).suffix(" s"));
-        auto.add("generateAudio.length", visible(ui, s.rect), "Length");
+        auto.add("generateAudio.length", visible(ui, s.rect), tl!("Length"));
         ui.add_space(10.0);
-        label(ui, "Intensity");
+        label(ui, tl!("Intensity"));
         let s = ui.add(egui::Slider::new(&mut d.intensity, 0.0..=1.0).fixed_decimals(2));
-        auto.add("generateAudio.intensity", visible(ui, s.rect), "Intensity");
+        auto.add("generateAudio.intensity", visible(ui, s.rect), tl!("Intensity"));
         if kind == Kind::Drone {
             ui.add_space(10.0);
-            label(ui, "Key");
+            label(ui, tl!("Key"));
             key_combo(ui, d, auto, w);
         }
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            let b = ui.button("New variation");
-            auto.add("generateAudio.variation", visible(ui, b.rect), "New variation");
+            let b = ui.button(tl!("New variation"));
+            auto.add("generateAudio.variation", visible(ui, b.rect), tl!("New variation"));
             if b.clicked() {
                 d.seed = Some(next_seed(d.seed));
             }
             let note = match d.seed {
-                Some(s) => format!("variation {s}"),
-                None => "each cue a new variation".into(),
+                Some(s) => tlf!("variation {n}", n = s),
+                None => tl!("each cue a new variation").into(),
             };
             ui.label(egui::RichText::new(note).color(t.text_faint).size(11.0));
         });
@@ -493,14 +521,14 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let neural = d.kind() == Kind::Music && d.engine == ENGINE_NEURAL && d.cache.neural == Some(true);
     let fy = rect.max.y - FOOTER_H + 10.0;
     let r = Rect::from_min_size(pos2(rect.min.x + PAD, fy), egui::vec2(rect.width() - PAD * 2.0, 28.0));
-    let text = if neural { "Generate and add at playhead" } else { "Add at playhead" };
+    let text = if neural { tl!("Generate and add at playhead") } else { tl!("Add at playhead") };
     let b = ui.put(r, egui::Button::new(egui::RichText::new(text).strong()).fill(if has_seq { t.accent } else { t.field_bg }));
-    app.auto.add("generateAudio.add", r, "Add at playhead");
+    app.auto.add("generateAudio.add", r, tl!("Add at playhead"));
     if b.clicked() && has_seq {
         actions.push(Action::Add);
     }
     if !has_seq {
-        b.on_hover_text("Open a sequence first");
+        b.on_hover_text(tl!("Open a sequence first"));
     }
     for a in actions {
         run(app, a);
@@ -522,7 +550,7 @@ fn key_combo(ui: &mut egui::Ui, d: &mut GenerateAudioDraft, auto: &mut crate::au
             }
         }
     });
-    auto.add("generateAudio.key", visible(ui, cb.response.rect), "Key");
+    auto.add("generateAudio.key", visible(ui, cb.response.rect), tl!("Key"));
 }
 
 /// Find music by feel.
@@ -542,8 +570,8 @@ fn music_section(
     let neural_installed = d.cache.neural == Some(true);
     if neural_installed {
         ui.add_space(10.0);
-        label(ui, "Engine");
-        let name = |e: &str| if e == ENGINE_NEURAL { "ACE-Step 1.5 (neural, background)" } else { "Procedural (instant, previewable)" };
+        label(ui, tl!("Engine"));
+        let name = |e: &str| if e == ENGINE_NEURAL { tl!("ACE-Step 1.5 (neural, background)") } else { tl!("Procedural (instant, previewable)") };
         let cb = egui::ComboBox::from_id_salt("generate-audio-engine").selected_text(name(&d.engine)).width(w).show_ui(ui, |ui| {
             for e in [ENGINE_PROCEDURAL, ENGINE_NEURAL] {
                 if ui.selectable_label(d.engine == e, name(e)).clicked() {
@@ -551,16 +579,16 @@ fn music_section(
                 }
             }
         });
-        auto.add("generateAudio.engine", visible(ui, cb.response.rect), "Engine");
+        auto.add("generateAudio.engine", visible(ui, cb.response.rect), tl!("Engine"));
     }
     let neural = neural_installed && d.engine == ENGINE_NEURAL;
 
     ui.add_space(10.0);
-    label(ui, "Mood");
+    label(ui, tl!("Mood"));
     let current = d.mood();
-    let cb = egui::ComboBox::from_id_salt("generate-audio-mood").selected_text(current.name()).width(w).show_ui(ui, |ui| {
+    let cb = egui::ComboBox::from_id_salt("generate-audio-mood").selected_text(mood_name(current)).width(w).show_ui(ui, |ui| {
         for m in Mood::ALL {
-            if ui.selectable_label(m == current, m.name()).clicked() && m != current {
+            if ui.selectable_label(m == current, mood_name(m)).clicked() && m != current {
                 d.mood = m.id().into();
                 let s = Style::of(m, d.genre());
                 d.bpm = s.bpm.1;
@@ -569,17 +597,17 @@ fn music_section(
             }
         }
     });
-    auto.add("generateAudio.mood", visible(ui, cb.response.rect), "Mood");
+    auto.add("generateAudio.mood", visible(ui, cb.response.rect), tl!("Mood"));
     ui.add_space(8.0);
-    label(ui, "Genre");
+    label(ui, tl!("Genre"));
     let g = d.genre();
-    let gname = g.map_or_else(|| format!("Any ({})", Style::of(d.mood(), None).genre.name()), |g| g.name().to_string());
+    let gname = g.map_or_else(|| tlf!("Any ({genre})", genre = genre_name(Style::of(d.mood(), None).genre)), |g| genre_name(g).to_string());
     let cb = egui::ComboBox::from_id_salt("generate-audio-genre").selected_text(gname).width(w).show_ui(ui, |ui| {
-        if ui.selectable_label(g.is_none(), "Any (the mood's usual)").clicked() {
+        if ui.selectable_label(g.is_none(), tl!("Any (the mood's usual)")).clicked() {
             d.genre.clear();
         }
         for x in Genre::ALL {
-            if ui.selectable_label(g == Some(x), x.name()).clicked() && g != Some(x) {
+            if ui.selectable_label(g == Some(x), genre_name(x)).clicked() && g != Some(x) {
                 d.genre = x.id().into();
                 let s = Style::of(d.mood(), Some(x));
                 d.bpm = s.bpm.1;
@@ -587,18 +615,20 @@ fn music_section(
             }
         }
     });
-    auto.add("generateAudio.genre", visible(ui, cb.response.rect), "Genre");
+    auto.add("generateAudio.genre", visible(ui, cb.response.rect), tl!("Genre"));
 
     if !d.cache.styles.is_empty() {
         ui.add_space(8.0);
-        label(ui, "Styles that fit");
+        label(ui, tl!("Styles that fit"));
         let rows = d.cache.styles.clone();
         for (i, s) in rows.iter().enumerate() {
             let chosen = s.mood == d.mood && (d.genre == s.genre || (d.genre.is_empty() && i == 0));
-            let title = format!("{} · {} · {:.0} BPM", cap(&s.mood), Genre::parse(&s.genre).map_or(s.genre.as_str(), |g| g.name()), s.bpm);
-            let r = ui.selectable_label(chosen, egui::RichText::new(title).size(12.0)).on_hover_text(format!("{}\nFor: {}", s.feel, s.uses));
+            let mood = Mood::from_id(&s.mood).map_or_else(|| cap(&s.mood), |m| mood_name(m).to_string());
+            let genre = Genre::parse(&s.genre).map_or_else(|| s.genre.clone(), |g| genre_name(g).to_string());
+            let title = format!("{mood} · {genre} · {:.0} BPM", s.bpm);
+            let r = ui.selectable_label(chosen, egui::RichText::new(title).size(12.0)).on_hover_text(tlf!("{feel}\nFor: {uses}", feel = s.feel, uses = s.uses));
             ui.label(egui::RichText::new(format!("{} — {}", s.feel, s.uses)).color(t.text_faint).size(10.5));
-            auto.add(&format!("generateAudio.style.{}", i + 1), visible(ui, r.rect), &format!("Style {}", i + 1));
+            auto.add(&format!("generateAudio.style.{}", i + 1), visible(ui, r.rect), &tlf!("Style {n}", n = i + 1));
             if r.clicked() {
                 d.mood = s.mood.clone();
                 d.genre = s.genre.clone();
@@ -610,32 +640,32 @@ fn music_section(
     }
 
     ui.add_space(10.0);
-    label(ui, "Energy");
+    label(ui, tl!("Energy"));
     ui.spacing_mut().slider_width = w - 70.0;
     let s = ui.add(egui::Slider::new(&mut d.intensity, 0.0..=1.0).fixed_decimals(2));
-    auto.add("generateAudio.intensity", visible(ui, s.rect), "Energy");
+    auto.add("generateAudio.intensity", visible(ui, s.rect), tl!("Energy"));
     ui.add_space(8.0);
-    label(ui, "Length");
+    label(ui, tl!("Length"));
     let max = if neural { 240.0 } else { Kind::Music.max_seconds() };
     let min = if neural { 5.0 } else { 0.2 };
     let s = ui.add(egui::Slider::new(&mut d.seconds, min..=max).logarithmic(true).max_decimals(1).suffix(" s"));
-    auto.add("generateAudio.length", visible(ui, s.rect), "Length");
+    auto.add("generateAudio.length", visible(ui, s.rect), tl!("Length"));
     ui.add_space(8.0);
-    label(ui, "Tempo");
+    label(ui, tl!("Tempo"));
     let s = ui.add(egui::Slider::new(&mut d.bpm, 40.0..=200.0).step_by(1.0).suffix(" BPM"));
-    auto.add("generateAudio.tempo", visible(ui, s.rect), "Tempo");
+    auto.add("generateAudio.tempo", visible(ui, s.rect), tl!("Tempo"));
     ui.add_space(8.0);
-    label(ui, "Key");
+    label(ui, tl!("Key"));
     key_combo(ui, d, auto, w);
 
     if neural {
         ui.add_space(10.0);
-        label(ui, "Description");
+        label(ui, tl!("Description"));
         let hint = d.neural_prompt();
         let e = ui.add(egui::TextEdit::multiline(&mut d.prompt).hint_text(hint).desired_rows(2).desired_width(w - 4.0));
-        auto.add("generateAudio.prompt", visible(ui, e.rect), "Description");
+        auto.add("generateAudio.prompt", visible(ui, e.rect), tl!("Description"));
         ui.label(
-            egui::RichText::new("ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.")
+            egui::RichText::new(tl!("ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready."))
                 .color(t.text_dim)
                 .size(11.0),
         );
@@ -651,41 +681,42 @@ fn music_section(
     ui.horizontal(|ui| {
         let busy = jobs.preview.is_some();
         let text = if busy {
-            "Rendering…"
+            tl!("Rendering…").to_string()
         } else if d.previewing {
-            "■ Stop"
+            format!("■ {}", tl!("Stop"))
         } else {
-            "▶ Preview"
+            format!("▶ {}", tl!("Preview"))
         };
         let b = ui.add_enabled(!busy, egui::Button::new(text));
-        auto.add("generateAudio.preview", visible(ui, b.rect), "Preview");
+        auto.add("generateAudio.preview", visible(ui, b.rect), tl!("Preview"));
         if b.clicked() {
             actions.push(if d.previewing { Action::StopPreview } else { Action::Preview });
         }
-        let b = ui.add_enabled(!busy, egui::Button::new("Regenerate"));
-        auto.add("generateAudio.regenerate", visible(ui, b.rect), "Regenerate");
+        let b = ui.add_enabled(!busy, egui::Button::new(tl!("Regenerate")));
+        auto.add("generateAudio.regenerate", visible(ui, b.rect), tl!("Regenerate"));
         if b.clicked() {
             d.seed = Some(next_seed(d.seed));
             actions.push(Action::Preview);
         }
         let note = match d.seed {
-            Some(s) => format!("variation {s}"),
-            None => "a new variation".into(),
+            Some(s) => tlf!("variation {n}", n = s),
+            None => tl!("a new variation").into(),
         };
         ui.label(egui::RichText::new(note).color(t.text_faint).size(11.0));
     });
 
     // stems
     ui.add_space(10.0);
-    label(ui, "Stems");
+    label(ui, tl!("Stems"));
     // a grid keeps the level sliders aligned whatever the stem names' widths
     egui::Grid::new("generate-audio-stems").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
         ui.spacing_mut().slider_width = (w - 170.0).max(60.0);
         for (i, stem) in Stem::ALL.iter().enumerate() {
             let id = stem.id();
             let mut on = !d.muted.get(i).copied().unwrap_or(false);
-            let c = ui.checkbox(&mut on, egui::RichText::new(cap(id)).size(12.0));
-            auto.add(&format!("generateAudio.stem.{id}.mute"), visible(ui, c.rect), &format!("{} on", cap(id)));
+            let name = stem_name(*stem);
+            let c = ui.checkbox(&mut on, egui::RichText::new(name).size(12.0));
+            auto.add(&format!("generateAudio.stem.{id}.mute"), visible(ui, c.rect), &tlf!("{stem} on", stem = name));
             if let Some(m) = d.muted.get_mut(i) {
                 *m = !on;
             }
@@ -694,17 +725,17 @@ fn music_section(
                     *level = 0.0;
                 }
                 let s = ui.add_enabled(on, egui::Slider::new(level, LEVEL_DB).step_by(0.5).suffix(" dB"));
-                auto.add(&format!("generateAudio.stem.{id}.level"), visible(ui, s.rect), &format!("{} level", cap(id)));
+                auto.add(&format!("generateAudio.stem.{id}.level"), visible(ui, s.rect), &tlf!("{stem} level", stem = name));
             }
             ui.end_row();
         }
     });
-    let c = ui.checkbox(&mut d.stems, "Place stems on their own tracks");
-    auto.add("generateAudio.stems", visible(ui, c.rect), "Place stems on their own tracks");
+    let c = ui.checkbox(&mut d.stems, tl!("Place stems on their own tracks"));
+    auto.add("generateAudio.stems", visible(ui, c.rect), tl!("Place stems on their own tracks"));
 
     // instruments
     ui.add_space(10.0);
-    label(ui, "Instruments");
+    label(ui, tl!("Instruments"));
     instruments(ui, d, auto, t, w, actions, &jobs);
 }
 
@@ -723,10 +754,10 @@ fn instruments(
     let installed = gugs["installed"] == json!(true);
     let selected = fonts["selected"].as_str().unwrap_or("auto").to_string();
     let choice_name = |c: &str| match c {
-        "auto" => "Automatic (GeneralUser GS when installed)".to_string(),
-        "oscillators" => "Built-in oscillator voices".to_string(),
+        "auto" => tl!("Automatic (GeneralUser GS when installed)").to_string(),
+        "oscillators" => tl!("Built-in oscillator voices").to_string(),
         "generaluser-gs" => "GeneralUser GS".to_string(),
-        path => format!("SoundFont: {}", std::path::Path::new(path).file_name().map_or(path.to_string(), |n| n.to_string_lossy().into_owned())),
+        path => tlf!("SoundFont: {name}", name = std::path::Path::new(path).file_name().map_or(path.to_string(), |n| n.to_string_lossy().into_owned())),
     };
     let cb = egui::ComboBox::from_id_salt("generate-audio-instruments").selected_text(choice_name(&selected)).width(w).show_ui(ui, |ui| {
         for c in ["auto", "oscillators"] {
@@ -739,14 +770,14 @@ fn instruments(
             actions.push(Action::UseSoundfont("generaluser-gs".into()));
         }
         if !installed {
-            r.on_disabled_hover_text("Download it first (below)");
+            r.on_disabled_hover_text(tl!("Download it first (below)"));
         }
     });
-    auto.add("generateAudio.instruments", visible(ui, cb.response.rect), "Instruments");
+    auto.add("generateAudio.instruments", visible(ui, cb.response.rect), tl!("Instruments"));
     let active = &fonts["active"];
     let now = match active["kind"].as_str() {
-        Some("soundfont") => format!("Playing on {}", active["name"].as_str().unwrap_or("a SoundFont")),
-        _ => "Playing on the built-in oscillator voices".to_string(),
+        Some("soundfont") => tlf!("Playing on {name}", name = active["name"].as_str().unwrap_or(tl!("a SoundFont"))),
+        _ => tl!("Playing on the built-in oscillator voices").to_string(),
     };
     ui.label(egui::RichText::new(now).color(t.text_dim).size(11.0));
     if let Some(e) = active["error"].as_str().or(active["warning"].as_str()) {
@@ -762,26 +793,30 @@ fn instruments(
                 (Some((f, status)), Some(job)) => {
                     ui.label(egui::RichText::new(status).color(t.text).size(11.5));
                     ui.add(egui::ProgressBar::new(*f).show_percentage());
-                    let b = ui.small_button("Cancel");
-                    auto.add("generateAudio.soundfont.cancel", visible(ui, b.rect), "Cancel download");
+                    let b = ui.small_button(tl!("Cancel"));
+                    auto.add("generateAudio.soundfont.cancel", visible(ui, b.rect), tl!("Cancel download"));
                     if b.clicked() {
                         actions.push(Action::CancelJob(job));
                     }
                 }
                 _ if d.confirm_soundfont => {
                     ui.label(
-                        egui::RichText::new(format!("Download GeneralUser GS {}? {size:.0} MB, once.", gugs["version"].as_str().unwrap_or("")))
-                            .color(t.text)
-                            .size(12.0)
-                            .strong(),
+                        egui::RichText::new(tlf!(
+                            "Download GeneralUser GS {version}? {size} MB, once.",
+                            version = gugs["version"].as_str().unwrap_or(""),
+                            size = format!("{size:.0}")
+                        ))
+                        .color(t.text)
+                        .size(12.0)
+                        .strong(),
                     );
                     ui.label(
-                        egui::RichText::new(format!(
-                            "By {}, from {}. Licence: {}. {} Every file is checked against a pinned SHA-256.",
-                            gugs["author"].as_str().unwrap_or(""),
-                            gugs["source"].as_str().unwrap_or(""),
-                            gugs["license"].as_str().unwrap_or(""),
-                            gugs["provenance"].as_str().unwrap_or("")
+                        egui::RichText::new(tlf!(
+                            "By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.",
+                            author = gugs["author"].as_str().unwrap_or(""),
+                            source = gugs["source"].as_str().unwrap_or(""),
+                            license = gugs["license"].as_str().unwrap_or(""),
+                            provenance = gugs["provenance"].as_str().unwrap_or("")
                         ))
                         .color(t.text_dim)
                         .size(11.0),
@@ -790,10 +825,10 @@ fn instruments(
                         ui.label(egui::RichText::new(gugs["licenseText"].as_str().unwrap_or("")).monospace().size(10.0).color(t.text));
                     });
                     ui.horizontal(|ui| {
-                        let ok = ui.button("I agree — download");
-                        auto.add("generateAudio.soundfont.confirm", visible(ui, ok.rect), "Agree and download");
-                        let no = ui.button("Cancel");
-                        auto.add("generateAudio.soundfont.cancel", visible(ui, no.rect), "Cancel");
+                        let ok = ui.button(tl!("I agree — download"));
+                        auto.add("generateAudio.soundfont.confirm", visible(ui, ok.rect), tl!("Agree and download"));
+                        let no = ui.button(tl!("Cancel"));
+                        auto.add("generateAudio.soundfont.cancel", visible(ui, no.rect), tl!("Cancel"));
                         if ok.clicked() {
                             actions.push(Action::DownloadSoundfont);
                         }
@@ -803,9 +838,9 @@ fn instruments(
                     });
                 }
                 _ => {
-                    ui.label(egui::RichText::new("Real instruments: GeneralUser GS, a free General MIDI SoundFont.").color(t.text).size(11.5));
-                    let b = ui.button(format!("Get GeneralUser GS ({size:.0} MB)…"));
-                    auto.add("generateAudio.soundfont.get", visible(ui, b.rect), "Get GeneralUser GS");
+                    ui.label(egui::RichText::new(tl!("Real instruments: GeneralUser GS, a free General MIDI SoundFont.")).color(t.text).size(11.5));
+                    let b = ui.button(tlf!("Get GeneralUser GS ({size} MB)…", size = format!("{size:.0}")));
+                    auto.add("generateAudio.soundfont.get", visible(ui, b.rect), tl!("Get GeneralUser GS"));
                     if b.clicked() {
                         d.confirm_soundfont = true;
                     }
@@ -815,10 +850,10 @@ fn instruments(
     }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        let e = ui.add(egui::TextEdit::singleline(&mut d.soundfont_path).hint_text("Your own .sf2 file (path)").desired_width((w - 70.0).max(80.0)));
-        auto.add("generateAudio.soundfont.path", visible(ui, e.rect), "SoundFont file");
-        let b = ui.add_enabled(!d.soundfont_path.trim().is_empty(), egui::Button::new("Use"));
-        auto.add("generateAudio.soundfont.use", visible(ui, b.rect), "Use SoundFont file");
+        let e = ui.add(egui::TextEdit::singleline(&mut d.soundfont_path).hint_text(tl!("Your own .sf2 file (path)")).desired_width((w - 70.0).max(80.0)));
+        auto.add("generateAudio.soundfont.path", visible(ui, e.rect), tl!("SoundFont file"));
+        let b = ui.add_enabled(!d.soundfont_path.trim().is_empty(), egui::Button::new(tl!("Use")));
+        auto.add("generateAudio.soundfont.use", visible(ui, b.rect), tl!("Use SoundFont file"));
         if b.clicked() {
             actions.push(Action::UseSoundfont(d.soundfont_path.trim().to_string()));
         }
@@ -846,14 +881,14 @@ fn run(app: &mut FilmcraftApp, a: Action) {
                     match r["job"].as_u64() {
                         Some(job) => {
                             app.ui.generate_audio.preview_job = Some(job);
-                            app.ui.status = "Rendering the music preview…".into();
+                            app.ui.status = tl!("Rendering the music preview…").into();
                         }
                         None => {
-                            let what = format!(
-                                "{} {} · seed {}",
-                                r["taxonomy"]["mood"].as_str().unwrap_or(""),
-                                r["taxonomy"]["genre"].as_str().unwrap_or(""),
-                                r["seed"]
+                            let what = tlf!(
+                                "{mood} {genre} · seed {seed}",
+                                mood = r["taxonomy"]["mood"].as_str().unwrap_or(""),
+                                genre = r["taxonomy"]["genre"].as_str().unwrap_or(""),
+                                seed = r["seed"]
                             );
                             play(app, &what, r["warning"].as_str().map(str::to_string));
                         }
@@ -869,7 +904,7 @@ fn run(app: &mut FilmcraftApp, a: Action) {
         }
         Action::UseSoundfont(c) => {
             app.ui.status = match app.session.execute("music.useSoundfont", json!({"soundfont": c})) {
-                Ok(r) => format!("Music plays on {}", r["active"]["name"].as_str().unwrap_or("the chosen instruments")),
+                Ok(r) => tlf!("Music plays on {name}", name = r["active"]["name"].as_str().unwrap_or(tl!("the chosen instruments"))),
                 Err(e) => e.to_string(),
             };
             app.ui.generate_audio.cache.fonts = None;
@@ -882,7 +917,7 @@ fn run(app: &mut FilmcraftApp, a: Action) {
                     if r["job"].is_null() {
                         app.ui.generate_audio.cache.fonts = None;
                     }
-                    app.ui.status = "Downloading GeneralUser GS…".into();
+                    app.ui.status = tl!("Downloading GeneralUser GS…").into();
                 }
                 Err(e) => app.ui.status = e.to_string(),
             }
@@ -906,7 +941,7 @@ fn add(app: &mut FilmcraftApp) {
         match app.session.execute("music.generateNeural", p) {
             Ok(r) => {
                 app.ui.generate_audio.neural_job = r["job"].as_u64();
-                app.ui.status = "Generating music with ACE-Step…".into();
+                app.ui.status = tl!("Generating music with ACE-Step…").into();
             }
             Err(e) => app.ui.status = e.to_string(),
         }
@@ -915,9 +950,13 @@ fn add(app: &mut FilmcraftApp) {
     let p = d.params();
     app.ui.status = match app.session.execute("audio.generate", p) {
         Ok(r) => {
-            let what = r["path"].as_str().and_then(|p| std::path::Path::new(p).file_stem()).map_or("the cue".into(), |s| s.to_string_lossy().into_owned());
+            let what = r["path"].as_str().and_then(|p| std::path::Path::new(p).file_stem()).map_or(tl!("the cue").into(), |s| s.to_string_lossy().into_owned());
             let stems = r["stems"].as_array().map_or(0, Vec::len);
-            if stems > 0 { format!("Added {what} as {stems} stems") } else { format!("Added {what} on {}", r["track"].as_str().unwrap_or("an audio track")) }
+            if stems > 0 {
+                tlf!("Added {what} as {stems} stems", what, stems)
+            } else {
+                tlf!("Added {what} on {track}", what, track = r["track"].as_str().unwrap_or(tl!("an audio track")))
+            }
         }
         Err(e) => e.to_string(),
     };

@@ -21,21 +21,22 @@ use crate::FilmcraftApp;
 
 const PAD: f32 = 14.0;
 const FOOTER_H: f32 = 48.0;
-/// The modes, with their names.
-const MODES: [(&str, &str); 6] =
+/// The modes, with their names (translated where drawn).
+pub(crate) const MODES: [(&str, &str); 6] =
     [("image", "Picture"), ("video", "Clip"), ("sound", "Sound"), ("fill", "Fill gap"), ("augment", "Augment"), ("restyle", "Restyle clip")];
 /// Generated items listed under History.
 const HISTORY_SHOWN: usize = 8;
-/// What a gap is filled from, with the names shown.
-const FILL_FROM: [(&str, &str); 5] = [
+/// What a gap is filled from, with the names shown (translated where drawn).
+pub(crate) const FILL_FROM: [(&str, &str); 5] = [
     ("before", "The frame before the gap"),
     ("after", "The frame after the gap"),
     ("both", "Both: from the frame before to the frame after"),
     ("motion", "The movement before the gap (carries it on)"),
     ("prompt", "The description only"),
 ];
-/// How a placed picture moves in depth (`clip.photo3d`), with the names shown.
-const DEPTH_MOVES: [(&str, &str); 9] = [
+/// How a placed picture moves in depth (`clip.photo3d`), with the names shown (translated where
+/// drawn).
+pub(crate) const DEPTH_MOVES: [(&str, &str); 9] = [
     ("", "Still"),
     ("auto", "Move in depth: automatic"),
     ("in", "Push in"),
@@ -307,10 +308,10 @@ fn refresh(app: &mut FilmcraftApp) {
         if done && filmcraft_engine::generate::running(&app.session) != Some(job) {
             let outcome = filmcraft_engine::generate::outcome_json(&app.session, job);
             app.ui.status = match outcome.as_ref().and_then(|o| o.get("error")).and_then(Value::as_str) {
-                Some(e) => format!("Generation: {e}"),
+                Some(e) => tlf!("Generation: {e}", e),
                 None => {
                     let n = outcome.as_ref().and_then(|o| o["generated"].as_array()).map_or(0, Vec::len);
-                    if n == 1 { "Generated 1 item".into() } else { format!("Generated {n} items") }
+                    if n == 1 { tl!("Generated 1 item").into() } else { tlf!("Generated {n} items", n) }
                 }
             };
             app.ui.generate.job = None;
@@ -384,6 +385,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         };
         ui.horizontal_wrapped(|ui| {
             for (id, name) in MODES {
+                let name = crate::i18n::t(name);
                 let b = ui.selectable_label(d.mode() == id, name);
                 auto.add(&format!("generate.mode.{id}"), visible(ui, b.rect), name);
                 if b.clicked() {
@@ -395,23 +397,25 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         dim(
             ui,
             match d.mode() {
-                "video" if d.carry_on => "A clip that carries on the movement of the picture just before the playhead.",
-                "video" => "A short clip from a description, optionally starting from a picture.",
-                "sound" => "A sound effect or music from a description.",
-                "fill" => "Fills the gap under the playhead with a clip that carries on from the frame before it.",
-                "augment" => "Changes what the frame under the playhead shows, and lays the result over the clip.",
-                "restyle" => "Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.",
-                _ => "A picture from a description, optionally after reference pictures.",
+                "video" if d.carry_on => tl!("A clip that carries on the movement of the picture just before the playhead."),
+                "video" => tl!("A short clip from a description, optionally starting from a picture."),
+                "sound" => tl!("A sound effect or music from a description."),
+                "fill" => tl!("Fills the gap under the playhead with a clip that carries on from the frame before it."),
+                "augment" => tl!("Changes what the frame under the playhead shows, and lays the result over the clip."),
+                "restyle" => tl!(
+                    "Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description."
+                ),
+                _ => tl!("A picture from a description, optionally after reference pictures."),
             },
         );
         ui.add_space(8.0);
-        label(ui, "Tool");
+        label(ui, tl!("Tool"));
         match chosen {
             None => {
-                let where_ = tools["manifest"].as_str().unwrap_or("the data folder");
-                let why = tools["error"].as_str().map_or_else(|| format!("No {kind} generation tool is set up on this computer."), str::to_string);
+                let where_ = tools["manifest"].as_str().unwrap_or(tl!("the data folder"));
+                let why = tools["error"].as_str().map_or_else(|| tlf!("No {kind} generation tool is set up on this computer.", kind), str::to_string);
                 ui.label(egui::RichText::new(why).color(t.text).size(11.5));
-                dim(ui, &format!("Describe yours in {where_} (docs/generation.md shows how)."));
+                dim(ui, &tlf!("Describe yours in {path} (docs/generation.md shows how).", path = where_));
             }
             Some(tool) => {
                 let name = tool["name"].as_str().unwrap_or("");
@@ -420,28 +424,28 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         let id = p["id"].as_str().unwrap_or("");
                         let mut text = p["name"].as_str().unwrap_or(id).to_string();
                         if p["installed"] != true {
-                            text.push_str(" (not installed)");
+                            text = tlf!("{name} (not installed)", name = text);
                         }
                         if ui.selectable_label(tool["id"] == p["id"], text).clicked() {
                             d.provider = id.into();
                         }
                     }
                 });
-                auto.add("generate.provider", visible(ui, cb.response.rect), "Tool");
+                auto.add("generate.provider", visible(ui, cb.response.rect), tl!("Tool"));
                 // what the model's licence asks to be shown where it is used
                 let credit = tool["attribution"].as_str().filter(|a| !a.is_empty());
                 if let Some(credit) = credit {
-                    ui.label(egui::RichText::new(format!("Made with {credit}")).color(t.text).size(11.0));
+                    ui.label(egui::RichText::new(tlf!("Made with {credit}", credit)).color(t.text).size(11.0));
                 }
                 if let Some(licence) = tool["license"].as_str().filter(|l| !l.is_empty()) {
                     dim(ui, licence);
                 }
                 // what the tool's entry says it can do (a request it cannot is refused before it runs)
                 if let Some(can) = tool["can"].as_str().filter(|c| !c.is_empty()) {
-                    dim(ui, &format!("What it can do: {can}."));
+                    dim(ui, &tlf!("What it can do: {can}.", can));
                 }
                 if tool["installed"] != true {
-                    ui.label(egui::RichText::new("This tool's program is not on this computer.").color(t.text).size(11.0));
+                    ui.label(egui::RichText::new(tl!("This tool's program is not on this computer.")).color(t.text).size(11.0));
                 }
             }
         }
@@ -449,24 +453,24 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         label(
             ui,
             match d.mode() {
-                "augment" => "What to change",
-                "restyle" => "What the new clip shows",
-                "fill" => "What happens (optional)",
-                "sound" => "Describe the sound",
-                "video" => "What happens in the clip",
-                _ => "Describe the picture",
+                "augment" => tl!("What to change"),
+                "restyle" => tl!("What the new clip shows"),
+                "fill" => tl!("What happens (optional)"),
+                "sound" => tl!("Describe the sound"),
+                "video" => tl!("What happens in the clip"),
+                _ => tl!("Describe the picture"),
             },
         );
         let hint = match d.mode() {
-            "augment" => "Add a small red sailboat on the sea",
-            "restyle" => "A watercolour painting of a lighthouse on a rocky coast",
-            "fill" => "Leave empty to carry on from the frame before the gap",
-            "sound" => "Waves breaking on rocks, distant gulls",
-            "video" => "The camera pushes in slowly while the waves break",
-            _ => "A white lighthouse on a rocky coast at golden hour",
+            "augment" => tl!("Add a small red sailboat on the sea"),
+            "restyle" => tl!("A watercolour painting of a lighthouse on a rocky coast"),
+            "fill" => tl!("Leave empty to carry on from the frame before the gap"),
+            "sound" => tl!("Waves breaking on rocks, distant gulls"),
+            "video" => tl!("The camera pushes in slowly while the waves break"),
+            _ => tl!("A white lighthouse on a rocky coast at golden hour"),
         };
         let edit = ui.add(egui::TextEdit::multiline(&mut d.prompt).desired_width(w).desired_rows(4).hint_text(hint));
-        auto.add("generate.prompt", visible(ui, edit.rect), "Description");
+        auto.add("generate.prompt", visible(ui, edit.rect), tl!("Description"));
         ui.add_space(8.0);
         let check = |ui: &mut egui::Ui, auto: &mut crate::automation::Registry, id: &str, value: &mut bool, text: &str| {
             let c = ui.checkbox(value, text);
@@ -474,77 +478,89 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         };
         match d.mode() {
             "image" => {
-                check(ui, auto, "generate.useFrame", &mut d.use_frame, "Use the frame under the playhead as a reference");
+                check(ui, auto, "generate.useFrame", &mut d.use_frame, tl!("Use the frame under the playhead as a reference"));
                 check(
                     ui,
                     auto,
                     "generate.useSelection",
                     &mut d.use_selection,
-                    &format!("Use the media selected in the Project panel as references ({selected})"),
+                    &tlf!("Use the media selected in the Project panel as references ({n})", n = selected),
                 );
-                check(ui, auto, "generate.transparent", &mut d.transparent, "Transparent background (a cut-out)");
-                check(ui, auto, "generate.place", &mut d.place, "Place at the playhead");
-                let shown = DEPTH_MOVES.iter().find(|(id, _)| *id == d.depth_move()).map_or("Still", |(_, name)| *name);
+                check(ui, auto, "generate.transparent", &mut d.transparent, tl!("Transparent background (a cut-out)"));
+                check(ui, auto, "generate.place", &mut d.place, tl!("Place at the playhead"));
+                // ("Still" is also a still image: the moves have their own context)
+                let shown = crate::i18n::tr_ctx("depth move", DEPTH_MOVES.iter().find(|(id, _)| *id == d.depth_move()).map_or("Still", |(_, name)| *name));
                 let cb = egui::ComboBox::from_id_salt("generate-depth-move").selected_text(shown).width(w).show_ui(ui, |ui| {
                     for (id, name) in DEPTH_MOVES {
-                        if ui.selectable_label(d.depth_move() == id, name).clicked() {
+                        if ui.selectable_label(d.depth_move() == id, crate::i18n::tr_ctx("depth move", name)).clicked() {
                             d.depth_move = id.into();
                         }
                     }
                 });
-                auto.add("generate.depthMove", visible(ui, cb.response.rect), "Movement of the placed picture");
+                auto.add("generate.depthMove", visible(ui, cb.response.rect), tl!("Movement of the placed picture"));
             }
             "video" => {
-                check(ui, auto, "generate.useFrame", &mut d.use_frame, "Start from the frame under the playhead");
-                check(ui, auto, "generate.useSelection", &mut d.use_selection, &format!("Start from the picture selected in the Project panel ({selected})"));
+                check(ui, auto, "generate.useFrame", &mut d.use_frame, tl!("Start from the frame under the playhead"));
+                check(
+                    ui,
+                    auto,
+                    "generate.useSelection",
+                    &mut d.use_selection,
+                    &tlf!("Start from the picture selected in the Project panel ({n})", n = selected),
+                );
                 let can = chosen.is_some_and(|tool| tool["carriesOn"] == true);
-                let text = if can { "Carry on the movement before the playhead" } else { "Carry on the movement before the playhead (this tool cannot)" };
+                let text =
+                    if can { tl!("Carry on the movement before the playhead") } else { tl!("Carry on the movement before the playhead (this tool cannot)") };
                 check(ui, auto, "generate.carryOn", &mut d.carry_on, text);
-                check(ui, auto, "generate.place", &mut d.place, "Place at the playhead");
+                check(ui, auto, "generate.place", &mut d.place, tl!("Place at the playhead"));
             }
             "sound" => {
                 let music = d.sound_kind == "music";
-                let cb = egui::ComboBox::from_id_salt("generate-sound-kind").selected_text(if music { "Music" } else { "Sound effect" }).width(w).show_ui(
+                let cb = egui::ComboBox::from_id_salt("generate-sound-kind").selected_text(if music { tl!("Music") } else { tl!("Sound effect") }).width(w).show_ui(
                     ui,
                     |ui| {
-                        if ui.selectable_label(!music, "Sound effect").clicked() {
+                        if ui.selectable_label(!music, tl!("Sound effect")).clicked() {
                             d.sound_kind = "sfx".into();
                             d.provider.clear();
                         }
-                        if ui.selectable_label(music, "Music").clicked() {
+                        if ui.selectable_label(music, tl!("Music")).clicked() {
                             d.sound_kind = "music".into();
                             d.provider.clear();
                         }
                     },
                 );
-                auto.add("generate.soundKind", visible(ui, cb.response.rect), "Kind of sound");
-                let text =
-                    if clip.is_some() { "As long as the clip selected in the timeline" } else { "As long as the clip selected in the timeline (none is)" };
+                auto.add("generate.soundKind", visible(ui, cb.response.rect), tl!("Kind of sound"));
+                let text = if clip.is_some() {
+                    tl!("As long as the clip selected in the timeline")
+                } else {
+                    tl!("As long as the clip selected in the timeline (none is)")
+                };
                 check(ui, auto, "generate.forClip", &mut d.for_clip, text);
-                check(ui, auto, "generate.place", &mut d.place, "Place at the playhead");
+                check(ui, auto, "generate.place", &mut d.place, tl!("Place at the playhead"));
             }
             "fill" => {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Track").color(t.text_dim).size(11.5));
+                    ui.label(egui::RichText::new(tl!("Track")).color(t.text_dim).size(11.5));
                     let e = ui.add(egui::TextEdit::singleline(&mut d.track).desired_width(48.0));
-                    auto.add("generate.track", visible(ui, e.rect), "Track");
+                    auto.add("generate.track", visible(ui, e.rect), tl!("Track"));
                 });
-                check(ui, auto, "generate.allGaps", &mut d.all_gaps, "Every gap of the track");
+                check(ui, auto, "generate.allGaps", &mut d.all_gaps, tl!("Every gap of the track"));
                 let can = |id: &str| match id {
                     "both" => chosen.is_some_and(|tool| tool["bothEnds"] == true),
                     "motion" => chosen.is_some_and(|tool| tool["carriesOn"] == true),
                     _ => true,
                 };
-                let shown = FILL_FROM.iter().find(|(id, _)| *id == d.fill_from()).map_or("", |(_, name)| *name);
+                let shown = crate::i18n::t(FILL_FROM.iter().find(|(id, _)| *id == d.fill_from()).map_or("", |(_, name)| *name));
                 let cb = egui::ComboBox::from_id_salt("generate-fill-from").selected_text(shown).width(w).show_ui(ui, |ui| {
                     for (id, name) in FILL_FROM {
-                        let text = if can(id) { name.to_string() } else { format!("{name} (this tool cannot)") };
+                        let name = crate::i18n::t(name);
+                        let text = if can(id) { name.to_string() } else { tlf!("{name} (this tool cannot)", name) };
                         if ui.selectable_label(d.fill_from() == id, text).clicked() {
                             d.fill_from = id.into();
                         }
                     }
                 });
-                auto.add("generate.fillFrom", visible(ui, cb.response.rect), "What the clip is made from");
+                auto.add("generate.fillFrom", visible(ui, cb.response.rect), tl!("What the clip is made from"));
             }
             "restyle" => {
                 let ways: Vec<(String, String, bool)> = chosen
@@ -556,46 +572,46 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     })
                     .unwrap_or_default();
                 if ways.is_empty() {
-                    ui.label(egui::RichText::new("This tool cannot make a clip again (its entry has no `restyles`).").color(t.text).size(11.0));
+                    ui.label(egui::RichText::new(tl!("This tool cannot make a clip again (its entry has no `restyles`).")).color(t.text).size(11.0));
                 } else {
                     let current = ways.iter().find(|x| x.0 == d.restyle_how).or_else(|| ways.iter().find(|x| x.2)).or(ways.first());
                     let (name, about) = current.map_or((String::new(), String::new()), |x| (x.0.clone(), x.1.clone()));
                     let cb = egui::ComboBox::from_id_salt("generate-restyle-how").selected_text(name.as_str()).width(w).show_ui(ui, |ui| {
                         for (id, _, there) in &ways {
-                            let text = if *there { id.clone() } else { format!("{id} (its adapter is not on this computer)") };
+                            let text = if *there { id.clone() } else { tlf!("{name} (its adapter is not on this computer)", name = id) };
                             if ui.selectable_label(name == *id, text).clicked() {
                                 d.restyle_how = id.clone();
                             }
                         }
                     });
-                    auto.add("generate.restyleHow", visible(ui, cb.response.rect), "How the clip is made again");
+                    auto.add("generate.restyleHow", visible(ui, cb.response.rect), tl!("How the clip is made again"));
                     if !about.is_empty() {
                         dim(ui, &about);
                     }
                 }
                 ui.add_space(6.0);
-                label(ui, "Change the first frame first (optional)");
+                label(ui, tl!("Change the first frame first (optional)"));
                 let e = ui.add(
                     egui::TextEdit::multiline(&mut d.restyle_look)
                         .desired_width(w)
                         .desired_rows(2)
-                        .hint_text("Replace the man with the robot from the second picture, in the same pose"),
+                        .hint_text(tl!("Replace the man with the robot from the second picture, in the same pose")),
                 );
-                auto.add("generate.restyleLook", visible(ui, e.rect), "Change the first frame first");
+                auto.add("generate.restyleLook", visible(ui, e.rect), tl!("Change the first frame first"));
                 check(
                     ui,
                     auto,
                     "generate.useSelection",
                     &mut d.use_selection,
-                    &format!("Use the media selected in the Project panel in that change ({selected})"),
+                    &tlf!("Use the media selected in the Project panel in that change ({n})", n = selected),
                 );
                 ui.add_space(6.0);
-                label(ui, "How closely the clip is followed");
+                label(ui, tl!("How closely the clip is followed"));
                 d.restyle_strength = finite(d.restyle_strength, 1.0).clamp(0.0, 1.0);
                 ui.spacing_mut().slider_width = w - 70.0;
                 let sl = ui.add(egui::Slider::new(&mut d.restyle_strength, 0.0..=1.0).max_decimals(2));
-                auto.add("generate.restyleStrength", visible(ui, sl.rect), "How closely the clip is followed");
-                check(ui, auto, "generate.place", &mut d.place, "Lay it over the clip");
+                auto.add("generate.restyleStrength", visible(ui, sl.rect), tl!("How closely the clip is followed"));
+                check(ui, auto, "generate.place", &mut d.place, tl!("Lay it over the clip"));
             }
             _ => {
                 check(
@@ -603,15 +619,15 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     auto,
                     "generate.useSelection",
                     &mut d.use_selection,
-                    &format!("Also use the media selected in the Project panel as references ({selected})"),
+                    &tlf!("Also use the media selected in the Project panel as references ({n})", n = selected),
                 );
-                check(ui, auto, "generate.animate", &mut d.animate, "Animate the changed frame");
-                check(ui, auto, "generate.place", &mut d.place, "Lay it over the clip");
+                check(ui, auto, "generate.animate", &mut d.animate, tl!("Animate the changed frame"));
+                check(ui, auto, "generate.place", &mut d.place, tl!("Lay it over the clip"));
             }
         }
         if matches!(d.mode(), "image" | "video" | "sound") {
             ui.add_space(8.0);
-            label(ui, if d.mode() == "image" { "Length on the timeline" } else { "Length" });
+            label(ui, if d.mode() == "image" { tl!("Length on the timeline") } else { tl!("Length") });
             let most = chosen.and_then(|tool| tool["maxSeconds"].as_f64()).filter(|m| m.is_finite() && *m > 1.0).unwrap_or(if d.mode() == "image" {
                 30.0
             } else {
@@ -619,51 +635,51 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             });
             ui.spacing_mut().slider_width = w - 70.0;
             let sl = ui.add(egui::Slider::new(&mut d.seconds, 0.5..=most).max_decimals(1).suffix(" s"));
-            auto.add("generate.length", visible(ui, sl.rect), "Length");
+            auto.add("generate.length", visible(ui, sl.rect), tl!("Length"));
             if !(d.mode() == "video" && d.carry_on) {
                 ui.add_space(6.0);
-                label(ui, "How many to choose from");
+                label(ui, tl!("How many to choose from"));
                 d.variations = d.variations.clamp(1, 4);
                 let sl = ui.add(egui::Slider::new(&mut d.variations, 1..=4));
-                auto.add("generate.variations", visible(ui, sl.rect), "How many to choose from");
+                auto.add("generate.variations", visible(ui, sl.rect), tl!("How many to choose from"));
             }
         }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            let b = ui.button("New variation");
-            auto.add("generate.variation", visible(ui, b.rect), "New variation");
+            let b = ui.button(tl!("New variation"));
+            auto.add("generate.variation", visible(ui, b.rect), tl!("New variation"));
             if b.clicked() {
                 d.seed = Some(next_seed(d.seed));
             }
             let note = match d.seed {
-                Some(s) => format!("variation {s}"),
-                None => "each one a new variation".into(),
+                Some(s) => tlf!("variation {n}", n = s),
+                None => tl!("each one a new variation").into(),
             };
             ui.label(egui::RichText::new(note).color(t.text_faint).size(11.0));
         });
         if let Some((fraction, status, _)) = &busy {
             ui.add_space(10.0);
             ui.add(egui::ProgressBar::new(*fraction).text(status.clone()));
-            let b = ui.button("Stop");
-            auto.add("generate.stop", visible(ui, b.rect), "Stop");
+            let b = ui.button(tl!("Stop"));
+            auto.add("generate.stop", visible(ui, b.rect), tl!("Stop"));
             if b.clicked() {
                 actions.push(Action::Stop);
             }
         }
         if !d.cache.history.is_empty() {
             ui.add_space(14.0);
-            label(ui, "Generated in this project");
+            label(ui, tl!("Generated in this project"));
             for (n, (item, name, description, varied)) in d.cache.history.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    let b = ui.small_button("Place");
-                    auto.add(&format!("generate.history.{}.place", n + 1), visible(ui, b.rect), "Place at the playhead");
-                    if b.on_hover_text("Place at the playhead").clicked() {
+                    let b = ui.small_button(tl!("Place"));
+                    auto.add(&format!("generate.history.{}.place", n + 1), visible(ui, b.rect), tl!("Place at the playhead"));
+                    if b.on_hover_text(tl!("Place at the playhead")).clicked() {
                         actions.push(Action::Place(*item));
                     }
                     if *varied {
-                        let b = ui.small_button("Use");
-                        auto.add(&format!("generate.history.{}.use", n + 1), visible(ui, b.rect), "Use this variation");
-                        if b.on_hover_text("Put this one in the place of the variation on the timeline").clicked() {
+                        let b = ui.small_button(tl!("Use"));
+                        auto.add(&format!("generate.history.{}.use", n + 1), visible(ui, b.rect), tl!("Use this variation"));
+                        if b.on_hover_text(tl!("Put this one in the place of the variation on the timeline")).clicked() {
                             actions.push(Action::Use(*item));
                         }
                     }
@@ -680,28 +696,28 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let fy = rect.max.y - FOOTER_H + 10.0;
     let r = Rect::from_min_size(pos2(rect.min.x + PAD, fy), egui::vec2(rect.width() - PAD * 2.0, 28.0));
     let text = match (busy.is_some(), d.mode()) {
-        (true, _) => "Generating…",
-        (_, "fill") => "Fill the gap",
-        (_, "video") if carrying => "Carry the shot on",
-        (_, "augment") => "Augment the scene",
-        (_, "restyle") => "Make the clip again",
-        _ => "Generate",
+        (true, _) => tl!("Generating…"),
+        (_, "fill") => tl!("Fill the gap"),
+        (_, "video") if carrying => tl!("Carry the shot on"),
+        (_, "augment") => tl!("Augment the scene"),
+        (_, "restyle") => tl!("Make the clip again"),
+        _ => tl!("Generate"),
     };
     let can = ready && !needs_text;
     let b = ui.put(r, egui::Button::new(egui::RichText::new(text).strong()).fill(if can { t.accent } else { t.field_bg }));
-    app.auto.add("generate.run", r, "Generate");
+    app.auto.add("generate.run", r, tl!("Generate"));
     if b.clicked() && can {
         actions.push(Action::Run);
     }
     if !can {
         b.on_hover_text(if busy.is_some() {
-            "One generation at a time"
+            tl!("One generation at a time")
         } else if needs_text {
-            "Describe what to make first"
+            tl!("Describe what to make first")
         } else if chosen.is_none() {
-            "Set up a generation tool first"
+            tl!("Set up a generation tool first")
         } else {
-            "Open a sequence first"
+            tl!("Open a sequence first")
         });
     }
     for a in actions {
@@ -718,7 +734,7 @@ fn run(app: &mut FilmcraftApp, a: Action) {
             match app.session.execute(cmd, p) {
                 Ok(r) => {
                     app.ui.generate.job = r["job"].as_u64();
-                    app.ui.status = "Generating in the background…".into();
+                    app.ui.status = tl!("Generating in the background…").into();
                 }
                 Err(e) => app.ui.status = e.to_string(),
             }
@@ -733,13 +749,13 @@ fn run(app: &mut FilmcraftApp, a: Action) {
         Action::Place(item) => {
             let at = app.session.playhead().0;
             app.ui.status = match app.session.execute("timeline.place", json!({"item": item, "time": at})) {
-                Ok(_) => "Placed at the playhead".into(),
+                Ok(_) => tl!("Placed at the playhead").into(),
                 Err(e) => e.to_string(),
             };
         }
         Action::Use(item) => {
             app.ui.status = match app.session.execute("generate.pick", json!({"item": item})) {
-                Ok(_) => "This variation is on the timeline now".into(),
+                Ok(_) => tl!("This variation is on the timeline now").into(),
                 Err(e) => e.to_string(),
             };
         }

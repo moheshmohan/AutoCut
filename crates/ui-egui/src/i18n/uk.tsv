@@ -700,3 +700,433 @@
 	Save Project	Зберегти проєкт
 # File > Link Media with only proxy files missing
 	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Усі медіафайли в мережі. Не знайдено проксі-файлів: {n}. Приєднайте їх через Кліп > Проксі > Приєднати проксі… або створіть знову через Кліп > Проксі > Створити проксі…
+# AutoCut's panels: Showcase, Templates and Save as Template, Generate, Generate Audio, Recipes
+	Showcase: {what}	Добірка: {what}
+	No narration	Без закадрового голосу
+	{name} (cloned)	{name} (клон)
+	No showcase planned yet	Добірку ще не сплановано
+	{n} entries, {shown} in the video	Записів: {n}, у відео: {shown}
+	Analyze…	Аналіз…
+	Find every clip that shows	Знайти всі кліпи, де є
+	robot	робот
+	Subject	Об’єкт
+	Filmed since (optional)	Знято з (необов’язково)
+	2020 or 2020-06-15	2020 або 2020-06-15
+	Filmed since	Знято з
+	Or describe the video	Або опишіть відео
+	make a video of every robot since 2020	зроби відео про всіх роботів з 2020 року
+	Describe the video	Опис відео
+	From a Google Photos album (optional)	З альбому Google Photos (необов’язково)
+	the album's exact title	точна назва альбому
+	Google Photos album	Альбом Google Photos
+	A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.	Модель комп’ютерного зору переглядає кожен відеокліп, потім кліпи групуються в записи й пишеться закадровий текст. Нічого не збирається, доки ви не виберете «Зібрати».
+	Analyze	Аналізувати
+	Shorts	Короткі ролики
+	Make shorts from this sequence…	Створити короткі ролики з цієї секвенції…
+	Make shorts	Створити короткі ролики
+	How many shorts	Кількість роликів
+	Shape	Форма
+	Export folder (optional)	Тека експорту (необов’язково)
+	Export folder	Тека експорту
+	The transcript's best passages, on whole sentences, each a new sequence reframed to follow the speaker, with big captions.	Найкращі фрагменти транскрипту цілими реченнями, кожен — нова секвенція, перекадрована за мовцем, з великими субтитрами.
+	Finding the best passages for shorts…	Пошук найкращих фрагментів для роликів…
+	Title	Назва
+	Every Robot I've Filmed	Усі роботи з моїх зйомок
+	Voice	Голос
+	Mood	Настрій
+	Look and channel outro	Оформлення й кінцівка каналу
+	Look and channel outro…	Оформлення й кінцівка каналу…
+	Intro	Вступ
+	What the narrator says first	Що диктор каже на початку
+	Include in the video	Включити у відео
+	Play in the Source monitor	Відтворити в моніторі джерела
+	Left out	Виключено
+	With #{number}	Разом із #{number}
+	What it is	Що це
+	About	Опис
+	What it looks like and does	Як виглядає і що робить
+	Description	Опис
+	Says	Текст
+	What the narrator says	Що каже диктор
+	Narration line	Репліка диктора
+	Merge with previous	Об’єднати з попередньою
+	{n} shot(s)	Планів: {n}
+	Shots	Плани
+	▶ {name} (photo, {how})	▶ {name} (фото, {how})
+	▶ {name} (photo)	▶ {name} (фото)
+	▶ {name} at {seconds} s	▶ {name}, {seconds} с
+	Play shot	Відтворити план
+	Outro	Кінцівка
+	What the narrator says last	Що диктор каже наприкінці
+	Upload to Google Photos	Вивантажити в Google Photos
+	Export to	Експортувати до
+	Write script	Написати сценарій
+	Build	Зібрати
+	Build and export	Зібрати й експортувати
+	Finding the clips…	Пошук кліпів…
+	Writing the script…	Написання сценарію…
+	Building the showcase…	Збирання добірки…
+	Cancelling…	Скасування…
+	Image	Зображення
+	Choose the channel's logo	Виберіть логотип каналу
+	Playing the shot	Відтворення плану
+	Loudness	Гучність
+	Timeline of the years	Шкала років
+	Captions in the export	Субтитри в експорті
+	Embed captions	Вбудувати субтитри
+	Channel outro (logo, subscribe button, end screen)	Кінцівка каналу (логотип, кнопка підписки, кінцева заставка)
+	Channel outro	Кінцівка каналу
+	Choose…	Вибрати…
+	Choose the logo	Вибрати логотип
+	Logo (PNG)	Логотип (PNG)
+	Logo	Логотип
+	Channel	Канал
+	the channel's name	назва каналу
+	Handle	Псевдонім
+	@handle	@псевдонім
+	Tagline	Гасло
+	what the channel is about	про що канал
+	Button	Кнопка
+	the subscribe button's words	текст кнопки підписки
+	Clicked	Після натискання
+	the button once clicked	кнопка після натискання
+	Typed	Набір тексту
+	> a line typed out	> рядок, що набирається
+	Footage	Відеоматеріал
+	item:from:to, item…	елемент:від:до, елемент…
+	Seconds	Секунди
+	Outro length	Тривалість кінцівки
+	Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.	Останні 5–20 с залишають центр вільним для кінцевої заставки YouTube: плитка відео ліворуч від центру, кнопка підписки праворуч від неї.
+	Epic	Епічний
+	Tense	Напружений
+	Uplifting	Піднесений
+	Calm	Спокійний
+	Happy	Радісний
+	Dreamy	Мрійливий
+	Energetic	Енергійний
+	Sad	Сумний
+	As planned	Як у плані
+	Tech	Технологічний
+	Classic	Класичний
+	Off	Вимкнено
+	Social (−14 LUFS)	Соцмережі (−14 LUFS)
+	Voice (−16)	Голос (−16)
+	Broadcast (−23)	Мовлення (−23)
+	Template Slot	Слот шаблону
+	Video	Відео
+	Photo	Фото
+	Music	Музика
+	Not a Slot	Не слот
+	{n} clips are no slot now	Кліпи більше не слот: {n}
+	{n} clips are now slot “{slot}”	Кліпи тепер слот «{slot}»: {n}
+	Install: {e}	Встановлення: {e}
+	Installed {path}	Встановлено: {path}
+	‹ All templates	‹ Усі шаблони
+	All templates	Усі шаблони
+	Save as Template	Зберегти як шаблон
+	Your clips become placeholders: the template never carries your footage, photos or words.	Ваші кліпи стають заповнювачами: шаблон ніколи не містить ваших відео, фото чи текстів.
+	Licence (SPDX)	Ліцензія (SPDX)
+	Category	Категорія
+	Placeholders	Заповнювачі
+	Mark the selected clips ({n}) as a slot:	Позначити вибрані кліпи ({n}) як слот:
+	slot id (optional)	ID слота (необов’язково)
+	No clip is a slot yet: select clips in the Timeline and mark them.	Жоден кліп ще не слот: виберіть кліпи на часовій шкалі й позначте їх.
+	{n} clips	{n} кліп(ів)
+	name shown when filling	назва під час заповнення
+	Captions slot (transcribed from the video slots with sound)	Слот субтитрів (транскрипція з відеослотів зі звуком)
+	Captions slot	Слот субтитрів
+	Layouts:	Формати:
+	Poster frame at	Кадр-обкладинка на
+	Your own files outside the slots	Ваші власні файли поза слотами
+	Left out unless you bundle them; a bundled file is marked as yours, under the template's licence.	Не включаються, якщо ви їх не додасте; доданий файл позначається як ваш, під ліцензією шаблону.
+	Bundle “{name}”	Додати «{name}»
+	Save as one .zip file	Зберегти одним файлом .zip
+	Save Template	Зберегти шаблон
+	Share	Поділитися
+	Templates are plain files: pass on the .zip, or put it online and share its link.	Шаблони — це звичайні файли: передайте .zip або викладіть його в мережу й поділіться посиланням.
+	Folder or .zip path	Шлях до теки або .zip
+	Export .zip	Експорт .zip
+	.otio path	Шлях до .otio
+	Export OpenTimelineIO	Експорт OpenTimelineIO
+	https:// link to the .zip, for a QR code	Посилання https:// на .zip для QR-коду
+	QR code of the install link	QR-код посилання для встановлення
+	Scan to download; open the file with Templates ▸ Install.	Відскануйте, щоб завантажити; відкрийте файл через Шаблони > Встановити.
+	Make a template of the open sequence: mark its placeholders, choose what travels with it	Створити шаблон з відкритої секвенції: позначити заповнювачі, вибрати, що до нього ввійде
+	Let AutoCut pick a template and fill it from your clips	Нехай AutoCut вибере шаблон і заповнить його вашими кліпами
+	A .zip package or an https:// link	Пакет .zip або посилання https://
+	Install	Встановити
+	Check the package and add it to your templates; nothing in it is run	Перевірити пакет і додати його до ваших шаблонів; нічого з нього не запускається
+	Search templates	Пошук шаблонів
+	Refresh	Оновити
+	Read the template folder again	Перечитати теку шаблонів
+	Layout	Формат
+	All categories	Усі категорії
+	Media slots	Слоти медіа
+	{n} of {total} templates	Шаблонів: {n} з {total}
+	{n} of {total} templates ({bad} in the folder could not be read: template.list says why)	Шаблонів: {n} з {total} (не вдалося прочитати файлів у теці: {bad}; причину повідомляє template.list)
+	yours	ваш
+	The template {id} is gone	Шаблону {id} більше немає
+	Only Google Photos picks	Лише вибране в Google Photos
+	Auto-fill from the bin	Заповнити автоматично з контейнера
+	needs {n}	потрібно: {n}
+	optional	необов’язково
+	{n} of {total} ({need})	{n} з {total} ({need})
+	the template's own text	власний текст шаблону
+	and	і
+	Transcribed from {slots} when you build (needs a speech model: Transcribe…)	Транскрибується з {slots} під час збирання (потрібна мовна модель: Транскрибувати…)
+	Nothing in the project fits	У проєкті немає відповідного
+	Add from the project…	Додати з проєкту…
+	Add from the project	Додати з проєкту
+	Empty: a {mood} bed at {bpm} bpm is generated	Порожньо: буде створено фонову музику «{mood}», {bpm} уд/хв
+	Empty: the template's placeholder stays	Порожньо: лишається заповнювач шаблону
+	Sequence name	Назва секвенції
+	Preview	Перегляд
+	Built: it is open in the Timeline to tweak.	Зібрано: секвенцію відкрито на часовій шкалі для доопрацювання.
+	Show the Timeline	Показати часову шкалу
+	Nothing in the project fits the empty slots	У проєкті немає відповідного для порожніх слотів
+	Filled {n} slots from the project	Заповнено слотів із проєкту: {n}
+	Preview: {what}	Перегляд: {what}
+	Preview: {n} frames	Перегляд: кадрів — {n}
+	the sequence	секвенція
+	Built “{name}”, {seconds} s{warn}	Зібрано «{name}», {seconds} с{warn}
+	Build: {e}	Збирання: {e}
+	Saved “{name}” to your templates	«{name}» збережено у ваші шаблони
+	Saved “{name}” to your templates ({n} notes: template.save lists them)	«{name}» збережено у ваші шаблони (зауважень: {n}; їх перелічує template.save)
+	Save as Template: {e}	Зберегти як шаблон: {e}
+	Downloading the template…	Завантаження шаблону…
+	Installed “{name}”	«{name}» встановлено
+	Wrote {path}	Записано: {path}
+	Any layout	Будь-який формат
+	Any number of clips	Будь-яка кількість кліпів
+	One clip or photo	Один кліп або фото
+	2 or 3 clips	2 або 3 кліпи
+	4 to 6 clips	Від 4 до 6 кліпів
+	7 or more clips	7 кліпів і більше
+	Save this edit as a recipe	Зберегти цей монтаж як рецепт
+	Record, edit as usual, then stop: the edits become a recipe you can run again.	Запишіть, монтуйте як зазвичай, потім зупиніть: правки стануть рецептом, який можна запустити знову.
+	● Record	● Записати
+	Record	Записати
+	Recording: {n} edits so far	Запис: правок наразі {n}
+	Recipe name	Назва рецепта
+	Stop and Save	Зупинити й зберегти
+	Discard	Відкинути
+	({n} files could not be read: recipe.list says why)	(не вдалося прочитати файлів: {n}; причину повідомляє recipe.list)
+	The recipe {id} is gone	Рецепта {id} більше немає
+	AutoCut: {intent}	AutoCut: {intent}
+	(when {param} is on)	(коли {param} увімкнено)
+	Parameters	Параметри
+	a file path	шлях до файлу
+	a template id (Templates panel)	ID шаблону (панель «Шаблони»)
+	Run	Запустити
+	Edit steps	Змінити кроки
+	Steps (JSON)	Кроки (JSON)
+	Save Steps	Зберегти кроки
+	Running the recipe…	Виконання рецепта…
+	Recipe: {e}	Рецепт: {e}
+	Recipe deleted	Рецепт видалено
+	Recording: edit as usual, then Stop and Save in Recipes	Запис: монтуйте як зазвичай, потім «Зупинити й зберегти» в «Рецептах»
+	Saved the recipe “{name}” ({n} steps)	Рецепт «{name}» збережено (кроків: {n})
+	Nothing was recorded	Нічого не записано
+	Recording discarded	Запис відкинуто
+	The steps are not JSON: {e}	Кроки не у форматі JSON: {e}
+	Recipe saved	Рецепт збережено
+	Generation: {e}	Генерація: {e}
+	Generated 1 item	Створено 1 елемент
+	Generated {n} items	Створено елементів: {n}
+	A clip that carries on the movement of the picture just before the playhead.	Кліп, що продовжує рух зображення просто перед курсором відтворення.
+	A short clip from a description, optionally starting from a picture.	Короткий кліп за описом, за бажанням починаючи із зображення.
+	A sound effect or music from a description.	Звуковий ефект або музика за описом.
+	Fills the gap under the playhead with a clip that carries on from the frame before it.	Заповнює проміжок під курсором відтворення кліпом, що продовжує попередній кадр.
+	Changes what the frame under the playhead shows, and lays the result over the clip.	Змінює те, що показує кадр під курсором відтворення, і накладає результат поверх кліпу.
+	Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.	Заново створює кліп, вибраний на часовій шкалі (інакше — кліп під курсором відтворення): форми й рух зберігаються, вигляд відповідає опису.
+	A picture from a description, optionally after reference pictures.	Зображення за описом, за бажанням за зразками.
+	Tool	Інструмент
+	the data folder	теці даних
+	No {kind} generation tool is set up on this computer.	На цьому комп’ютері не налаштовано інструмент генерації ({kind}).
+	Describe yours in {path} (docs/generation.md shows how).	Опишіть свій у {path} (як — див. docs/generation.md).
+	{name} (not installed)	{name} (не встановлено)
+	Made with {credit}	Створено за допомогою {credit}
+	What it can do: {can}.	Що вміє: {can}.
+	This tool's program is not on this computer.	Програми цього інструмента немає на цьому комп’ютері.
+	What to change	Що змінити
+	What the new clip shows	Що показує новий кліп
+	What happens (optional)	Що відбувається (необов’язково)
+	Describe the sound	Опишіть звук
+	What happens in the clip	Що відбувається в кліпі
+	Describe the picture	Опишіть зображення
+	Add a small red sailboat on the sea	Додай маленький червоний вітрильник на морі
+	A watercolour painting of a lighthouse on a rocky coast	Акварель з маяком на скелястому березі
+	Leave empty to carry on from the frame before the gap	Залиште порожнім, щоб продовжити кадр перед проміжком
+	Waves breaking on rocks, distant gulls	Хвилі розбиваються об скелі, вдалині чайки
+	The camera pushes in slowly while the waves break	Камера повільно наїжджає, поки розбиваються хвилі
+	A white lighthouse on a rocky coast at golden hour	Білий маяк на скелястому березі в золоту годину
+	Use the frame under the playhead as a reference	Використати кадр під курсором відтворення як зразок
+	Use the media selected in the Project panel as references ({n})	Використати медіа, вибрані на панелі «Проєкт», як зразки ({n})
+	Transparent background (a cut-out)	Прозоре тло (вирізка)
+	Place at the playhead	Розмістити в позиції курсора відтворення
+	Movement of the placed picture	Рух розміщеного зображення
+	Start from the frame under the playhead	Почати з кадру під курсором відтворення
+	Start from the picture selected in the Project panel ({n})	Почати із зображення, вибраного на панелі «Проєкт» ({n})
+	Carry on the movement before the playhead	Продовжити рух перед курсором відтворення
+	Carry on the movement before the playhead (this tool cannot)	Продовжити рух перед курсором відтворення (цей інструмент не вміє)
+	Sound effect	Звуковий ефект
+	Kind of sound	Тип звуку
+	As long as the clip selected in the timeline	За довжиною кліпу, вибраного на часовій шкалі
+	As long as the clip selected in the timeline (none is)	За довжиною кліпу, вибраного на часовій шкалі (жоден не вибрано)
+	Track	Доріжка
+	Every gap of the track	Усі проміжки доріжки
+	{name} (this tool cannot)	{name} (цей інструмент не вміє)
+	What the clip is made from	З чого робиться кліп
+	This tool cannot make a clip again (its entry has no `restyles`).	Цей інструмент не вміє заново створювати кліп (у його записі немає `restyles`).
+	{name} (its adapter is not on this computer)	{name} (його адаптера немає на цьому комп’ютері)
+	How the clip is made again	Як кліп створюється заново
+	Change the first frame first (optional)	Спершу змінити перший кадр (необов’язково)
+	Replace the man with the robot from the second picture, in the same pose	Заміни чоловіка роботом із другого зображення, в тій самій позі
+	Change the first frame first	Спершу змінити перший кадр
+	Use the media selected in the Project panel in that change ({n})	Використати в цій зміні медіа, вибрані на панелі «Проєкт» ({n})
+	How closely the clip is followed	Наскільки точно слідувати кліпу
+	Lay it over the clip	Накласти поверх кліпу
+	Also use the media selected in the Project panel as references ({n})	Також використати медіа, вибрані на панелі «Проєкт», як зразки ({n})
+	Animate the changed frame	Анімувати змінений кадр
+	Length on the timeline	Тривалість на часовій шкалі
+	Length	Тривалість
+	How many to choose from	Скільки варіантів на вибір
+	New variation	Новий варіант
+	variation {n}	варіант {n}
+	each one a new variation	щоразу новий варіант
+	Stop	Зупинити
+	Generated in this project	Створено в цьому проєкті
+	Place	Розмістити
+	Use	Використати
+	Use this variation	Використати цей варіант
+	Put this one in the place of the variation on the timeline	Поставити цей варіант замість того, що на часовій шкалі
+	Generating…	Генерація…
+	Fill the gap	Заповнити проміжок
+	Carry the shot on	Продовжити план
+	Augment the scene	Доповнити сцену
+	Make the clip again	Створити кліп заново
+	Generate	Згенерувати
+	One generation at a time	Одночасно лише одна генерація
+	Describe what to make first	Спершу опишіть, що створити
+	Set up a generation tool first	Спершу налаштуйте інструмент генерації
+	Open a sequence first	Спершу відкрийте секвенцію
+	Generating in the background…	Генерація у фоні…
+	Placed at the playhead	Розміщено в позиції курсора відтворення
+	This variation is on the timeline now	Тепер на часовій шкалі цей варіант
+	Picture	Зображення
+	Sound	Звук
+	Fill gap	Заповнити проміжок
+	Augment	Доповнити
+	Restyle clip	Переоформити кліп
+	The frame before the gap	Кадр перед проміжком
+	The frame after the gap	Кадр після проміжку
+	Both: from the frame before to the frame after	Обидва: від кадру перед проміжком до кадру після
+	The movement before the gap (carries it on)	Рух перед проміжком (продовжує його)
+	The description only	Лише опис
+depth move	Still	Без руху
+	Move in depth: automatic	Рух у глибину: автоматично
+	Push in	Наїзд
+	Pull out	Від’їзд
+	Drift left	Дрейф ліворуч
+	Drift right	Дрейф праворуч
+	Drift up	Дрейф угору
+	Drift down	Дрейф донизу
+	Circle	Коло
+	Whoosh	Свист
+	Impact	Удар
+	Riser	Наростання
+	Swish	Шурхіт
+	Chime	Дзвіночок
+	Shutter	Затвор
+sound effect	Pop	Хлопок
+	Thump	Глухий удар
+	Drone	Гул
+	Engine Rev	Перегазовка
+	Engine Launch	Старт з місця
+	Engine Fly-by	Проїзд повз
+	A swept noise pass for transitions and fast moves.	Шумовий прохід зі зсувом частоти для переходів і швидких рухів.
+	A cinematic hit: a sub boom, a crack and a long tail.	Кінематографічний удар: суббас, тріск і довгий хвіст.
+	Tension that builds to a cut and stops dead.	Напруга, що наростає до склейки й різко обривається.
+	A soft, short brush of air: a gentler transition sound than the whoosh.	М’який короткий подих повітря: делікатніший звук переходу, ніж свист.
+	A soft bell on the key's tonic and fifth, for a new chapter or a reveal.	М’який дзвін на тоніці й квінті тональності — для нового розділу чи розкриття.
+	A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.	Затвор камери: два швидкі механічні клацання з легким металевим дзвоном — для різкої склейки чи фото.
+	A soft bubble pop, for a quick cut, a sticker or a reveal.	М’який хлопок бульбашки — для швидкої склейки, стікера чи розкриття.
+	A soft, warm low hit: shorter than the impact, with no sub-bass boom.	М’який теплий низький удар: коротший за «Удар», без суббасового гулу.
+	A low, slowly moving chord under a scene.	Низький акорд, що повільно змінюється під сценою.
+	A car engine blipped twice from idle, crackling as the revs fall.	Двигун автомобіля двічі газує на холостих, потріскуючи, коли оберти падають.
+	A car engine on its launch limiter, launched and pulled through two gear changes.	Двигун на обмежувачі старту: старт і розгін через два перемикання передач.
+	A car passing flat out from left to right, its pitch falling as it goes by.	Авто на повній швидкості проноситься зліва направо, тон падає під час проїзду.
+	Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it.	Музика, аранжована точно під тривалість і що закінчується на такті: ударні, бас, мелодія й педи за розділами, на -20 LUFS, щоб лягти під голос. Знайдіть за настроєм, прослухайте й додайте.
+	Drums	Ударні
+music stem	Bass	Бас
+	Melody	Мелодія
+	Pad	Пед
+	the job disappeared	завдання зникло
+	the job stopped	завдання зупинено
+	{mood} {genre} · seed {seed} · {instruments}	{mood} {genre} · сід {seed} · {instruments}
+	Music preview: {e}	Прослуховування музики: {e}
+	GeneralUser GS installed: music now plays on it	GeneralUser GS встановлено: музика тепер звучить на ньому
+	GeneralUser GS download failed: {e}	Не вдалося завантажити GeneralUser GS: {e}
+	Neural music placed	Нейромережеву музику розміщено
+	Neural music: {e}	Нейромережева музика: {e}
+	Playing {what}	Відтворення: {what}
+	Preview ready ({what}) — {e}	Прослуховування готове ({what}) — {e}
+	Intensity	Інтенсивність
+	Key	Тональність
+	each cue a new variation	кожен звук — новий варіант
+	Generate and add at playhead	Згенерувати й додати в позицію курсора
+	Add at playhead	Додати в позицію курсора
+	Engine	Рушій
+	ACE-Step 1.5 (neural, background)	ACE-Step 1.5 (нейромережа, у фоні)
+	Procedural (instant, previewable)	Процедурний (миттєво, з прослуховуванням)
+	Genre	Жанр
+	Any ({genre})	Будь-який ({genre})
+	Any (the mood's usual)	Будь-який (звичний для настрою)
+	Styles that fit	Відповідні стилі
+	{feel}\nFor: {uses}	{feel}\nДля: {uses}
+	Style {n}	Стиль {n}
+	Energy	Енергія
+	Tempo	Темп
+	ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.	ACE-Step створює музику у фоні (від секунд до хвилини) і розміщує її в позиції курсора, коли вона готова.
+	Rendering…	Обробка…
+	Regenerate	Згенерувати знову
+	a new variation	новий варіант
+	Stems	Стеми
+	{stem} on	{stem}: увімк.
+	{stem} level	Рівень: {stem}
+	Place stems on their own tracks	Розмістити стеми на окремих доріжках
+	Instruments	Інструменти
+	Automatic (GeneralUser GS when installed)	Автоматично (GeneralUser GS, якщо встановлено)
+	Built-in oscillator voices	Вбудовані осциляторні голоси
+	SoundFont: {name}	SoundFont: {name}
+	Download it first (below)	Спершу завантажте його (нижче)
+	Playing on {name}	Звучить на {name}
+	a SoundFont	SoundFont
+	Playing on the built-in oscillator voices	Звучить на вбудованих осциляторних голосах
+	Cancel download	Скасувати завантаження
+	Download GeneralUser GS {version}? {size} MB, once.	Завантажити GeneralUser GS {version}? {size} МБ, один раз.
+	By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.	Автор: {author}, джерело: {source}. Ліцензія: {license}. {provenance} Кожен файл перевіряється за закріпленим SHA-256.
+	I agree — download	Приймаю — завантажити
+	Agree and download	Прийняти й завантажити
+	Real instruments: GeneralUser GS, a free General MIDI SoundFont.	Справжні інструменти: GeneralUser GS, безкоштовний SoundFont General MIDI.
+	Get GeneralUser GS ({size} MB)…	Отримати GeneralUser GS ({size} МБ)…
+	Get GeneralUser GS	Отримати GeneralUser GS
+	Your own .sf2 file (path)	Власний файл .sf2 (шлях)
+	SoundFont file	Файл SoundFont
+	Use SoundFont file	Використати файл SoundFont
+	Rendering the music preview…	Підготовка прослуховування музики…
+	{mood} {genre} · seed {seed}	{mood} {genre} · сід {seed}
+	Music plays on {name}	Музика звучить на {name}
+	the chosen instruments	вибраних інструментах
+	Downloading GeneralUser GS…	Завантаження GeneralUser GS…
+	Generating music with ACE-Step…	Генерація музики з ACE-Step…
+	the cue	звук
+	Added {what} as {stems} stems	{what} додано як стеми: {stems}
+	Added {what} on {track}	{what} додано на {track}
+	an audio track	аудіодоріжку
+	Cinematic	Кінематографічний
+	Electronic	Електроніка
+music genre	Pop	Поп
+	Ambient	Ембієнт
+	Lo-fi	Лоу-фай
+	Piano	Фортепіано

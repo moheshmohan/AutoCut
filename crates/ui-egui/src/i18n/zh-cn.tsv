@@ -4307,3 +4307,322 @@
 	Unsaved changes to “{name}” were discarded	已丢弃对“{name}”未保存的更改
 # File > Link Media with only proxy files missing
 	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	所有媒体均已在线。缺少 {n} 个代理文件：请用 剪辑 > 代理 > 附加代理文件… 附加，或重新生成：剪辑 > 代理 > 创建代理文件…
+# AutoCut's panels: Showcase, Templates and Save as Template, Generate, Generate Audio, Recipes
+	Showcase: {what}	精选集：{what}
+	No narration	无旁白
+	{name} (cloned)	{name}（克隆）
+	No showcase planned yet	尚未规划精选集
+	{n} entries, {shown} in the video	{n} 个条目，视频中 {shown} 个
+	Analyze…	分析…
+	Find every clip that shows	查找所有出现以下内容的剪辑
+	robot	机器人
+	Filmed since (optional)	拍摄起始日期（可选）
+	2020 or 2020-06-15	2020 或 2020-06-15
+	Filmed since	拍摄起始日期
+	Or describe the video	或描述视频
+	make a video of every robot since 2020	制作一个 2020 年以来所有机器人的视频
+	Describe the video	描述视频
+	From a Google Photos album (optional)	来自 Google Photos 相册（可选）
+	the album's exact title	相册的准确标题
+	Google Photos album	Google Photos 相册
+	A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.	视觉模型会查看每个视频剪辑，然后将剪辑分组为条目并撰写旁白。在你选择“构建”之前不会构建任何内容。
+	How many shorts	短视频数量
+	Export folder	导出文件夹
+	Every Robot I've Filmed	我拍过的所有机器人
+	Mood	情绪
+	Look and channel outro	外观与频道片尾
+	Look and channel outro…	外观与频道片尾…
+	Intro	开场
+	What the narrator says first	旁白开头说的话
+	Include in the video	包含在视频中
+	Play in the Source monitor	在源监视器中播放
+	Left out	已排除
+	With #{number}	并入 #{number}
+	What it is	是什么
+	What it looks like and does	外观和功能
+	Says	旁白
+	What the narrator says	旁白说的话
+	Narration line	旁白台词
+	Merge with previous	与上一个合并
+	{n} shot(s)	{n} 个镜头
+	Shots	镜头
+	▶ {name} (photo, {how})	▶ {name}（照片，{how}）
+	▶ {name} (photo)	▶ {name}（照片）
+	▶ {name} at {seconds} s	▶ {name} 于 {seconds} 秒
+	Play shot	播放镜头
+	Outro	结尾
+	What the narrator says last	旁白结尾说的话
+	Export to	导出到
+	Write script	撰写脚本
+	Build	构建
+	Build and export	构建并导出
+	Finding the clips…	正在查找剪辑…
+	Writing the script…	正在撰写脚本…
+	Building the showcase…	正在构建精选集…
+	Cancelling…	正在取消…
+	Choose the channel's logo	选择频道的标志
+	Playing the shot	正在播放镜头
+	Timeline of the years	年份时间线
+	Captions in the export	在导出中嵌入字幕
+	Embed captions	嵌入字幕
+	Channel outro (logo, subscribe button, end screen)	频道片尾（标志、订阅按钮、片尾画面）
+	Channel outro	频道片尾
+	Choose…	选择…
+	Choose the logo	选择标志
+	Logo (PNG)	标志（PNG）
+	the channel's name	频道名称
+	Handle	用户名
+	@handle	@用户名
+	Tagline	标语
+	what the channel is about	频道的主题
+	Button	按钮
+	the subscribe button's words	订阅按钮上的文字
+	Clicked	点击后
+	the button once clicked	点击后的按钮
+	Typed	打字效果
+	> a line typed out	> 逐字打出的一行
+	Footage	素材
+	item:from:to, item…	项:起:止, 项…
+	Outro length	片尾时长
+	Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.	最后 5–20 秒会为 YouTube 片尾画面留出中间区域：视频图块在中央左侧，订阅按钮在其右侧。
+	Epic	史诗
+	Tense	紧张
+	Uplifting	振奋
+	Calm	平静
+	Happy	欢快
+	Dreamy	梦幻
+	Energetic	活力
+	Sad	悲伤
+	As planned	按计划
+	Classic	经典
+	Social (−14 LUFS)	社交媒体（−14 LUFS）
+	Voice (−16)	人声（−16）
+	Broadcast (−23)	广播（−23）
+	Read the template folder again	重新读取模板文件夹
+	Layout	版式
+	All categories	所有类别
+	Media slots	媒体槽位
+	{n} of {total} templates	{total} 个模板中的 {n} 个
+	{n} of {total} templates ({bad} in the folder could not be read: template.list says why)	{total} 个模板中的 {n} 个（文件夹中有 {bad} 个无法读取：原因见 template.list）
+	The template {id} is gone	模板 {id} 已不存在
+	Only Google Photos picks	仅 Google Photos 选取的项目
+	Auto-fill from the bin	从素材箱自动填充
+	needs {n}	需要 {n} 个
+	optional	可选
+	{n} of {total} ({need})	{total} 个中的 {n} 个（{need}）
+	the template's own text	模板自带的文字
+	and	和
+	Transcribed from {slots} when you build (needs a speech model: Transcribe…)	构建时从 {slots} 转录（需要语音模型：转录…）
+	Nothing in the project fits	项目中没有合适的素材
+	Add from the project…	从项目添加…
+	Add from the project	从项目添加
+	Empty: a {mood} bed at {bpm} bpm is generated	空：将生成 {bpm} bpm 的 {mood} 背景音乐
+	Empty: the template's placeholder stays	空：保留模板的占位内容
+	Built: it is open in the Timeline to tweak.	已构建：已在时间轴中打开，可进行微调。
+	Show the Timeline	显示时间轴
+	Nothing in the project fits the empty slots	项目中没有适合空槽位的素材
+	Filled {n} slots from the project	已从项目填充 {n} 个槽位
+	Preview: {what}	预览：{what}
+	Preview: {n} frames	预览：{n} 帧
+	the sequence	序列
+	Built “{name}”, {seconds} s{warn}	已构建“{name}”，{seconds} 秒{warn}
+	Build: {e}	构建：{e}
+	Any layout	任意版式
+	Any number of clips	任意数量的剪辑
+	One clip or photo	一个剪辑或照片
+	2 or 3 clips	2 或 3 个剪辑
+	4 to 6 clips	4 到 6 个剪辑
+	7 or more clips	7 个及以上剪辑
+	Generation: {e}	生成：{e}
+	Generated 1 item	已生成 1 项
+	Generated {n} items	已生成 {n} 项
+	A clip that carries on the movement of the picture just before the playhead.	延续播放头之前画面运动的剪辑。
+	A short clip from a description, optionally starting from a picture.	根据描述生成的短剪辑，可选择从一张图片开始。
+	A sound effect or music from a description.	根据描述生成的音效或音乐。
+	Fills the gap under the playhead with a clip that carries on from the frame before it.	用从前一帧延续的剪辑填充播放头下的空隙。
+	Changes what the frame under the playhead shows, and lays the result over the clip.	更改播放头处画面的内容，并将结果叠加在剪辑上。
+	Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.	重新生成时间轴中所选的剪辑（否则为播放头下的剪辑）：保留其形状和运动，外观遵循描述。
+	A picture from a description, optionally after reference pictures.	根据描述生成的图片，可参照参考图片。
+	Tool	工具
+	the data folder	数据文件夹
+	No {kind} generation tool is set up on this computer.	此电脑上未设置 {kind} 生成工具。
+	Describe yours in {path} (docs/generation.md shows how).	在 {path} 中描述你的工具（方法见 docs/generation.md）。
+	{name} (not installed)	{name}（未安装）
+	Made with {credit}	使用 {credit} 制作
+	What it can do: {can}.	功能：{can}。
+	This tool's program is not on this computer.	此电脑上没有该工具的程序。
+	What to change	要更改的内容
+	What the new clip shows	新剪辑的内容
+	What happens (optional)	发生了什么（可选）
+	Describe the sound	描述声音
+	What happens in the clip	剪辑中发生了什么
+	Describe the picture	描述图片
+	Add a small red sailboat on the sea	在海上添加一艘红色小帆船
+	A watercolour painting of a lighthouse on a rocky coast	岩石海岸上一座灯塔的水彩画
+	Leave empty to carry on from the frame before the gap	留空则从空隙前的帧延续
+	Waves breaking on rocks, distant gulls	海浪拍打礁石，远处的海鸥
+	The camera pushes in slowly while the waves break	海浪拍岸时镜头缓缓推近
+	A white lighthouse on a rocky coast at golden hour	黄金时刻岩石海岸上的白色灯塔
+	Use the frame under the playhead as a reference	使用播放头处的帧作为参考
+	Use the media selected in the Project panel as references ({n})	使用项目面板中所选的媒体作为参考（{n}）
+	Transparent background (a cut-out)	透明背景（抠图）
+	Place at the playhead	放置到播放头处
+	Movement of the placed picture	放置图片的运动
+	Start from the frame under the playhead	从播放头处的帧开始
+	Start from the picture selected in the Project panel ({n})	从项目面板中所选的图片开始（{n}）
+	Carry on the movement before the playhead	延续播放头之前的运动
+	Carry on the movement before the playhead (this tool cannot)	延续播放头之前的运动（此工具不支持）
+	Sound effect	音效
+	Kind of sound	声音类型
+	As long as the clip selected in the timeline	与时间轴中所选剪辑等长
+	As long as the clip selected in the timeline (none is)	与时间轴中所选剪辑等长（当前未选择）
+	Track	轨道
+	Every gap of the track	轨道上的所有空隙
+	{name} (this tool cannot)	{name}（此工具不支持）
+	What the clip is made from	剪辑的生成来源
+	This tool cannot make a clip again (its entry has no `restyles`).	此工具无法重新生成剪辑（其条目没有 `restyles`）。
+	{name} (its adapter is not on this computer)	{name}（此电脑上没有其适配器）
+	How the clip is made again	剪辑的重新生成方式
+	Change the first frame first (optional)	先更改第一帧（可选）
+	Replace the man with the robot from the second picture, in the same pose	把男人换成第二张图里的机器人，保持相同姿势
+	Change the first frame first	先更改第一帧
+	Use the media selected in the Project panel in that change ({n})	在该更改中使用项目面板中所选的媒体（{n}）
+	How closely the clip is followed	对原剪辑的贴合程度
+	Lay it over the clip	叠加到剪辑上
+	Also use the media selected in the Project panel as references ({n})	同时使用项目面板中所选的媒体作为参考（{n}）
+	Animate the changed frame	为更改后的帧添加动画
+	Length on the timeline	在时间轴上的长度
+	How many to choose from	可供选择的数量
+	New variation	新变体
+	variation {n}	变体 {n}
+	each one a new variation	每次都是新变体
+	Generated in this project	在此项目中生成
+	Place	放置
+	Use	使用
+	Use this variation	使用此变体
+	Put this one in the place of the variation on the timeline	用这个替换时间轴上的变体
+	Generating…	正在生成…
+	Fill the gap	填充空隙
+	Carry the shot on	延续镜头
+	Augment the scene	增强场景
+	Make the clip again	重新生成剪辑
+	One generation at a time	一次只能进行一项生成
+	Describe what to make first	请先描述要生成的内容
+	Set up a generation tool first	请先设置生成工具
+	Open a sequence first	请先打开一个序列
+	Generating in the background…	正在后台生成…
+	Placed at the playhead	已放置到播放头处
+	This variation is on the timeline now	此变体现已在时间轴上
+	Picture	图片
+	Sound	声音
+	Fill gap	填充空隙
+	Augment	增强
+	Restyle clip	重塑剪辑风格
+	The frame before the gap	空隙前的帧
+	The frame after the gap	空隙后的帧
+	Both: from the frame before to the frame after	两者：从前一帧到后一帧
+	The movement before the gap (carries it on)	空隙前的运动（延续它）
+	The description only	仅描述
+depth move	Still	静止
+	Move in depth: automatic	纵深运动：自动
+	Push in	推近
+	Pull out	拉远
+	Drift left	向左漂移
+	Drift right	向右漂移
+	Drift up	向上漂移
+	Drift down	向下漂移
+	Whoosh	嗖声
+	Impact	冲击
+	Riser	上升音效
+	Swish	轻扫声
+	Chime	钟声
+	Shutter	快门
+sound effect	Pop	啵声
+	Thump	闷响
+	Drone	持续低音
+	Engine Rev	引擎轰油
+	Engine Launch	引擎弹射起步
+	Engine Fly-by	引擎掠过
+	A swept noise pass for transitions and fast moves.	用于转场和快速运动的扫频噪声。
+	A cinematic hit: a sub boom, a crack and a long tail.	电影感的冲击：超低音轰鸣、爆裂声和长尾音。
+	Tension that builds to a cut and stops dead.	张力逐渐累积到剪切点，然后戛然而止。
+	A soft, short brush of air: a gentler transition sound than the whoosh.	轻柔短促的气流声：比嗖声更柔和的转场音。
+	A soft bell on the key's tonic and fifth, for a new chapter or a reveal.	在调式主音和五度上的柔和铃声，用于新章节或揭晓时刻。
+	A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.	相机快门：两声快速的机械咔嗒声，带一点金属余音，适合快切或照片。
+	A soft bubble pop, for a quick cut, a sticker or a reveal.	轻柔的气泡破裂声，适合快切、贴纸或揭晓。
+	A soft, warm low hit: shorter than the impact, with no sub-bass boom.	柔和温暖的低音击打：比冲击更短，没有超低音轰鸣。
+	A low, slowly moving chord under a scene.	在场景下缓慢变化的低音和弦。
+	A car engine blipped twice from idle, crackling as the revs fall.	汽车引擎从怠速轰两次油，转速回落时噼啪作响。
+	A car engine on its launch limiter, launched and pulled through two gear changes.	汽车引擎在弹射起步限速器上蓄势，起步后连换两挡。
+	A car passing flat out from left to right, its pitch falling as it goes by.	汽车全速从左向右驶过，经过时音调下降。
+	Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it.	按精确长度编排并在小节结束处收尾的音乐：分段的鼓、贝斯、旋律和铺底，音量 -20 LUFS，可衬在人声之下。按感觉查找，先预览，再添加。
+	Drums	鼓
+music stem	Bass	贝斯
+	Melody	旋律
+	Pad	铺底
+	the job disappeared	任务已消失
+	the job stopped	任务已停止
+	{mood} {genre} · seed {seed} · {instruments}	{mood} {genre} · 种子 {seed} · {instruments}
+	Music preview: {e}	音乐预览：{e}
+	GeneralUser GS installed: music now plays on it	已安装 GeneralUser GS：音乐现在使用它播放
+	GeneralUser GS download failed: {e}	GeneralUser GS 下载失败：{e}
+	Neural music placed	已放置神经网络音乐
+	Neural music: {e}	神经网络音乐：{e}
+	Playing {what}	正在播放 {what}
+	Preview ready ({what}) — {e}	预览已就绪（{what}）— {e}
+	each cue a new variation	每段音效都是新变体
+	Generate and add at playhead	生成并添加到播放头处
+	Add at playhead	添加到播放头处
+	Engine	引擎
+	ACE-Step 1.5 (neural, background)	ACE-Step 1.5（神经网络，后台）
+	Procedural (instant, previewable)	程序化（即时，可预览）
+	Genre	流派
+	Any ({genre})	任意（{genre}）
+	Any (the mood's usual)	任意（该情绪的常用流派）
+	Styles that fit	合适的风格
+	{feel}\nFor: {uses}	{feel}\n适用：{uses}
+	Style {n}	风格 {n}
+	Energy	能量
+	Tempo	速度
+	ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.	ACE-Step 在后台渲染（几秒到一分钟），完成后将音乐放置到播放头处。
+	Rendering…	正在渲染…
+	Regenerate	重新生成
+	a new variation	新变体
+	Stems	分轨
+	{stem} on	{stem} 开启
+	{stem} level	{stem} 电平
+	Place stems on their own tracks	将分轨放到各自的轨道上
+	Instruments	乐器
+	Automatic (GeneralUser GS when installed)	自动（已安装时使用 GeneralUser GS）
+	Built-in oscillator voices	内置振荡器音色
+	SoundFont: {name}	SoundFont：{name}
+	Download it first (below)	请先下载（见下方）
+	Playing on {name}	使用 {name} 演奏
+	a SoundFont	SoundFont
+	Playing on the built-in oscillator voices	使用内置振荡器音色演奏
+	Cancel download	取消下载
+	Download GeneralUser GS {version}? {size} MB, once.	下载 GeneralUser GS {version}？{size} MB，仅需一次。
+	By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.	作者 {author}，来源 {source}。许可：{license}。{provenance} 每个文件都会按固定的 SHA-256 校验。
+	I agree — download	我同意 — 下载
+	Agree and download	同意并下载
+	Real instruments: GeneralUser GS, a free General MIDI SoundFont.	真实乐器：GeneralUser GS，一款免费的 General MIDI SoundFont。
+	Get GeneralUser GS ({size} MB)…	获取 GeneralUser GS（{size} MB）…
+	Get GeneralUser GS	获取 GeneralUser GS
+	Your own .sf2 file (path)	你自己的 .sf2 文件（路径）
+	SoundFont file	SoundFont 文件
+	Use SoundFont file	使用 SoundFont 文件
+	Rendering the music preview…	正在渲染音乐预览…
+	{mood} {genre} · seed {seed}	{mood} {genre} · 种子 {seed}
+	Music plays on {name}	音乐使用 {name} 演奏
+	the chosen instruments	所选乐器
+	Downloading GeneralUser GS…	正在下载 GeneralUser GS…
+	Generating music with ACE-Step…	正在用 ACE-Step 生成音乐…
+	the cue	该音效
+	Added {what} as {stems} stems	已将 {what} 添加为 {stems} 个分轨
+	Added {what} on {track}	已将 {what} 添加到 {track}
+	an audio track	音频轨道
+	Electronic	电子
+music genre	Pop	流行
+	Ambient	氛围
+	Lo-fi	低保真
+	Piano	钢琴

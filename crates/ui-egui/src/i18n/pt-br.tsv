@@ -4118,3 +4118,332 @@
 	Unsaved changes to “{name}” were discarded	As alterações não salvas em “{name}” foram descartadas
 # File > Link Media with only proxy files missing
 	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Todas as mídias estão online. Faltam {n} arquivo(s) de proxy: anexe-os com Clipe > Proxy > Anexar proxies… ou crie-os novamente com Clipe > Proxy > Criar proxies…
+# AutoCut's panels: Showcase, Templates and Save as Template, Generate, Generate Audio, Recipes
+	Showcase: {what}	Compilação: {what}
+	No narration	Sem narração
+	{name} (cloned)	{name} (clonada)
+	No showcase planned yet	Nenhuma compilação planejada ainda
+	{n} entries, {shown} in the video	{n} entradas, {shown} no vídeo
+	Analyze…	Analisar…
+	Find every clip that shows	Encontrar todos os clipes que mostram
+	robot	robô
+	Subject	Assunto
+	Filmed since (optional)	Filmado desde (opcional)
+	2020 or 2020-06-15	2020 ou 2020-06-15
+	Filmed since	Filmado desde
+	Or describe the video	Ou descreva o vídeo
+	make a video of every robot since 2020	faça um vídeo de todos os robôs desde 2020
+	Describe the video	Descrever o vídeo
+	From a Google Photos album (optional)	De um álbum do Google Photos (opcional)
+	the album's exact title	o título exato do álbum
+	Google Photos album	Álbum do Google Photos
+	A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.	Um modelo de visão analisa cada clipe de vídeo; depois os clipes são agrupados em entradas e uma narração é escrita. Nada é criado até você escolher Criar.
+	Shorts	Shorts
+	Make shorts from this sequence…	Criar Shorts a partir desta sequência…
+	Make shorts	Criar Shorts
+	How many shorts	Quantos Shorts
+	Export folder (optional)	Pasta de exportação (opcional)
+	Export folder	Pasta de exportação
+	The transcript's best passages, on whole sentences, each a new sequence reframed to follow the speaker, with big captions.	Os melhores trechos da transcrição, em frases inteiras, cada um em uma nova sequência reenquadrada para seguir quem fala, com legendas grandes.
+	Finding the best passages for shorts…	Procurando os melhores trechos para Shorts…
+	Every Robot I've Filmed	Todos os robôs que já filmei
+	Mood	Clima
+	Look and channel outro	Visual e encerramento do canal
+	Look and channel outro…	Visual e encerramento do canal…
+	Intro	Introdução
+	What the narrator says first	O que o narrador diz primeiro
+	Include in the video	Incluir no vídeo
+	Play in the Source monitor	Reproduzir no monitor de origem
+	Left out	Excluída
+	With #{number}	Com #{number}
+	What it is	O que é
+	What it looks like and does	Como é e o que faz
+	Says	Diz
+	What the narrator says	O que o narrador diz
+	Narration line	Fala da narração
+	Merge with previous	Mesclar com a anterior
+	{n} shot(s)	{n} tomada(s)
+	Shots	Tomadas
+	▶ {name} (photo, {how})	▶ {name} (foto, {how})
+	▶ {name} (photo)	▶ {name} (foto)
+	▶ {name} at {seconds} s	▶ {name} em {seconds} s
+	Play shot	Reproduzir tomada
+	Outro	Encerramento
+	What the narrator says last	O que o narrador diz por último
+	Upload to Google Photos	Enviar para o Google Photos
+	Export to	Exportar para
+	Write script	Escrever roteiro
+	Build	Criar
+	Build and export	Criar e exportar
+	Finding the clips…	Procurando os clipes…
+	Writing the script…	Escrevendo o roteiro…
+	Building the showcase…	Criando a compilação…
+	Cancelling…	Cancelando…
+	Choose the channel's logo	Escolha o logotipo do canal
+	Playing the shot	Reproduzindo a tomada
+	Timeline of the years	Linha do tempo dos anos
+	Captions in the export	Legendas na exportação
+	Embed captions	Incorporar legendas
+	Channel outro (logo, subscribe button, end screen)	Encerramento do canal (logotipo, botão de inscrição, tela final)
+	Channel outro	Encerramento do canal
+	Choose…	Escolher…
+	Choose the logo	Escolher o logotipo
+	Logo (PNG)	Logotipo (PNG)
+	the channel's name	o nome do canal
+	Handle	Identificador
+	@handle	@identificador
+	Tagline	Slogan
+	what the channel is about	sobre o que é o canal
+	Button	Botão
+	the subscribe button's words	o texto do botão de inscrição
+	Clicked	Clicado
+	the button once clicked	o botão depois de clicado
+	Typed	Digitado
+	> a line typed out	> uma linha digitada
+	Footage	Filmagem
+	item:from:to, item…	item:de:até, item…
+	Outro length	Duração do encerramento
+	Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.	Os últimos 5–20 s deixam o centro livre para a tela final do YouTube: um bloco de vídeo à esquerda do centro e o botão de inscrição à direita dele.
+	Epic	Épico
+	Tense	Tenso
+	Uplifting	Inspirador
+	Calm	Calmo
+	Happy	Alegre
+	Dreamy	Sonhador
+	Energetic	Enérgico
+	Sad	Triste
+	As planned	Como planejado
+	Tech	Tecnológico
+	Classic	Clássico
+	Social (−14 LUFS)	Redes sociais (−14 LUFS)
+	Voice (−16)	Voz (−16)
+	Broadcast (−23)	Transmissão (−23)
+	Let AutoCut pick a template and fill it from your clips	Deixar o AutoCut escolher um modelo e preenchê-lo com seus clipes
+	Read the template folder again	Ler a pasta de modelos novamente
+	Layout	Formato
+	All categories	Todas as categorias
+	Media slots	Espaços de mídia
+	{n} of {total} templates	{n} de {total} modelos
+	{n} of {total} templates ({bad} in the folder could not be read: template.list says why)	{n} de {total} modelos ({bad} da pasta não puderam ser lidos: template.list diz por quê)
+	The template {id} is gone	O modelo {id} não existe mais
+	Only Google Photos picks	Somente seleções do Google Photos
+	Auto-fill from the bin	Preencher automaticamente a partir da pasta
+	needs {n}	precisa de {n}
+	optional	opcional
+	{n} of {total} ({need})	{n} de {total} ({need})
+	the template's own text	o texto do próprio modelo
+	and	e
+	Transcribed from {slots} when you build (needs a speech model: Transcribe…)	Transcrito de {slots} ao criar (precisa de um modelo de fala: Transcrever…)
+	Nothing in the project fits	Nada no projeto serve
+	Add from the project…	Adicionar do projeto…
+	Add from the project	Adicionar do projeto
+	Empty: a {mood} bed at {bpm} bpm is generated	Vazio: um fundo {mood} a {bpm} bpm é gerado
+	Empty: the template's placeholder stays	Vazio: o espaço reservado do modelo permanece
+	Built: it is open in the Timeline to tweak.	Criada: está aberta na linha do tempo para ajustes.
+	Show the Timeline	Mostrar a linha do tempo
+	Nothing in the project fits the empty slots	Nada no projeto serve para os espaços vazios
+	Filled {n} slots from the project	{n} espaços preenchidos a partir do projeto
+	Preview: {what}	Pré-visualização: {what}
+	Preview: {n} frames	Pré-visualização: {n} quadros
+	the sequence	a sequência
+	Built “{name}”, {seconds} s{warn}	“{name}” criada, {seconds} s{warn}
+	Build: {e}	Criar: {e}
+	Any layout	Qualquer formato
+	Any number of clips	Qualquer número de clipes
+	One clip or photo	Um clipe ou uma foto
+	2 or 3 clips	2 ou 3 clipes
+	4 to 6 clips	De 4 a 6 clipes
+	7 or more clips	7 ou mais clipes
+	Generation: {e}	Geração: {e}
+	Generated 1 item	1 item gerado
+	Generated {n} items	{n} itens gerados
+	A clip that carries on the movement of the picture just before the playhead.	Um clipe que continua o movimento da imagem logo antes do cursor de reprodução.
+	A short clip from a description, optionally starting from a picture.	Um clipe curto a partir de uma descrição, opcionalmente começando de uma imagem.
+	A sound effect or music from a description.	Um efeito sonoro ou música a partir de uma descrição.
+	Fills the gap under the playhead with a clip that carries on from the frame before it.	Preenche o espaço vazio sob o cursor de reprodução com um clipe que continua a partir do quadro anterior.
+	Changes what the frame under the playhead shows, and lays the result over the clip.	Muda o que o quadro sob o cursor de reprodução mostra e coloca o resultado sobre o clipe.
+	Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.	Recria o clipe selecionado na linha do tempo (ou o que está sob o cursor de reprodução): suas formas e seu movimento permanecem, e o visual segue a descrição.
+	A picture from a description, optionally after reference pictures.	Uma imagem a partir de uma descrição, opcionalmente com base em imagens de referência.
+	Tool	Ferramenta
+	the data folder	a pasta de dados
+	No {kind} generation tool is set up on this computer.	Nenhuma ferramenta de geração de {kind} está configurada neste computador.
+	Describe yours in {path} (docs/generation.md shows how).	Descreva o seu em {path} (docs/generation.md mostra como).
+	{name} (not installed)	{name} (não instalado)
+	Made with {credit}	Feito com {credit}
+	What it can do: {can}.	O que ela pode fazer: {can}.
+	This tool's program is not on this computer.	O programa desta ferramenta não está neste computador.
+	What to change	O que mudar
+	What the new clip shows	O que o novo clipe mostra
+	What happens (optional)	O que acontece (opcional)
+	Describe the sound	Descreva o som
+	What happens in the clip	O que acontece no clipe
+	Describe the picture	Descreva a imagem
+	Add a small red sailboat on the sea	Adicione um pequeno veleiro vermelho no mar
+	A watercolour painting of a lighthouse on a rocky coast	Uma aquarela de um farol em uma costa rochosa
+	Leave empty to carry on from the frame before the gap	Deixe vazio para continuar a partir do quadro antes do espaço vazio
+	Waves breaking on rocks, distant gulls	Ondas quebrando nas rochas, gaivotas ao longe
+	The camera pushes in slowly while the waves break	A câmera se aproxima devagar enquanto as ondas quebram
+	A white lighthouse on a rocky coast at golden hour	Um farol branco em uma costa rochosa na hora dourada
+	Use the frame under the playhead as a reference	Usar o quadro sob o cursor de reprodução como referência
+	Use the media selected in the Project panel as references ({n})	Usar as mídias selecionadas no painel Projeto como referências ({n})
+	Transparent background (a cut-out)	Fundo transparente (um recorte)
+	Place at the playhead	Posicionar no cursor de reprodução
+	Movement of the placed picture	Movimento da imagem posicionada
+	Start from the frame under the playhead	Começar do quadro sob o cursor de reprodução
+	Start from the picture selected in the Project panel ({n})	Começar da imagem selecionada no painel Projeto ({n})
+	Carry on the movement before the playhead	Continuar o movimento antes do cursor de reprodução
+	Carry on the movement before the playhead (this tool cannot)	Continuar o movimento antes do cursor de reprodução (esta ferramenta não consegue)
+	Sound effect	Efeito sonoro
+	Kind of sound	Tipo de som
+	As long as the clip selected in the timeline	Com a duração do clipe selecionado na linha do tempo
+	As long as the clip selected in the timeline (none is)	Com a duração do clipe selecionado na linha do tempo (nenhum está)
+	Track	Faixa
+	Every gap of the track	Todos os espaços vazios da faixa
+	{name} (this tool cannot)	{name} (esta ferramenta não consegue)
+	What the clip is made from	A partir de que o clipe é feito
+	This tool cannot make a clip again (its entry has no `restyles`).	Esta ferramenta não consegue recriar um clipe (sua entrada não tem `restyles`).
+	{name} (its adapter is not on this computer)	{name} (o adaptador não está neste computador)
+	How the clip is made again	Como o clipe é recriado
+	Change the first frame first (optional)	Mudar primeiro o primeiro quadro (opcional)
+	Replace the man with the robot from the second picture, in the same pose	Substitua o homem pelo robô da segunda imagem, na mesma pose
+	Change the first frame first	Mudar primeiro o primeiro quadro
+	Use the media selected in the Project panel in that change ({n})	Usar as mídias selecionadas no painel Projeto nessa mudança ({n})
+	How closely the clip is followed	Fidelidade ao clipe
+	Lay it over the clip	Colocar sobre o clipe
+	Also use the media selected in the Project panel as references ({n})	Usar também as mídias selecionadas no painel Projeto como referências ({n})
+	Animate the changed frame	Animar o quadro alterado
+	Length on the timeline	Duração na linha do tempo
+	How many to choose from	Quantas opções para escolher
+	New variation	Nova variação
+	variation {n}	variação {n}
+	each one a new variation	cada uma, uma nova variação
+	Generated in this project	Gerado neste projeto
+	Place	Posicionar
+	Use	Usar
+	Use this variation	Usar esta variação
+	Put this one in the place of the variation on the timeline	Colocar esta no lugar da variação na linha do tempo
+	Generating…	Gerando…
+	Fill the gap	Preencher o espaço vazio
+	Carry the shot on	Continuar a tomada
+	Augment the scene	Ampliar a cena
+	Make the clip again	Recriar o clipe
+	One generation at a time	Uma geração por vez
+	Describe what to make first	Descreva primeiro o que criar
+	Set up a generation tool first	Configure primeiro uma ferramenta de geração
+	Open a sequence first	Abra primeiro uma sequência
+	Generating in the background…	Gerando em segundo plano…
+	Placed at the playhead	Posicionado no cursor de reprodução
+	This variation is on the timeline now	Esta variação agora está na linha do tempo
+	Picture	Imagem
+	Sound	Som
+	Fill gap	Preencher espaço
+	Augment	Ampliar
+	Restyle clip	Reestilizar clipe
+	The frame before the gap	O quadro antes do espaço vazio
+	The frame after the gap	O quadro depois do espaço vazio
+	Both: from the frame before to the frame after	Ambos: do quadro anterior ao posterior
+	The movement before the gap (carries it on)	O movimento antes do espaço vazio (o continua)
+	The description only	Somente a descrição
+depth move	Still	Parada
+	Move in depth: automatic	Movimento em profundidade: automático
+	Push in	Aproximar
+	Pull out	Afastar
+	Drift left	Deslizar para a esquerda
+	Drift right	Deslizar para a direita
+	Drift up	Deslizar para cima
+	Drift down	Deslizar para baixo
+	Whoosh	Whoosh
+	Impact	Impacto
+	Riser	Riser
+	Swish	Swish
+	Chime	Sininho
+	Shutter	Obturador
+sound effect	Pop	Pop
+	Thump	Baque
+	Drone	Drone
+	Engine Rev	Ronco do motor
+	Engine Launch	Arrancada
+	Engine Fly-by	Passagem do carro
+	A swept noise pass for transitions and fast moves.	Uma varredura de ruído para transições e movimentos rápidos.
+	A cinematic hit: a sub boom, a crack and a long tail.	Um impacto cinematográfico: um estrondo grave, um estalo e uma cauda longa.
+	Tension that builds to a cut and stops dead.	Tensão que cresce até um corte e para de repente.
+	A soft, short brush of air: a gentler transition sound than the whoosh.	Um sopro de ar suave e curto: um som de transição mais delicado que o whoosh.
+	A soft bell on the key's tonic and fifth, for a new chapter or a reveal.	Um sino suave na tônica e na quinta do tom, para um novo capítulo ou uma revelação.
+	A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.	Um obturador de câmera: dois cliques mecânicos rápidos com um leve tilintar metálico, para um corte seco ou uma foto.
+	A soft bubble pop, for a quick cut, a sticker or a reveal.	Um estouro suave de bolha, para um corte rápido, um adesivo ou uma revelação.
+	A soft, warm low hit: shorter than the impact, with no sub-bass boom.	Um impacto grave, suave e quente: mais curto que o impacto, sem estrondo de subgraves.
+	A low, slowly moving chord under a scene.	Um acorde grave que se move devagar sob uma cena.
+	A car engine blipped twice from idle, crackling as the revs fall.	Um motor de carro acelerado duas vezes em marcha lenta, estalando enquanto a rotação cai.
+	A car engine on its launch limiter, launched and pulled through two gear changes.	Um motor de carro no limitador de largada, lançado e esticado em duas trocas de marcha.
+	A car passing flat out from left to right, its pitch falling as it goes by.	Um carro passando a toda velocidade da esquerda para a direita, com o tom caindo ao passar.
+	Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it.	Música arranjada na duração exata e terminando num compasso: bateria, baixo, melodia e pads em seções, a -20 LUFS para ficar sob uma voz. Encontre pelo clima, ouça e adicione.
+	Drums	Bateria
+music stem	Bass	Baixo
+	Melody	Melodia
+	Pad	Pad
+	the job disappeared	a tarefa desapareceu
+	the job stopped	a tarefa parou
+	{mood} {genre} · seed {seed} · {instruments}	{mood} {genre} · semente {seed} · {instruments}
+	Music preview: {e}	Pré-visualização da música: {e}
+	GeneralUser GS installed: music now plays on it	GeneralUser GS instalado: a música agora toca nele
+	GeneralUser GS download failed: {e}	Falha ao baixar o GeneralUser GS: {e}
+	Neural music placed	Música neural posicionada
+	Neural music: {e}	Música neural: {e}
+	Playing {what}	Reproduzindo {what}
+	Preview ready ({what}) — {e}	Pré-visualização pronta ({what}) — {e}
+	each cue a new variation	cada efeito, uma nova variação
+	Generate and add at playhead	Gerar e adicionar no cursor de reprodução
+	Add at playhead	Adicionar no cursor de reprodução
+	Engine	Mecanismo
+	ACE-Step 1.5 (neural, background)	ACE-Step 1.5 (neural, em segundo plano)
+	Procedural (instant, previewable)	Procedural (instantâneo, com pré-visualização)
+	Genre	Gênero
+	Any ({genre})	Qualquer ({genre})
+	Any (the mood's usual)	Qualquer (o habitual do clima)
+	Styles that fit	Estilos que combinam
+	{feel}\nFor: {uses}	{feel}\nPara: {uses}
+	Style {n}	Estilo {n}
+	Energy	Energia
+	Tempo	Andamento
+	ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.	O ACE-Step renderiza em segundo plano (de segundos a um minuto) e posiciona a música no cursor de reprodução quando ela fica pronta.
+	Rendering…	Renderizando…
+	Regenerate	Gerar novamente
+	a new variation	uma nova variação
+	Stems	Stems
+	{stem} on	{stem} ativado
+	{stem} level	Nível de {stem}
+	Place stems on their own tracks	Posicionar os stems em faixas próprias
+	Instruments	Instrumentos
+	Automatic (GeneralUser GS when installed)	Automático (GeneralUser GS quando instalado)
+	Built-in oscillator voices	Vozes de oscilador integradas
+	SoundFont: {name}	SoundFont: {name}
+	Download it first (below)	Baixe-o primeiro (abaixo)
+	Playing on {name}	Tocando em {name}
+	a SoundFont	um SoundFont
+	Playing on the built-in oscillator voices	Tocando nas vozes de oscilador integradas
+	Cancel download	Cancelar download
+	Download GeneralUser GS {version}? {size} MB, once.	Baixar o GeneralUser GS {version}? {size} MB, uma única vez.
+	By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.	Por {author}, de {source}. Licença: {license}. {provenance} Cada arquivo é verificado com um SHA-256 fixado.
+	I agree — download	Concordo — baixar
+	Agree and download	Concordar e baixar
+	Real instruments: GeneralUser GS, a free General MIDI SoundFont.	Instrumentos reais: GeneralUser GS, um SoundFont General MIDI gratuito.
+	Get GeneralUser GS ({size} MB)…	Obter o GeneralUser GS ({size} MB)…
+	Get GeneralUser GS	Obter o GeneralUser GS
+	Your own .sf2 file (path)	Seu próprio arquivo .sf2 (caminho)
+	SoundFont file	Arquivo SoundFont
+	Use SoundFont file	Usar arquivo SoundFont
+	Rendering the music preview…	Renderizando a pré-visualização da música…
+	{mood} {genre} · seed {seed}	{mood} {genre} · semente {seed}
+	Music plays on {name}	A música toca em {name}
+	the chosen instruments	os instrumentos escolhidos
+	Downloading GeneralUser GS…	Baixando o GeneralUser GS…
+	Generating music with ACE-Step…	Gerando música com o ACE-Step…
+	the cue	o efeito
+	Added {what} as {stems} stems	{what} adicionado como {stems} stems
+	Added {what} on {track}	{what} adicionado em {track}
+	an audio track	uma faixa de áudio
+	Electronic	Eletrônica
+music genre	Pop	Pop
+	Ambient	Ambient
+	Lo-fi	Lo-fi
+	Piano	Piano

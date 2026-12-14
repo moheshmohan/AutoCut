@@ -3997,3 +3997,408 @@
 	Unsaved changes to “{name}” were discarded	Nesačuvane promjene u „{name}” su odbačene
 # File > Link Media with only proxy files missing
 	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Svi mediji su dostupni. Nedostaje proksi datoteka: {n}. Priložite ih pomoću Klip > Proksi > Priloži proksije… ili ih ponovo napravite pomoću Klip > Proksi > Kreiraj proksije…
+# AutoCut's panels: Showcase, Templates and Save as Template, Generate, Generate Audio, Recipes
+	Showcase: {what}	Kompilacija: {what}
+	No narration	Bez naracije
+	{name} (cloned)	{name} (klonirani)
+	No showcase planned yet	Još nema planirane kompilacije
+	{n} entries, {shown} in the video	Stavki: {n}, u videu: {shown}
+	Analyze…	Analiziraj…
+	Find every clip that shows	Pronađi svaki klip koji prikazuje
+	robot	robot
+	Subject	Predmet
+	Filmed since (optional)	Snimljeno od (opcionalno)
+	2020 or 2020-06-15	2020 ili 2020-06-15
+	Filmed since	Snimljeno od
+	Or describe the video	Ili opiši video
+	make a video of every robot since 2020	napravi video svakog robota od 2020.
+	Describe the video	Opiši video
+	From a Google Photos album (optional)	Iz albuma na Google Photos (opcionalno)
+	the album's exact title	tačan naziv albuma
+	Google Photos album	Album na Google Photos
+	A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.	Model za prepoznavanje slike pregleda svaki video klip, zatim se klipovi grupišu u stavke i piše se naracija. Ništa se ne sastavlja dok ne odabereš Sastavi.
+	Shorts	Shorts
+	Make shorts from this sequence…	Napravi Shorts iz ove sekvence…
+	Make shorts	Napravi Shorts
+	How many shorts	Koliko Shorts videa
+	Export folder (optional)	Folder za izvoz (opcionalno)
+	Export folder	Folder za izvoz
+	The transcript's best passages, on whole sentences, each a new sequence reframed to follow the speaker, with big captions.	Najbolji dijelovi transkripta, u cijelim rečenicama, svaki kao nova sekvenca prekadrirana da prati govornika, s velikim titlovima.
+	Finding the best passages for shorts…	Traže se najbolji dijelovi za Shorts…
+	Every Robot I've Filmed	Svi roboti s mojih snimaka
+	Mood	Raspoloženje
+	Look and channel outro	Izgled i odjava kanala
+	Look and channel outro…	Izgled i odjava kanala…
+	Intro	Uvod
+	What the narrator says first	Šta narator kaže na početku
+	Include in the video	Uključi u video
+	Play in the Source monitor	Reprodukuj u monitoru izvora
+	Left out	Izostavljeno
+	With #{number}	Uz #{number}
+	What it is	Šta je to
+	What it looks like and does	Kako izgleda i šta radi
+	Says	Kaže
+	What the narrator says	Šta narator kaže
+	Narration line	Rečenica naracije
+	Merge with previous	Spoji s prethodnom
+	{n} shot(s)	Kadrova: {n}
+	Shots	Kadrovi
+	▶ {name} (photo, {how})	▶ {name} (fotografija, {how})
+	▶ {name} (photo)	▶ {name} (fotografija)
+	▶ {name} at {seconds} s	▶ {name} na {seconds} s
+	Play shot	Reprodukuj kadar
+	Outro	Odjava
+	What the narrator says last	Šta narator kaže na kraju
+	Upload to Google Photos	Otpremi na Google Photos
+	Export to	Izvezi u
+	Write script	Napiši scenarij
+	Build	Sastavi
+	Build and export	Sastavi i izvezi
+	Finding the clips…	Traže se klipovi…
+	Writing the script…	Piše se scenarij…
+	Building the showcase…	Sastavlja se kompilacija…
+	Cancelling…	Otkazuje se…
+	Choose the channel's logo	Odaberi logo kanala
+	Playing the shot	Reprodukuje se kadar
+	Timeline of the years	Vremenska linija godina
+	Captions in the export	Titlovi u izvozu
+	Embed captions	Ugradi titlove
+	Channel outro (logo, subscribe button, end screen)	Odjava kanala (logo, dugme za pretplatu, završni ekran)
+	Channel outro	Odjava kanala
+	Choose…	Odaberi…
+	Choose the logo	Odaberi logo
+	Logo (PNG)	Logo (PNG)
+	Logo	Logo
+	the channel's name	naziv kanala
+	Handle	Korisničko ime
+	@handle	@korisnik
+	Tagline	Slogan
+	what the channel is about	o čemu je kanal
+	Button	Dugme
+	the subscribe button's words	tekst dugmeta za pretplatu
+	Clicked	Kliknuto
+	the button once clicked	dugme nakon klika
+	Typed	Kucano
+	> a line typed out	> red koji se ispisuje
+	Footage	Snimak
+	item:from:to, item…	stavka:od:do, stavka…
+	Outro length	Trajanje odjave
+	Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.	Posljednjih 5–20 s ostavlja sredinu slobodnom za završni ekran YouTubea: pločica videa lijevo od sredine, dugme za pretplatu desno od nje.
+	Epic	Epsko
+	Tense	Napeto
+	Uplifting	Inspirativno
+	Calm	Mirno
+	Happy	Veselo
+	Dreamy	Sanjivo
+	Energetic	Energično
+	Sad	Tužno
+	As planned	Kako je planirano
+	Tech	Tehnološki
+	Classic	Klasični
+	Social (−14 LUFS)	Društvene mreže (−14 LUFS)
+	Voice (−16)	Glas (−16)
+	Broadcast (−23)	Emitovanje (−23)
+	Template Slot	Mjesto u predlošku
+	Photo	Fotografija
+	Not a Slot	Nije mjesto
+	{n} clips are no slot now	Klipovi više nisu mjesto: {n}
+	{n} clips are now slot “{slot}”	Klipovi su sada mjesto „{slot}”: {n}
+	Install: {e}	Instalacija: {e}
+	Installed {path}	Instalirano: {path}
+	‹ All templates	‹ Svi predlošci
+	All templates	Svi predlošci
+	Your clips become placeholders: the template never carries your footage, photos or words.	Tvoji klipovi postaju rezervisana mjesta: predložak nikad ne nosi tvoje snimke, fotografije ni riječi.
+	Licence (SPDX)	Licenca (SPDX)
+	Category	Kategorija
+	Placeholders	Rezervisana mjesta
+	Mark the selected clips ({n}) as a slot:	Označi odabrane klipove ({n}) kao mjesto:
+	slot id (optional)	ID mjesta (opcionalno)
+	No clip is a slot yet: select clips in the Timeline and mark them.	Nijedan klip još nije mjesto: odaberi klipove na vremenskoj liniji i označi ih.
+	{n} clips	{n} klip(ova)
+	name shown when filling	naziv prikazan pri popunjavanju
+	Captions slot (transcribed from the video slots with sound)	Mjesto za titlove (transkribovano iz video mjesta sa zvukom)
+	Captions slot	Mjesto za titlove
+	Layouts:	Formati:
+	Poster frame at	Naslovni kadar na
+	Your own files outside the slots	Tvoje vlastite datoteke izvan mjesta
+	Left out unless you bundle them; a bundled file is marked as yours, under the template's licence.	Izostavljaju se osim ako ih ne priložiš; priložena datoteka označena je kao tvoja, pod licencom predloška.
+	Bundle “{name}”	Priloži „{name}”
+	Save as one .zip file	Sačuvaj kao jednu .zip datoteku
+	Save Template	Sačuvaj predložak
+	Share	Podijeli
+	Templates are plain files: pass on the .zip, or put it online and share its link.	Predlošci su obične datoteke: proslijedi .zip ili ga postavi na internet i podijeli link.
+	Folder or .zip path	Putanja do foldera ili .zip
+	Export .zip	Izvezi .zip
+	.otio path	Putanja do .otio
+	Export OpenTimelineIO	Izvezi OpenTimelineIO
+	https:// link to the .zip, for a QR code	https:// link do .zip, za QR kod
+	QR code of the install link	QR kod linka za instalaciju
+	Scan to download; open the file with Templates ▸ Install.	Skeniraj za preuzimanje; otvori datoteku pomoću Predlošci ▸ Instaliraj.
+	Make a template of the open sequence: mark its placeholders, choose what travels with it	Napravi predložak od otvorene sekvence: označi rezervisana mjesta, odaberi šta ide s njim
+	Quick Short…	Brzi Short…
+	Let AutoCut pick a template and fill it from your clips	Neka AutoCut odabere predložak i popuni ga tvojim klipovima
+	A .zip package or an https:// link	.zip paket ili https:// link
+	Install	Instaliraj
+	Check the package and add it to your templates; nothing in it is run	Provjeri paket i dodaj ga u svoje predloške; ništa iz njega se ne pokreće
+	Read the template folder again	Ponovo pročitaj folder s predlošcima
+	Layout	Format
+	All categories	Sve kategorije
+	Media slots	Mjesta za medije
+	{n} of {total} templates	Predložaka: {n} od {total}
+	{n} of {total} templates ({bad} in the folder could not be read: template.list says why)	Predložaka: {n} od {total} ({bad} u folderu nije moguće pročitati: template.list kaže zašto)
+	yours	tvoje
+	The template {id} is gone	Predložak {id} više ne postoji
+	Only Google Photos picks	Samo odabrano s Google Photos
+	Auto-fill from the bin	Automatski popuni iz korpe
+	needs {n}	potrebno: {n}
+	optional	opcionalno
+	{n} of {total} ({need})	{n} od {total} ({need})
+	the template's own text	vlastiti tekst predloška
+	and	i
+	Transcribed from {slots} when you build (needs a speech model: Transcribe…)	Transkribuje se iz {slots} pri sastavljanju (potreban je govorni model: Transkribuj…)
+	Nothing in the project fits	Ništa u projektu ne odgovara
+	Add from the project…	Dodaj iz projekta…
+	Add from the project	Dodaj iz projekta
+	Empty: a {mood} bed at {bpm} bpm is generated	Prazno: generiše se podloga {mood} na {bpm} bpm
+	Empty: the template's placeholder stays	Prazno: ostaje rezervisano mjesto predloška
+	Built: it is open in the Timeline to tweak.	Sastavljeno: otvoreno je na vremenskoj liniji za doradu.
+	Show the Timeline	Prikaži vremensku liniju
+	Nothing in the project fits the empty slots	Ništa u projektu ne odgovara praznim mjestima
+	Filled {n} slots from the project	Popunjeno mjesta iz projekta: {n}
+	Preview: {what}	Pregled: {what}
+	Preview: {n} frames	Pregled: {n} sličica
+	the sequence	sekvenca
+	Built “{name}”, {seconds} s{warn}	Sastavljeno „{name}”, {seconds} s{warn}
+	Build: {e}	Sastavljanje: {e}
+	Saved “{name}” to your templates	„{name}” sačuvan u tvoje predloške
+	Saved “{name}” to your templates ({n} notes: template.save lists them)	„{name}” sačuvan u tvoje predloške ({n} napomena: template.save ih navodi)
+	Save as Template: {e}	Sačuvaj kao predložak: {e}
+	Downloading the template…	Preuzima se predložak…
+	Installed “{name}”	„{name}” instaliran
+	Wrote {path}	Zapisano: {path}
+	Any layout	Bilo koji format
+	Any number of clips	Bilo koji broj klipova
+	One clip or photo	Jedan klip ili fotografija
+	2 or 3 clips	2 ili 3 klipa
+	4 to 6 clips	4 do 6 klipova
+	7 or more clips	7 ili više klipova
+	Save this edit as a recipe	Sačuvaj ovu montažu kao recept
+	Record, edit as usual, then stop: the edits become a recipe you can run again.	Snimi, montiraj kao i obično, pa zaustavi: izmjene postaju recept koji možeš ponovo pokrenuti.
+	● Record	● Snimi
+	Recording: {n} edits so far	Snimanje: dosad {n} izmjena
+	Recipe name	Naziv recepta
+	Stop and Save	Zaustavi i sačuvaj
+	Recipes	Recepti
+	({n} files could not be read: recipe.list says why)	({n} datoteka nije moguće pročitati: recipe.list kaže zašto)
+	The recipe {id} is gone	Recept {id} više ne postoji
+	AutoCut: {intent}	AutoCut: {intent}
+	(when {param} is on)	(kad je {param} uključen)
+	Parameters	Parametri
+	a file path	putanja do datoteke
+	a template id (Templates panel)	ID predloška (panel Predlošci)
+	Run	Pokreni
+	Edit steps	Uredi korake
+	Steps (JSON)	Koraci (JSON)
+	Save Steps	Sačuvaj korake
+	Running the recipe…	Pokreće se recept…
+	Recipe: {e}	Recept: {e}
+	Recipe deleted	Recept izbrisan
+	Recording: edit as usual, then Stop and Save in Recipes	Snimanje: montiraj kao i obično, pa Zaustavi i sačuvaj u Receptima
+	Saved the recipe “{name}” ({n} steps)	Recept „{name}” sačuvan ({n} koraka)
+	Nothing was recorded	Ništa nije snimljeno
+	Recording discarded	Snimak odbačen
+	The steps are not JSON: {e}	Koraci nisu JSON: {e}
+	Recipe saved	Recept sačuvan
+	Generation: {e}	Generisanje: {e}
+	Generated 1 item	Generisana 1 stavka
+	Generated {n} items	Generisano stavki: {n}
+	A clip that carries on the movement of the picture just before the playhead.	Klip koji nastavlja pokret slike neposredno prije glave za reprodukciju.
+	A short clip from a description, optionally starting from a picture.	Kratak klip iz opisa, po želji počevši od slike.
+	A sound effect or music from a description.	Zvučni efekat ili muzika iz opisa.
+	Fills the gap under the playhead with a clip that carries on from the frame before it.	Popunjava prazninu ispod glave za reprodukciju klipom koji se nastavlja od kadra prije nje.
+	Changes what the frame under the playhead shows, and lays the result over the clip.	Mijenja ono što prikazuje kadar ispod glave za reprodukciju i postavlja rezultat preko klipa.
+	Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.	Ponovo pravi klip odabran na vremenskoj liniji (inače onaj ispod glave za reprodukciju): oblici i pokret ostaju, izgled prati opis.
+	A picture from a description, optionally after reference pictures.	Slika iz opisa, po želji prema referentnim slikama.
+	Tool	Alat
+	the data folder	folderu s podacima
+	No {kind} generation tool is set up on this computer.	Na ovom računaru nije podešen alat za generisanje ({kind}).
+	Describe yours in {path} (docs/generation.md shows how).	Opiši svoj u {path} (docs/generation.md pokazuje kako).
+	{name} (not installed)	{name} (nije instaliran)
+	Made with {credit}	Napravljeno pomoću {credit}
+	What it can do: {can}.	Šta može: {can}.
+	This tool's program is not on this computer.	Program ovog alata nije na ovom računaru.
+	What to change	Šta promijeniti
+	What the new clip shows	Šta prikazuje novi klip
+	What happens (optional)	Šta se dešava (opcionalno)
+	Describe the sound	Opiši zvuk
+	What happens in the clip	Šta se dešava u klipu
+	Describe the picture	Opiši sliku
+	Add a small red sailboat on the sea	Dodaj mali crveni jedrenjak na moru
+	A watercolour painting of a lighthouse on a rocky coast	Akvarel svjetionika na stjenovitoj obali
+	Leave empty to carry on from the frame before the gap	Ostavi prazno da se nastavi od kadra prije praznine
+	Waves breaking on rocks, distant gulls	Talasi se lome o stijene, galebovi u daljini
+	The camera pushes in slowly while the waves break	Kamera se polako približava dok se talasi lome
+	A white lighthouse on a rocky coast at golden hour	Bijeli svjetionik na stjenovitoj obali u zlatni sat
+	Use the frame under the playhead as a reference	Koristi kadar ispod glave za reprodukciju kao referencu
+	Use the media selected in the Project panel as references ({n})	Koristi medije odabrane u panelu Projekat kao reference ({n})
+	Transparent background (a cut-out)	Prozirna pozadina (izrezak)
+	Place at the playhead	Postavi na glavu za reprodukciju
+	Movement of the placed picture	Pokret postavljene slike
+	Start from the frame under the playhead	Počni od kadra ispod glave za reprodukciju
+	Start from the picture selected in the Project panel ({n})	Počni od slike odabrane u panelu Projekat ({n})
+	Carry on the movement before the playhead	Nastavi pokret prije glave za reprodukciju
+	Carry on the movement before the playhead (this tool cannot)	Nastavi pokret prije glave za reprodukciju (ovaj alat to ne može)
+	Sound effect	Zvučni efekat
+	Kind of sound	Vrsta zvuka
+	As long as the clip selected in the timeline	Dug koliko i klip odabran na vremenskoj liniji
+	As long as the clip selected in the timeline (none is)	Dug koliko i klip odabran na vremenskoj liniji (nijedan nije odabran)
+	Track	Traka
+	Every gap of the track	Svaka praznina na traci
+	{name} (this tool cannot)	{name} (ovaj alat to ne može)
+	What the clip is made from	Od čega se pravi klip
+	This tool cannot make a clip again (its entry has no `restyles`).	Ovaj alat ne može ponovo napraviti klip (njegov unos nema `restyles`).
+	{name} (its adapter is not on this computer)	{name} (njegov adapter nije na ovom računaru)
+	How the clip is made again	Kako se klip ponovo pravi
+	Change the first frame first (optional)	Prvo promijeni prvi kadar (opcionalno)
+	Replace the man with the robot from the second picture, in the same pose	Zamijeni čovjeka robotom s druge slike, u istoj pozi
+	Change the first frame first	Prvo promijeni prvi kadar
+	Use the media selected in the Project panel in that change ({n})	Koristi medije odabrane u panelu Projekat u toj promjeni ({n})
+	How closely the clip is followed	Koliko se vjerno prati klip
+	Lay it over the clip	Postavi preko klipa
+	Also use the media selected in the Project panel as references ({n})	Koristi i medije odabrane u panelu Projekat kao reference ({n})
+	Animate the changed frame	Animiraj promijenjeni kadar
+	Length on the timeline	Trajanje na vremenskoj liniji
+	How many to choose from	Koliko za izbor
+	New variation	Nova varijacija
+	variation {n}	varijacija {n}
+	each one a new variation	svaki put nova varijacija
+	Generated in this project	Generisano u ovom projektu
+	Place	Postavi
+	Use	Koristi
+	Use this variation	Koristi ovu varijaciju
+	Put this one in the place of the variation on the timeline	Stavi ovu umjesto varijacije na vremenskoj liniji
+	Generating…	Generiše se…
+	Fill the gap	Popuni prazninu
+	Carry the shot on	Nastavi kadar
+	Augment the scene	Obogati scenu
+	Make the clip again	Ponovo napravi klip
+	One generation at a time	Jedno generisanje u isto vrijeme
+	Describe what to make first	Prvo opiši šta treba napraviti
+	Set up a generation tool first	Prvo podesi alat za generisanje
+	Open a sequence first	Prvo otvori sekvencu
+	Generating in the background…	Generiše se u pozadini…
+	Placed at the playhead	Postavljeno na glavu za reprodukciju
+	This variation is on the timeline now	Ova varijacija je sada na vremenskoj liniji
+	Picture	Slika
+	Sound	Zvuk
+	Fill gap	Popuni prazninu
+	Augment	Obogati
+	Restyle clip	Restiliziraj klip
+	The frame before the gap	Kadar prije praznine
+	The frame after the gap	Kadar poslije praznine
+	Both: from the frame before to the frame after	Oba: od kadra prije do kadra poslije
+	The movement before the gap (carries it on)	Pokret prije praznine (nastavlja ga)
+	The description only	Samo opis
+depth move	Still	Bez pokreta
+	Move in depth: automatic	Pokret u dubinu: automatski
+	Push in	Približi
+	Pull out	Udalji
+	Drift left	Klizanje ulijevo
+	Drift right	Klizanje udesno
+	Drift up	Klizanje nagore
+	Drift down	Klizanje nadolje
+	Whoosh	Fijuk
+	Impact	Udar
+	Riser	Uzlaz
+	Swish	Šušanj
+	Chime	Zvonce
+	Shutter	Zatvarač
+sound effect	Pop	Pucanj
+	Thump	Tup udarac
+	Drone	Bordun
+	Engine Rev	Turiranje motora
+	Engine Launch	Start motora
+	Engine Fly-by	Prolazak motora
+	A swept noise pass for transitions and fast moves.	Prolaz šuma s preletom za prelaze i brze pokrete.
+	A cinematic hit: a sub boom, a crack and a long tail.	Filmski udarac: duboki bum, prasak i dug odjek.
+	Tension that builds to a cut and stops dead.	Napetost koja raste do reza i naglo staje.
+	A soft, short brush of air: a gentler transition sound than the whoosh.	Mekan, kratak dašak zraka: nježniji zvuk prelaza od fijuka.
+	A soft bell on the key's tonic and fifth, for a new chapter or a reveal.	Mekano zvono na tonici i kvinti tonaliteta, za novo poglavlje ili otkrivanje.
+	A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.	Zatvarač kamere: dva brza mehanička klika s blagim metalnim zvonom, za nagli rez ili fotografiju.
+	A soft bubble pop, for a quick cut, a sticker or a reveal.	Mekano pucanje mjehurića, za brzi rez, naljepnicu ili otkrivanje.
+	A soft, warm low hit: shorter than the impact, with no sub-bass boom.	Mekan, topao dubok udarac: kraći od udara, bez sub-bas buma.
+	A low, slowly moving chord under a scene.	Dubok akord koji se polako kreće ispod scene.
+	A car engine blipped twice from idle, crackling as the revs fall.	Motor automobila dvaput turiran iz praznog hoda, pucketa dok obrtaji padaju.
+	A car engine on its launch limiter, launched and pulled through two gear changes.	Motor automobila na limiteru starta, lansiran i provučen kroz dvije promjene brzine.
+	A car passing flat out from left to right, its pitch falling as it goes by.	Automobil prolazi punom brzinom slijeva nadesno, visina tona pada dok prolazi.
+	Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it.	Muzika aranžirana tačno na trajanje i završava na taktu: bubnjevi, bas, melodija i padovi po dijelovima, na -20 LUFS da stoji ispod glasa. Pronađi je po osjećaju, preslušaj pa dodaj.
+	Drums	Bubnjevi
+music stem	Bass	Bas
+	Melody	Melodija
+	Pad	Pad
+	the job disappeared	posao je nestao
+	the job stopped	posao je zaustavljen
+	{mood} {genre} · seed {seed} · {instruments}	{mood} {genre} · seed {seed} · {instruments}
+	Music preview: {e}	Pregled muzike: {e}
+	GeneralUser GS installed: music now plays on it	GeneralUser GS instaliran: muzika sada svira na njemu
+	GeneralUser GS download failed: {e}	Preuzimanje GeneralUser GS nije uspjelo: {e}
+	Neural music placed	Neuronska muzika postavljena
+	Neural music: {e}	Neuronska muzika: {e}
+	Playing {what}	Reprodukuje se {what}
+	Preview ready ({what}) — {e}	Pregled spreman ({what}) — {e}
+	each cue a new variation	svaki zvuk nova varijacija
+	Generate and add at playhead	Generiši i dodaj na glavu za reprodukciju
+	Add at playhead	Dodaj na glavu za reprodukciju
+	Engine	Pogon
+	ACE-Step 1.5 (neural, background)	ACE-Step 1.5 (neuronski, u pozadini)
+	Procedural (instant, previewable)	Proceduralni (trenutno, uz pregled)
+	Genre	Žanr
+	Any ({genre})	Bilo koji ({genre})
+	Any (the mood's usual)	Bilo koji (uobičajeni za raspoloženje)
+	Styles that fit	Stilovi koji odgovaraju
+	{feel}\nFor: {uses}	{feel}\nZa: {uses}
+	Style {n}	Stil {n}
+	Energy	Energija
+	Tempo	Tempo
+	ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.	ACE-Step renderuje u pozadini (od nekoliko sekundi do minute) i postavlja muziku na glavu za reprodukciju kad je gotova.
+	Rendering…	Renderuje se…
+	Regenerate	Ponovo generiši
+	a new variation	nova varijacija
+	Stems	Stemovi
+	{stem} on	{stem} uključeno
+	{stem} level	Nivo {stem}
+	Place stems on their own tracks	Postavi stemove na vlastite trake
+	Instruments	Instrumenti
+	Automatic (GeneralUser GS when installed)	Automatski (GeneralUser GS kad je instaliran)
+	Built-in oscillator voices	Ugrađeni oscilatorski glasovi
+	SoundFont: {name}	SoundFont: {name}
+	Download it first (below)	Prvo ga preuzmi (ispod)
+	Playing on {name}	Svira na {name}
+	a SoundFont	SoundFontu
+	Playing on the built-in oscillator voices	Svira na ugrađenim oscilatorskim glasovima
+	Cancel download	Otkaži preuzimanje
+	Download GeneralUser GS {version}? {size} MB, once.	Preuzeti GeneralUser GS {version}? {size} MB, jednom.
+	By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.	Autor {author}, izvor {source}. Licenca: {license}. {provenance} Svaka datoteka se provjerava prema fiksnom SHA-256.
+	I agree — download	Slažem se — preuzmi
+	Agree and download	Prihvati i preuzmi
+	Real instruments: GeneralUser GS, a free General MIDI SoundFont.	Pravi instrumenti: GeneralUser GS, besplatni General MIDI SoundFont.
+	Get GeneralUser GS ({size} MB)…	Preuzmi GeneralUser GS ({size} MB)…
+	Get GeneralUser GS	Preuzmi GeneralUser GS
+	Your own .sf2 file (path)	Tvoja .sf2 datoteka (putanja)
+	SoundFont file	SoundFont datoteka
+	Use SoundFont file	Koristi SoundFont datoteku
+	Rendering the music preview…	Renderuje se pregled muzike…
+	{mood} {genre} · seed {seed}	{mood} {genre} · seed {seed}
+	Music plays on {name}	Muzika svira na {name}
+	the chosen instruments	odabranim instrumentima
+	Downloading GeneralUser GS…	Preuzima se GeneralUser GS…
+	Generating music with ACE-Step…	Generiše se muzika pomoću ACE-Step…
+	the cue	zvuk
+	Added {what} as {stems} stems	{what} dodan kao {stems} stemova
+	Added {what} on {track}	{what} dodan na {track}
+	an audio track	audio traku
+	Electronic	Elektronska
+music genre	Pop	Pop
+	Ambient	Ambijentalna
+	Lo-fi	Lo-fi
+	Piano	Klavir

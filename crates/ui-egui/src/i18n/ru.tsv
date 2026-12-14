@@ -3994,3 +3994,406 @@
 	Unsaved changes to “{name}” were discarded	Несохранённые изменения в «{name}» отброшены
 # File > Link Media with only proxy files missing
 	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Все медиафайлы в сети. Не найдено прокси-файлов: {n}. Прикрепите их через Клип > Прокси > Прикрепить прокси… или создайте заново через Клип > Прокси > Создать прокси…
+# AutoCut's panels: Showcase, Templates and Save as Template, Generate, Generate Audio, Recipes
+	Showcase: {what}	Подборка: {what}
+	No narration	Без закадрового голоса
+	{name} (cloned)	{name} (клон)
+	No showcase planned yet	Подборка ещё не спланирована
+	{n} entries, {shown} in the video	Записей: {n}, в видео: {shown}
+	Analyze…	Анализ…
+	Find every clip that shows	Найти все клипы, где есть
+	robot	робот
+	Subject	Объект
+	Filmed since (optional)	Снято с (необязательно)
+	2020 or 2020-06-15	2020 или 2020-06-15
+	Filmed since	Снято с
+	Or describe the video	Или опишите видео
+	make a video of every robot since 2020	сделай видео обо всех роботах с 2020 года
+	Describe the video	Описание видео
+	From a Google Photos album (optional)	Из альбома Google Photos (необязательно)
+	the album's exact title	точное название альбома
+	Google Photos album	Альбом Google Photos
+	A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.	Модель компьютерного зрения просматривает каждый видеоклип, затем клипы группируются в записи и пишется закадровый текст. Ничего не собирается, пока вы не выберете «Собрать».
+	Shorts	Короткие ролики
+	Make shorts from this sequence…	Сделать короткие ролики из этой последовательности…
+	Make shorts	Сделать короткие ролики
+	How many shorts	Количество роликов
+	Export folder (optional)	Папка экспорта (необязательно)
+	Export folder	Папка экспорта
+	The transcript's best passages, on whole sentences, each a new sequence reframed to follow the speaker, with big captions.	Лучшие фрагменты расшифровки целыми предложениями, каждый — новая последовательность, перекадрированная за говорящим, с крупными субтитрами.
+	Finding the best passages for shorts…	Поиск лучших фрагментов для роликов…
+	Every Robot I've Filmed	Все роботы из моих съёмок
+	Mood	Настроение
+	Look and channel outro	Оформление и концовка канала
+	Look and channel outro…	Оформление и концовка канала…
+	Intro	Вступление
+	What the narrator says first	Что диктор говорит в начале
+	Include in the video	Включить в видео
+	Play in the Source monitor	Воспроизвести в мониторе источника
+	Left out	Исключено
+	With #{number}	Вместе с #{number}
+	What it is	Что это
+	What it looks like and does	Как выглядит и что делает
+	Says	Текст
+	What the narrator says	Что говорит диктор
+	Narration line	Реплика диктора
+	Merge with previous	Объединить с предыдущей
+	{n} shot(s)	Планов: {n}
+	Shots	Планы
+	▶ {name} (photo, {how})	▶ {name} (фото, {how})
+	▶ {name} (photo)	▶ {name} (фото)
+	▶ {name} at {seconds} s	▶ {name}, {seconds} с
+	Play shot	Воспроизвести план
+	Outro	Концовка
+	What the narrator says last	Что диктор говорит в конце
+	Upload to Google Photos	Загрузить в Google Photos
+	Export to	Экспортировать в
+	Write script	Написать сценарий
+	Build	Собрать
+	Build and export	Собрать и экспортировать
+	Finding the clips…	Поиск клипов…
+	Writing the script…	Написание сценария…
+	Building the showcase…	Сборка подборки…
+	Cancelling…	Отмена…
+	Choose the channel's logo	Выберите логотип канала
+	Playing the shot	Воспроизведение плана
+	Timeline of the years	Шкала лет
+	Captions in the export	Субтитры в экспорте
+	Embed captions	Встроить субтитры
+	Channel outro (logo, subscribe button, end screen)	Концовка канала (логотип, кнопка подписки, конечная заставка)
+	Channel outro	Концовка канала
+	Choose…	Выбрать…
+	Choose the logo	Выбрать логотип
+	Logo (PNG)	Логотип (PNG)
+	Logo	Логотип
+	the channel's name	название канала
+	Handle	Псевдоним
+	@handle	@псевдоним
+	Tagline	Слоган
+	what the channel is about	о чём канал
+	Button	Кнопка
+	the subscribe button's words	текст кнопки подписки
+	Clicked	После нажатия
+	the button once clicked	кнопка после нажатия
+	Typed	Набор текста
+	> a line typed out	> строка, набираемая по буквам
+	Footage	Видеоматериал
+	item:from:to, item…	элемент:от:до, элемент…
+	Outro length	Длительность концовки
+	Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.	Последние 5–20 с оставляют центр свободным для конечной заставки YouTube: плитка видео левее центра, кнопка подписки справа от неё.
+	Epic	Эпичное
+	Tense	Напряжённое
+	Uplifting	Воодушевляющее
+	Calm	Спокойное
+	Happy	Радостное
+	Dreamy	Мечтательное
+	Energetic	Энергичное
+	Sad	Грустное
+	As planned	Как в плане
+	Tech	Технологичный
+	Classic	Классический
+	Social (−14 LUFS)	Соцсети (−14 LUFS)
+	Voice (−16)	Голос (−16)
+	Broadcast (−23)	Вещание (−23)
+	Template Slot	Слот шаблона
+	Photo	Фото
+	Not a Slot	Не слот
+	{n} clips are no slot now	Клипы больше не слот: {n}
+	{n} clips are now slot “{slot}”	Клипы теперь слот «{slot}»: {n}
+	Install: {e}	Установка: {e}
+	Installed {path}	Установлено: {path}
+	‹ All templates	‹ Все шаблоны
+	All templates	Все шаблоны
+	Your clips become placeholders: the template never carries your footage, photos or words.	Ваши клипы становятся заглушками: шаблон никогда не содержит ваших видео, фото или текстов.
+	Licence (SPDX)	Лицензия (SPDX)
+	Category	Категория
+	Placeholders	Заглушки
+	Mark the selected clips ({n}) as a slot:	Отметить выбранные клипы ({n}) как слот:
+	slot id (optional)	ID слота (необязательно)
+	No clip is a slot yet: select clips in the Timeline and mark them.	Ни один клип ещё не слот: выберите клипы на таймлайне и отметьте их.
+	{n} clips	{n} клип(ов)
+	name shown when filling	имя при заполнении
+	Captions slot (transcribed from the video slots with sound)	Слот субтитров (расшифровка из видеослотов со звуком)
+	Captions slot	Слот субтитров
+	Layouts:	Форматы:
+	Poster frame at	Кадр-обложка на
+	Your own files outside the slots	Ваши собственные файлы вне слотов
+	Left out unless you bundle them; a bundled file is marked as yours, under the template's licence.	Не включаются, если вы их не приложите; приложенный файл помечается как ваш, под лицензией шаблона.
+	Bundle “{name}”	Приложить «{name}»
+	Save as one .zip file	Сохранить одним файлом .zip
+	Save Template	Сохранить шаблон
+	Share	Поделиться
+	Templates are plain files: pass on the .zip, or put it online and share its link.	Шаблоны — это обычные файлы: передайте .zip или выложите его в сеть и поделитесь ссылкой.
+	Folder or .zip path	Путь к папке или .zip
+	Export .zip	Экспорт .zip
+	.otio path	Путь к .otio
+	Export OpenTimelineIO	Экспорт OpenTimelineIO
+	https:// link to the .zip, for a QR code	Ссылка https:// на .zip для QR-кода
+	QR code of the install link	QR-код ссылки для установки
+	Scan to download; open the file with Templates ▸ Install.	Отсканируйте, чтобы скачать; откройте файл через Шаблоны ▸ Установить.
+	Make a template of the open sequence: mark its placeholders, choose what travels with it	Сделать шаблон из открытой последовательности: отметить заглушки, выбрать, что войдёт в него
+	Let AutoCut pick a template and fill it from your clips	Пусть AutoCut выберет шаблон и заполнит его вашими клипами
+	A .zip package or an https:// link	Пакет .zip или ссылка https://
+	Install	Установить
+	Check the package and add it to your templates; nothing in it is run	Проверить пакет и добавить его в ваши шаблоны; ничего из него не запускается
+	Read the template folder again	Перечитать папку шаблонов
+	Layout	Формат
+	All categories	Все категории
+	Media slots	Слоты медиа
+	{n} of {total} templates	Шаблонов: {n} из {total}
+	{n} of {total} templates ({bad} in the folder could not be read: template.list says why)	Шаблонов: {n} из {total} (не удалось прочитать файлов в папке: {bad}; причину сообщает template.list)
+	yours	ваш
+	The template {id} is gone	Шаблона {id} больше нет
+	Only Google Photos picks	Только выбранное в Google Photos
+	Auto-fill from the bin	Заполнить автоматически из корзины
+	needs {n}	нужно: {n}
+	optional	необязательно
+	{n} of {total} ({need})	{n} из {total} ({need})
+	the template's own text	собственный текст шаблона
+	and	и
+	Transcribed from {slots} when you build (needs a speech model: Transcribe…)	Расшифровывается из {slots} при сборке (нужна речевая модель: Расшифровать…)
+	Nothing in the project fits	В проекте нет подходящего
+	Add from the project…	Добавить из проекта…
+	Add from the project	Добавить из проекта
+	Empty: a {mood} bed at {bpm} bpm is generated	Пусто: будет создана фоновая музыка «{mood}», {bpm} уд/мин
+	Empty: the template's placeholder stays	Пусто: остаётся заглушка шаблона
+	Built: it is open in the Timeline to tweak.	Собрано: последовательность открыта на таймлайне для доработки.
+	Show the Timeline	Показать таймлайн
+	Nothing in the project fits the empty slots	В проекте нет подходящего для пустых слотов
+	Filled {n} slots from the project	Заполнено слотов из проекта: {n}
+	Preview: {what}	Просмотр: {what}
+	Preview: {n} frames	Просмотр: кадров — {n}
+	the sequence	последовательность
+	Built “{name}”, {seconds} s{warn}	Собрано «{name}», {seconds} с{warn}
+	Build: {e}	Сборка: {e}
+	Saved “{name}” to your templates	«{name}» сохранён в ваши шаблоны
+	Saved “{name}” to your templates ({n} notes: template.save lists them)	«{name}» сохранён в ваши шаблоны (замечаний: {n}; их перечисляет template.save)
+	Save as Template: {e}	Сохранить как шаблон: {e}
+	Downloading the template…	Загрузка шаблона…
+	Installed “{name}”	«{name}» установлен
+	Wrote {path}	Записано: {path}
+	Any layout	Любой формат
+	Any number of clips	Любое число клипов
+	One clip or photo	Один клип или фото
+	2 or 3 clips	2 или 3 клипа
+	4 to 6 clips	От 4 до 6 клипов
+	7 or more clips	7 клипов и больше
+	Save this edit as a recipe	Сохранить этот монтаж как рецепт
+	Record, edit as usual, then stop: the edits become a recipe you can run again.	Запишите, монтируйте как обычно, затем остановите: правки станут рецептом, который можно запустить снова.
+	● Record	● Записать
+	Recording: {n} edits so far	Запись: правок пока {n}
+	Recipe name	Название рецепта
+	Stop and Save	Остановить и сохранить
+	({n} files could not be read: recipe.list says why)	(не удалось прочитать файлов: {n}; причину сообщает recipe.list)
+	The recipe {id} is gone	Рецепта {id} больше нет
+	AutoCut: {intent}	AutoCut: {intent}
+	(when {param} is on)	(когда {param} включён)
+	Parameters	Параметры
+	a file path	путь к файлу
+	a template id (Templates panel)	ID шаблона (панель «Шаблоны»)
+	Run	Запустить
+	Edit steps	Изменить шаги
+	Steps (JSON)	Шаги (JSON)
+	Save Steps	Сохранить шаги
+	Running the recipe…	Выполнение рецепта…
+	Recipe: {e}	Рецепт: {e}
+	Recipe deleted	Рецепт удалён
+	Recording: edit as usual, then Stop and Save in Recipes	Запись: монтируйте как обычно, затем «Остановить и сохранить» в «Рецептах»
+	Saved the recipe “{name}” ({n} steps)	Рецепт «{name}» сохранён (шагов: {n})
+	Nothing was recorded	Ничего не записано
+	Recording discarded	Запись отменена
+	The steps are not JSON: {e}	Шаги не в формате JSON: {e}
+	Recipe saved	Рецепт сохранён
+	Generation: {e}	Генерация: {e}
+	Generated 1 item	Создан 1 элемент
+	Generated {n} items	Создано элементов: {n}
+	A clip that carries on the movement of the picture just before the playhead.	Клип, продолжающий движение изображения прямо перед курсором воспроизведения.
+	A short clip from a description, optionally starting from a picture.	Короткий клип по описанию, при желании начинающийся с изображения.
+	A sound effect or music from a description.	Звуковой эффект или музыка по описанию.
+	Fills the gap under the playhead with a clip that carries on from the frame before it.	Заполняет пробел под курсором воспроизведения клипом, продолжающим предыдущий кадр.
+	Changes what the frame under the playhead shows, and lays the result over the clip.	Меняет то, что показывает кадр под курсором воспроизведения, и накладывает результат поверх клипа.
+	Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.	Заново создаёт клип, выбранный на таймлайне (иначе — клип под курсором воспроизведения): формы и движение сохраняются, внешний вид следует описанию.
+	A picture from a description, optionally after reference pictures.	Изображение по описанию, при желании по образцам.
+	Tool	Инструмент
+	the data folder	папке данных
+	No {kind} generation tool is set up on this computer.	На этом компьютере не настроен инструмент генерации ({kind}).
+	Describe yours in {path} (docs/generation.md shows how).	Опишите свой в {path} (как — см. docs/generation.md).
+	{name} (not installed)	{name} (не установлен)
+	Made with {credit}	Создано с помощью {credit}
+	What it can do: {can}.	Что умеет: {can}.
+	This tool's program is not on this computer.	Программы этого инструмента нет на этом компьютере.
+	What to change	Что изменить
+	What the new clip shows	Что показывает новый клип
+	What happens (optional)	Что происходит (необязательно)
+	Describe the sound	Опишите звук
+	What happens in the clip	Что происходит в клипе
+	Describe the picture	Опишите изображение
+	Add a small red sailboat on the sea	Добавь маленькую красную парусную лодку на море
+	A watercolour painting of a lighthouse on a rocky coast	Акварель с маяком на скалистом берегу
+	Leave empty to carry on from the frame before the gap	Оставьте пустым, чтобы продолжить кадр перед пробелом
+	Waves breaking on rocks, distant gulls	Волны разбиваются о скалы, вдали чайки
+	The camera pushes in slowly while the waves break	Камера медленно наезжает, пока разбиваются волны
+	A white lighthouse on a rocky coast at golden hour	Белый маяк на скалистом берегу в золотой час
+	Use the frame under the playhead as a reference	Использовать кадр под курсором воспроизведения как образец
+	Use the media selected in the Project panel as references ({n})	Использовать медиа, выбранные на панели «Проект», как образцы ({n})
+	Transparent background (a cut-out)	Прозрачный фон (вырезка)
+	Place at the playhead	Поместить в позицию курсора воспроизведения
+	Movement of the placed picture	Движение размещённого изображения
+	Start from the frame under the playhead	Начать с кадра под курсором воспроизведения
+	Start from the picture selected in the Project panel ({n})	Начать с изображения, выбранного на панели «Проект» ({n})
+	Carry on the movement before the playhead	Продолжить движение перед курсором воспроизведения
+	Carry on the movement before the playhead (this tool cannot)	Продолжить движение перед курсором воспроизведения (этот инструмент не умеет)
+	Sound effect	Звуковой эффект
+	Kind of sound	Тип звука
+	As long as the clip selected in the timeline	По длине клипа, выбранного на таймлайне
+	As long as the clip selected in the timeline (none is)	По длине клипа, выбранного на таймлайне (ни один не выбран)
+	Track	Дорожка
+	Every gap of the track	Все пробелы дорожки
+	{name} (this tool cannot)	{name} (этот инструмент не умеет)
+	What the clip is made from	Из чего делается клип
+	This tool cannot make a clip again (its entry has no `restyles`).	Этот инструмент не умеет заново создавать клип (в его записи нет `restyles`).
+	{name} (its adapter is not on this computer)	{name} (его адаптера нет на этом компьютере)
+	How the clip is made again	Как клип создаётся заново
+	Change the first frame first (optional)	Сначала изменить первый кадр (необязательно)
+	Replace the man with the robot from the second picture, in the same pose	Замени мужчину роботом со второго изображения, в той же позе
+	Change the first frame first	Сначала изменить первый кадр
+	Use the media selected in the Project panel in that change ({n})	Использовать в этом изменении медиа, выбранные на панели «Проект» ({n})
+	How closely the clip is followed	Насколько точно следовать клипу
+	Lay it over the clip	Наложить поверх клипа
+	Also use the media selected in the Project panel as references ({n})	Также использовать медиа, выбранные на панели «Проект», как образцы ({n})
+	Animate the changed frame	Анимировать изменённый кадр
+	Length on the timeline	Длительность на таймлайне
+	How many to choose from	Сколько вариантов на выбор
+	New variation	Новый вариант
+	variation {n}	вариант {n}
+	each one a new variation	каждый раз новый вариант
+	Generated in this project	Создано в этом проекте
+	Place	Поместить
+	Use	Использовать
+	Use this variation	Использовать этот вариант
+	Put this one in the place of the variation on the timeline	Поставить этот вариант вместо того, что на таймлайне
+	Generating…	Генерация…
+	Fill the gap	Заполнить пробел
+	Carry the shot on	Продолжить план
+	Augment the scene	Дополнить сцену
+	Make the clip again	Создать клип заново
+	One generation at a time	Одновременно только одна генерация
+	Describe what to make first	Сначала опишите, что создать
+	Set up a generation tool first	Сначала настройте инструмент генерации
+	Open a sequence first	Сначала откройте последовательность
+	Generating in the background…	Генерация в фоне…
+	Placed at the playhead	Помещено в позицию курсора воспроизведения
+	This variation is on the timeline now	Теперь на таймлайне этот вариант
+	Picture	Изображение
+	Sound	Звук
+	Fill gap	Заполнить пробел
+	Augment	Дополнить
+	Restyle clip	Переоформить клип
+	The frame before the gap	Кадр перед пробелом
+	The frame after the gap	Кадр после пробела
+	Both: from the frame before to the frame after	Оба: от кадра перед пробелом к кадру после
+	The movement before the gap (carries it on)	Движение перед пробелом (продолжает его)
+	The description only	Только описание
+depth move	Still	Без движения
+	Move in depth: automatic	Движение в глубину: автоматически
+	Push in	Наезд
+	Pull out	Отъезд
+	Drift left	Дрейф влево
+	Drift right	Дрейф вправо
+	Drift up	Дрейф вверх
+	Drift down	Дрейф вниз
+	Whoosh	Свист
+	Impact	Удар
+	Riser	Нарастание
+	Swish	Шорох
+	Chime	Колокольчик
+	Shutter	Затвор
+sound effect	Pop	Хлопок
+	Thump	Глухой удар
+	Drone	Гул
+	Engine Rev	Перегазовка
+	Engine Launch	Старт с места
+	Engine Fly-by	Проезд мимо
+	A swept noise pass for transitions and fast moves.	Шумовой проход со сдвигом частоты для переходов и быстрых движений.
+	A cinematic hit: a sub boom, a crack and a long tail.	Кинематографичный удар: суббас, треск и длинный хвост.
+	Tension that builds to a cut and stops dead.	Напряжение, нарастающее до склейки и резко обрывающееся.
+	A soft, short brush of air: a gentler transition sound than the whoosh.	Мягкий короткий поток воздуха: более деликатный звук перехода, чем свист.
+	A soft bell on the key's tonic and fifth, for a new chapter or a reveal.	Мягкий колокол на тонике и квинте тональности — для новой главы или раскрытия.
+	A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.	Затвор камеры: два быстрых механических щелчка с лёгким металлическим звоном — для резкой склейки или фото.
+	A soft bubble pop, for a quick cut, a sticker or a reveal.	Мягкий хлопок пузырька — для быстрой склейки, стикера или раскрытия.
+	A soft, warm low hit: shorter than the impact, with no sub-bass boom.	Мягкий тёплый низкий удар: короче, чем «Удар», без суббасового гула.
+	A low, slowly moving chord under a scene.	Низкий, медленно меняющийся аккорд под сценой.
+	A car engine blipped twice from idle, crackling as the revs fall.	Двигатель автомобиля дважды газует на холостых, потрескивая при падении оборотов.
+	A car engine on its launch limiter, launched and pulled through two gear changes.	Двигатель на ограничителе старта: старт и разгон через два переключения передач.
+	A car passing flat out from left to right, its pitch falling as it goes by.	Машина на полном ходу проносится слева направо, тон падает при проезде.
+	Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it.	Музыка, аранжированная точно под длительность и заканчивающаяся на такте: ударные, бас, мелодия и пэды по разделам, на -20 LUFS, чтобы лечь под голос. Найдите по настроению, прослушайте и добавьте.
+	Drums	Ударные
+music stem	Bass	Бас
+	Melody	Мелодия
+	Pad	Пэд
+	the job disappeared	задание исчезло
+	the job stopped	задание остановлено
+	{mood} {genre} · seed {seed} · {instruments}	{mood} {genre} · сид {seed} · {instruments}
+	Music preview: {e}	Прослушивание музыки: {e}
+	GeneralUser GS installed: music now plays on it	GeneralUser GS установлен: музыка теперь звучит на нём
+	GeneralUser GS download failed: {e}	Не удалось скачать GeneralUser GS: {e}
+	Neural music placed	Нейросетевая музыка размещена
+	Neural music: {e}	Нейросетевая музыка: {e}
+	Playing {what}	Воспроизведение: {what}
+	Preview ready ({what}) — {e}	Прослушивание готово ({what}) — {e}
+	each cue a new variation	каждый звук — новый вариант
+	Generate and add at playhead	Сгенерировать и добавить в позицию курсора
+	Add at playhead	Добавить в позицию курсора
+	Engine	Движок
+	ACE-Step 1.5 (neural, background)	ACE-Step 1.5 (нейросеть, в фоне)
+	Procedural (instant, previewable)	Процедурный (мгновенно, с прослушиванием)
+	Genre	Жанр
+	Any ({genre})	Любой ({genre})
+	Any (the mood's usual)	Любой (обычный для настроения)
+	Styles that fit	Подходящие стили
+	{feel}\nFor: {uses}	{feel}\nДля: {uses}
+	Style {n}	Стиль {n}
+	Energy	Энергия
+	Tempo	Темп
+	ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.	ACE-Step создаёт музыку в фоне (от секунд до минуты) и помещает её в позицию курсора, когда она готова.
+	Rendering…	Обработка…
+	Regenerate	Сгенерировать заново
+	a new variation	новый вариант
+	Stems	Стемы
+	{stem} on	{stem}: вкл.
+	{stem} level	Уровень: {stem}
+	Place stems on their own tracks	Разместить стемы на отдельных дорожках
+	Instruments	Инструменты
+	Automatic (GeneralUser GS when installed)	Автоматически (GeneralUser GS, если установлен)
+	Built-in oscillator voices	Встроенные осцилляторные голоса
+	SoundFont: {name}	SoundFont: {name}
+	Download it first (below)	Сначала скачайте его (ниже)
+	Playing on {name}	Звучит на {name}
+	a SoundFont	SoundFont
+	Playing on the built-in oscillator voices	Звучит на встроенных осцилляторных голосах
+	Cancel download	Отменить загрузку
+	Download GeneralUser GS {version}? {size} MB, once.	Скачать GeneralUser GS {version}? {size} МБ, один раз.
+	By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.	Автор: {author}, источник: {source}. Лицензия: {license}. {provenance} Каждый файл проверяется по закреплённому SHA-256.
+	I agree — download	Принимаю — скачать
+	Agree and download	Принять и скачать
+	Real instruments: GeneralUser GS, a free General MIDI SoundFont.	Настоящие инструменты: GeneralUser GS, бесплатный SoundFont General MIDI.
+	Get GeneralUser GS ({size} MB)…	Получить GeneralUser GS ({size} МБ)…
+	Get GeneralUser GS	Получить GeneralUser GS
+	Your own .sf2 file (path)	Свой файл .sf2 (путь)
+	SoundFont file	Файл SoundFont
+	Use SoundFont file	Использовать файл SoundFont
+	Rendering the music preview…	Подготовка прослушивания музыки…
+	{mood} {genre} · seed {seed}	{mood} {genre} · сид {seed}
+	Music plays on {name}	Музыка звучит на {name}
+	the chosen instruments	выбранных инструментах
+	Downloading GeneralUser GS…	Загрузка GeneralUser GS…
+	Generating music with ACE-Step…	Генерация музыки с ACE-Step…
+	the cue	звук
+	Added {what} as {stems} stems	{what} добавлен как стемы: {stems}
+	Added {what} on {track}	{what} добавлен на {track}
+	an audio track	аудиодорожку
+	Electronic	Электроника
+music genre	Pop	Поп
+	Ambient	Эмбиент
+	Lo-fi	Лоу-фай
+	Piano	Фортепиано

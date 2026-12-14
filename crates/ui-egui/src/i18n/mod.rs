@@ -757,6 +757,7 @@ mod tests {
         [ex::H264Profile::Baseline, ex::H264Profile::Main, ex::H264Profile::High].iter().for_each(|p| push(&mut out, p.label()));
         crate::panels::export_mode::RANGES.iter().for_each(|(_, l)| push(&mut out, l));
         crate::panels::export_mode::PARS.iter().for_each(|(l, _)| push(&mut out, l));
+        autocut_panel_names().iter().for_each(|n| push(&mut out, n));
         for template in filmcraft_project::gtemplate::builtin_templates() {
             push(&mut out, &template.name);
             push(&mut out, &template.category);
@@ -1057,6 +1058,53 @@ mod tests {
             assert!(lang.has("Dub Pack…") && lang.tr("Dub Pack…") != "Dub Pack…", "{}: Dub Pack…", lang.code());
             let missing: Vec<&String> = dialog.iter().filter(|s| translatable(s) && !lang.has(s)).collect();
             assert!(missing.is_empty(), "{}: {missing:?}", lang.code());
+        }
+    }
+
+    /// Names AutoCut's own panels draw through `i18n::t` rather than as `tl!` literals: the labels
+    /// of their choices and the music moods and genres.
+    fn autocut_panel_names() -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = Vec::new();
+        out.extend(crate::panels::showcase::MOODS.iter().map(|(_, n)| *n));
+        out.extend(crate::panels::showcase::STYLES.iter().map(|(_, n)| *n));
+        out.extend(crate::panels::showcase::LOUDNESS.iter().map(|(_, n)| *n));
+        out.extend(crate::panels::templates::ASPECTS.iter().map(|(_, n)| *n));
+        out.extend(crate::panels::templates::SLOT_COUNTS.iter().map(|(_, n, ..)| *n));
+        out.extend(crate::panels::generate::MODES.iter().map(|(_, n)| *n));
+        out.extend(crate::panels::generate::FILL_FROM.iter().map(|(_, n)| *n));
+        out.extend(crate::panels::generate::DEPTH_MOVES.iter().map(|(_, n)| *n));
+        out.extend(filmcraft_audio_dsp::music::Mood::ALL.iter().map(|m| m.name()));
+        out.extend(filmcraft_audio_dsp::music::Genre::ALL.iter().map(|g| g.name()));
+        out
+    }
+
+    /// Words AutoCut's own panels translate in a context (`tr_ctx`), because the plain word means
+    /// something else elsewhere: (context, English).
+    const AUTOCUT_CONTEXTUAL: [(&str, &str); 4] = [("sound effect", "Pop"), ("music genre", "Pop"), ("music stem", "Bass"), ("depth move", "Still")];
+
+    /// AutoCut's own panels (Showcase, Templates and Save as Template, Generate, Generate Audio,
+    /// Recipes) are in all twelve catalogs: every string they draw and the names of their choices.
+    #[test]
+    fn autocut_panels_are_translated_everywhere() {
+        let mut strings = Vec::new();
+        for text in [
+            include_str!("../panels/showcase.rs"),
+            include_str!("../panels/templates.rs"),
+            include_str!("../panels/generate.rs"),
+            include_str!("../panels/generate_audio.rs"),
+            include_str!("../panels/recipes.rs"),
+        ] {
+            tl_literals(text).iter().for_each(|s| push(&mut strings, s));
+        }
+        autocut_panel_names().iter().for_each(|s| push(&mut strings, s));
+        strings.retain(|s| !AUTOCUT_CONTEXTUAL.iter().any(|(_, t)| t == s));
+        assert!(strings.len() >= 300, "{} strings", strings.len());
+        for lang in Language::ALL.into_iter().filter(|l| *l != Language::En) {
+            let missing: Vec<&String> = strings.iter().filter(|s| !lang.has(s)).collect();
+            assert!(missing.is_empty(), "{}: {} missing: {missing:?}", lang.code(), missing.len());
+            for (ctx, text) in AUTOCUT_CONTEXTUAL {
+                assert!(lang.catalog().and_then(|c| c.contextual(ctx, text)).is_some(), "{}: {ctx:?} {text:?}", lang.code());
+            }
         }
     }
 

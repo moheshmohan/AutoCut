@@ -57,10 +57,10 @@ const MAX_VALUES: usize = 256;
 /// Longest text the fields take.
 const MAX_TEXT: usize = 1000;
 
-/// The aspect filter's choices: (value, label).
-const ASPECTS: [(&str, &str); 5] = [("", "Any layout"), ("16:9", "16:9"), ("9:16", "9:16"), ("1:1", "1:1"), ("4:5", "4:5")];
-/// The media-count filter's choices: (value, label, min, max).
-const SLOT_COUNTS: [(&str, &str, usize, usize); 5] = [
+/// The aspect filter's choices: (value, label; translated where drawn).
+pub(crate) const ASPECTS: [(&str, &str); 5] = [("", "Any layout"), ("16:9", "16:9"), ("9:16", "9:16"), ("1:1", "1:1"), ("4:5", "4:5")];
+/// The media-count filter's choices: (value, label, min, max; the label translated where drawn).
+pub(crate) const SLOT_COUNTS: [(&str, &str, usize, usize); 5] = [
     ("", "Any number of clips", 0, usize::MAX),
     ("1", "One clip or photo", 0, 1),
     ("2-3", "2 or 3 clips", 2, 3),
@@ -463,7 +463,7 @@ fn flagged(app: &FilmcraftApp) -> BTreeMap<String, (SlotKind, usize)> {
 pub fn slot_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, any: bool) {
     let mut run: Option<Value> = None;
     ui.add_enabled_ui(any, |ui| {
-        let r = ui.menu_button(crate::i18n::t("Template Slot"), |ui| {
+        let r = ui.menu_button(tl!("Template Slot"), |ui| {
             for (k, _) in MARK_KINDS {
                 let label = kind_label(k);
                 let r = ui.button(label);
@@ -481,7 +481,7 @@ pub fn slot_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, any: bool) {
                 ui.close();
             }
         });
-        app.auto.add_response("timeline.clipMenu.template.markSlot", &r.response, crate::i18n::t("Template Slot"));
+        app.auto.add_response("timeline.clipMenu.template.markSlot", &r.response, tl!("Template Slot"));
     });
     if let Some(p) = run {
         app.ui.status = match app.session.execute("template.markSlot", p) {
@@ -846,19 +846,20 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             });
             ui.horizontal(|ui| {
                 let d = &mut app.ui.templates;
-                let r = ui.add(egui::TextEdit::singleline(&mut d.query).hint_text("Search templates").desired_width((w - 90.0).max(60.0)).char_limit(120));
-                add(&mut app.auto, ui, "templates.search", r.rect, "Search templates");
-                let b = ui.small_button("Refresh");
-                add(&mut app.auto, ui, "templates.refresh", b.rect, "Refresh");
-                if b.on_hover_text("Read the template folder again").clicked() {
+                let r = ui.add(egui::TextEdit::singleline(&mut d.query).hint_text(tl!("Search templates")).desired_width((w - 90.0).max(60.0)).char_limit(120));
+                add(&mut app.auto, ui, "templates.search", r.rect, tl!("Search templates"));
+                let b = ui.small_button(tl!("Refresh"));
+                add(&mut app.auto, ui, "templates.refresh", b.rect, tl!("Refresh"));
+                if b.on_hover_text(tl!("Read the template folder again")).clicked() {
                     actions.push(Action::Refresh);
                 }
             });
             ui.horizontal_wrapped(|ui| {
                 let d = &mut app.ui.templates;
-                let label = ASPECTS.iter().find(|(v, _)| *v == d.aspect).map_or("Any layout", |(_, l)| l).to_string();
+                let label = crate::i18n::t(ASPECTS.iter().find(|(v, _)| *v == d.aspect).map_or("Any layout", |(_, l)| l)).to_string();
                 let cb = egui::ComboBox::from_id_salt("templates-aspect").selected_text(label).width(110.0).show_ui(ui, |ui| {
                     for (v, l) in ASPECTS {
+                        let l = crate::i18n::t(l);
                         let r = ui.selectable_label(d.aspect == v, l);
                         app.auto.add(&format!("templates.aspect.{}", if v.is_empty() { "any" } else { v }), r.rect, l);
                         if r.clicked() {
@@ -866,17 +867,17 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         }
                     }
                 });
-                add(&mut app.auto, ui, "templates.aspect", cb.response.rect, "Layout");
+                add(&mut app.auto, ui, "templates.aspect", cb.response.rect, tl!("Layout"));
                 let cats: Vec<String> = {
                     let mut c: Vec<String> = lib.cards.iter().map(|c| c.category.clone()).collect();
                     c.sort();
                     c.dedup();
                     c
                 };
-                let label = if d.category.is_empty() { "All categories".to_string() } else { d.category.clone() };
+                let label = if d.category.is_empty() { tl!("All categories").to_string() } else { d.category.clone() };
                 let cb = egui::ComboBox::from_id_salt("templates-category").selected_text(label).width(130.0).show_ui(ui, |ui| {
-                    let r = ui.selectable_label(d.category.is_empty(), "All categories");
-                    app.auto.add("templates.category.all", r.rect, "All categories");
+                    let r = ui.selectable_label(d.category.is_empty(), tl!("All categories"));
+                    app.auto.add("templates.category.all", r.rect, tl!("All categories"));
                     if r.clicked() {
                         d.category.clear();
                     }
@@ -888,10 +889,11 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         }
                     }
                 });
-                add(&mut app.auto, ui, "templates.category", cb.response.rect, "Category");
-                let label = SLOT_COUNTS.iter().find(|(v, ..)| *v == d.slots).map_or("Any number of clips", |(_, l, ..)| l).to_string();
+                add(&mut app.auto, ui, "templates.category", cb.response.rect, tl!("Category"));
+                let label = crate::i18n::t(SLOT_COUNTS.iter().find(|(v, ..)| *v == d.slots).map_or("Any number of clips", |(_, l, ..)| l)).to_string();
                 let cb = egui::ComboBox::from_id_salt("templates-slots").selected_text(label).width(150.0).show_ui(ui, |ui| {
                     for (v, l, ..) in SLOT_COUNTS {
+                        let l = crate::i18n::t(l);
                         let r = ui.selectable_label(d.slots == v, l);
                         app.auto.add(&format!("templates.slotCount.{}", if v.is_empty() { "any" } else { v }), r.rect, l);
                         if r.clicked() {
@@ -899,12 +901,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         }
                     }
                 });
-                add(&mut app.auto, ui, "templates.slotCount", cb.response.rect, "Media slots");
+                add(&mut app.auto, ui, "templates.slotCount", cb.response.rect, tl!("Media slots"));
             });
             let shown = filtered(&lib.cards, &app.ui.templates);
             let what = match (shown.len(), lib.invalid) {
-                (n, 0) => format!("{n} of {} templates", lib.cards.len()),
-                (n, bad) => format!("{n} of {} templates ({bad} in the folder could not be read: template.list says why)", lib.cards.len()),
+                (n, 0) => tlf!("{n} of {total} templates", n, total = lib.cards.len()),
+                (n, bad) => tlf!("{n} of {total} templates ({bad} in the folder could not be read: template.list says why)", n, total = lib.cards.len(), bad),
             };
             small(ui, &t, &what);
             ui.add_space(4.0);
@@ -929,12 +931,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     draw_image(ui, Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(CARD_W - 12.0, THUMB_H - 6.0)), tex.as_ref());
                     let name_at = pos2(r.min.x + 8.0, r.min.y + THUMB_H + 6.0);
                     ui.painter().text(name_at, egui::Align2::LEFT_TOP, &c.name, egui::FontId::proportional(12.5), t.text);
-                    let mut line = format!("{:.0} s · {} clips · {}", c.seconds, c.media_count, c.aspects.join(" "));
+                    let mut line = format!("{:.0} s · {} · {}", c.seconds, tlf!("{n} clips", n = c.media_count), c.aspects.join(" "));
                     if c.captions {
                         line.push_str(" · CC");
                     }
                     ui.painter().text(name_at + vec2(0.0, 18.0), egui::Align2::LEFT_TOP, line, egui::FontId::proportional(10.5), t.text_dim);
-                    let tag = if c.user { format!("{} · yours", c.category) } else { c.category.clone() };
+                    let tag = if c.user { format!("{} · {}", c.category, tl!("yours")) } else { c.category.clone() };
                     ui.painter().text(name_at + vec2(0.0, 32.0), egui::Align2::LEFT_TOP, tag, egui::FontId::proportional(10.0), t.text_faint);
                     add(&mut app.auto, ui, &format!("templates.card.{}", c.id), r, &c.name);
                     if resp.on_hover_text(&c.description).clicked() {
@@ -955,7 +957,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         e
                     }
                     Err(_) => {
-                        small(ui, &t, &format!("The template {id} is gone"));
+                        small(ui, &t, &tlf!("The template {id} is gone", id));
                         app.ui.templates.selected = None;
                         return;
                     }
@@ -980,8 +982,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 ui.set_max_width(ui.available_width() - 6.0);
                 let w = ui.available_width();
                 ui.horizontal(|ui| {
-                    let b = ui.small_button("‹ All templates");
-                    add(&mut app.auto, ui, "templates.back", b.rect, "All templates");
+                    let b = ui.small_button(tl!("‹ All templates"));
+                    add(&mut app.auto, ui, "templates.back", b.rect, tl!("All templates"));
                     if b.clicked() {
                         actions.push(Action::Back);
                     }
@@ -1002,7 +1004,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             }
                         }
                     });
-                    add(&mut app.auto, ui, "templates.variant", cb.response.rect, "Layout");
+                    add(&mut app.auto, ui, "templates.variant", cb.response.rect, tl!("Layout"));
                 });
                 let th = (w * 0.5).clamp(90.0, 220.0);
                 let (r, _) = ui.allocate_exact_size(vec2(w, th), Sense::hover());
@@ -1010,15 +1012,15 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     let d = &mut app.ui.templates;
-                    let c = ui.checkbox(&mut d.google_photos, "Only Google Photos picks");
-                    add(&mut app.auto, ui, "templates.googlePhotos", c.rect, "Only Google Photos picks");
-                    let b = ui.button("Auto-fill from the bin");
-                    add(&mut app.auto, ui, "templates.autofill", b.rect, "Auto-fill from the bin");
+                    let c = ui.checkbox(&mut d.google_photos, tl!("Only Google Photos picks"));
+                    add(&mut app.auto, ui, "templates.googlePhotos", c.rect, tl!("Only Google Photos picks"));
+                    let b = ui.button(tl!("Auto-fill from the bin"));
+                    add(&mut app.auto, ui, "templates.autofill", b.rect, tl!("Auto-fill from the bin"));
                     if b.clicked() {
                         actions.push(Action::AutoFill);
                     }
-                    let b = ui.small_button("Clear");
-                    add(&mut app.auto, ui, "templates.clear", b.rect, "Clear");
+                    let b = ui.small_button(tl!("Clear"));
+                    add(&mut app.auto, ui, "templates.clear", b.rect, tl!("Clear"));
                     if b.clicked() {
                         actions.push(Action::Clear);
                     }
@@ -1032,10 +1034,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         ui.set_width(w - 14.0);
                         let d = &mut app.ui.templates;
                         let values = d.fills.entry(s.id.clone()).or_default();
-                        let need = if s.min_count > 0 { format!("needs {}", s.min_count) } else { "optional".into() };
+                        let need = if s.min_count > 0 { tlf!("needs {n}", n = s.min_count) } else { tl!("optional").into() };
                         let head = match s.kind {
                             SlotKind::Text | SlotKind::Captions => s.name.clone(),
-                            _ => format!("{} · {} of {} ({need})", s.name, values.len(), s.count),
+                            _ => format!("{} · {}", s.name, tlf!("{n} of {total} ({need})", n = values.len(), total = s.count, need)),
                         };
                         ui.label(egui::RichText::new(head).color(t.text).size(12.0).strong());
                         if !s.prompt.is_empty() {
@@ -1053,7 +1055,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                                     let mut text = v.as_str().unwrap_or("").to_string();
                                     let max = s.constraints.max_chars.map_or(MAX_TEXT, |n| n as usize).min(MAX_TEXT);
                                     let r = ui.add(
-                                        egui::TextEdit::singleline(&mut text).hint_text("the template's own text").desired_width(w - 30.0).char_limit(max),
+                                        egui::TextEdit::singleline(&mut text).hint_text(tl!("the template's own text")).desired_width(w - 30.0).char_limit(max),
                                     );
                                     add(&mut app.auto, ui, &format!("templates.slot.{}.text.{i}", s.id), r.rect, &s.name);
                                     *v = json!(text);
@@ -1062,7 +1064,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             SlotKind::Captions => {
                                 let from: Vec<String> =
                                     s.captions.iter().flat_map(|c| c.source.iter()).filter_map(|x| m.slot(x).map(|sl| sl.name.clone())).collect();
-                                small(ui, &t, &format!("Transcribed from {} when you build (needs a speech model: Transcribe…)", from.join(" and ")));
+                                let and = format!(" {} ", tl!("and"));
+                                small(
+                                    ui,
+                                    &t,
+                                    &tlf!("Transcribed from {slots} when you build (needs a speech model: Transcribe…)", slots = from.join(and.as_str())),
+                                );
                             }
                             _ => {
                                 let mut remove = None;
@@ -1071,7 +1078,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(format!("{}. {name}", i + 1)).color(t.text).size(11.5));
                                         let b = ui.small_button("✕");
-                                        add(&mut app.auto, ui, &format!("templates.slot.{}.{i}.remove", s.id), b.rect, "Remove");
+                                        add(&mut app.auto, ui, &format!("templates.slot.{}.{i}.remove", s.id), b.rect, tl!("Remove"));
                                         if b.clicked() {
                                             remove = Some(i);
                                         }
@@ -1082,7 +1089,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                                 }
                                 if values.len() < s.count as usize {
                                     let choices = offer(&all, s.kind, d.google_photos);
-                                    let label = if choices.is_empty() { "Nothing in the project fits" } else { "Add from the project…" };
+                                    let label = if choices.is_empty() { tl!("Nothing in the project fits") } else { tl!("Add from the project…") };
                                     let cb = egui::ComboBox::from_id_salt(("templates-add", &s.id)).selected_text(label).width((w - 30.0).min(320.0)).show_ui(
                                         ui,
                                         |ui| {
@@ -1096,14 +1103,14 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                                             }
                                         },
                                     );
-                                    add(&mut app.auto, ui, &format!("templates.slot.{}.add", s.id), cb.response.rect, "Add from the project");
+                                    add(&mut app.auto, ui, &format!("templates.slot.{}.add", s.id), cb.response.rect, tl!("Add from the project"));
                                 }
                                 if s.kind == SlotKind::Music && values.is_empty() {
                                     let what = match &s.default {
                                         Some(filmcraft_templates::SlotDefault::Generate { mood, bpm, .. }) => {
-                                            format!("Empty: a {mood} bed at {bpm:.0} bpm is generated")
+                                            tlf!("Empty: a {mood} bed at {bpm} bpm is generated", mood, bpm = format!("{bpm:.0}"))
                                         }
-                                        _ => "Empty: the template's placeholder stays".into(),
+                                        _ => tl!("Empty: the template's placeholder stays").into(),
                                     };
                                     small(ui, &t, &what);
                                 }
@@ -1114,11 +1121,11 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 ui.add_space(8.0);
                 let d = &mut app.ui.templates;
                 let r = ui.add(egui::TextEdit::singleline(&mut d.name).hint_text(format!("{} ({})", m.name, d.variant)).desired_width(w).char_limit(200));
-                add(&mut app.auto, ui, "templates.name", r.rect, "Sequence name");
+                add(&mut app.auto, ui, "templates.name", r.rect, tl!("Sequence name"));
                 // the preview filmstrip
                 if !preview.is_empty() {
                     ui.add_space(6.0);
-                    ui.label(egui::RichText::new("Preview").color(t.text).size(12.0).strong());
+                    ui.label(egui::RichText::new(tl!("Preview")).color(t.text).size(12.0).strong());
                     let n = preview.len().max(1) as f32;
                     let fw = ((w - 4.0 * (n - 1.0)) / n).max(20.0);
                     let aspect = m.variant(Some(&d.variant)).map_or(16.0 / 9.0, |v| f64::from(v.width) / f64::from(v.height.max(1))) as f32;
@@ -1133,9 +1140,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 if d.built.is_some() {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        small(ui, &t, "Built: it is open in the Timeline to tweak.");
-                        let b = ui.small_button("Show the Timeline");
-                        add(&mut app.auto, ui, "templates.openTimeline", b.rect, "Show the Timeline");
+                        small(ui, &t, tl!("Built: it is open in the Timeline to tweak."));
+                        let b = ui.small_button(tl!("Show the Timeline"));
+                        add(&mut app.auto, ui, "templates.openTimeline", b.rect, tl!("Show the Timeline"));
                         if b.clicked() {
                             actions.push(Action::OpenTimeline);
                         }
@@ -1146,7 +1153,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             // footer: Preview | Build
             let fy = rect.max.y - FOOTER_H + 8.0;
             let half = (rect.width() - PAD * 2.0 - 8.0) / 2.0;
-            for (k, (bid, text)) in [("templates.preview", "Preview"), ("templates.build", "Build")].into_iter().enumerate() {
+            for (k, (bid, text)) in [("templates.preview", tl!("Preview")), ("templates.build", tl!("Build"))].into_iter().enumerate() {
                 let r = Rect::from_min_size(pos2(rect.min.x + PAD + k as f32 * (half + 8.0), fy), vec2(half, 28.0));
                 let primary = k == 1;
                 let b = ui.put(
@@ -1205,7 +1212,7 @@ fn run(app: &mut FilmcraftApp, ctx: &egui::Context, a: Action) {
             let Ok(e) = vt::find_template(&app.session, &id, "templates") else { return };
             let all = frames::candidates(&app.session, None);
             let n = autofill(&e.package.manifest, &mut app.ui.templates, &all);
-            app.ui.status = if n == 0 { "Nothing in the project fits the empty slots".into() } else { format!("Filled {n} slots from the project") };
+            app.ui.status = if n == 0 { tl!("Nothing in the project fits the empty slots").into() } else { tlf!("Filled {n} slots from the project", n) };
         }
         Action::Preview => {
             let Some(p) = app.ui.templates.apply_params() else { return };
@@ -1234,11 +1241,11 @@ fn run(app: &mut FilmcraftApp, ctx: &egui::Context, a: Action) {
                         tx.preview_of = Some((id, package));
                     });
                     app.ui.status = match warnings.first() {
-                        Some(w) => format!("Preview: {w}"),
-                        None => format!("Preview: {} frames", fs.len()),
+                        Some(w) => tlf!("Preview: {what}", what = w),
+                        None => tlf!("Preview: {n} frames", n = fs.len()),
                     };
                 }
-                Err(e) => app.ui.status = format!("Preview: {e}"),
+                Err(e) => app.ui.status = tlf!("Preview: {what}", what = e),
             }
         }
         Action::Build => {
@@ -1247,10 +1254,11 @@ fn run(app: &mut FilmcraftApp, ctx: &egui::Context, a: Action) {
                 Ok(r) => {
                     app.ui.templates.built = r["sequence"].as_u64();
                     let warn = r["warnings"].as_array().and_then(|w| w.first()).and_then(Value::as_str).map(|w| format!(" ({w})")).unwrap_or_default();
-                    app.ui.status = format!("Built “{}”, {:.1} s{warn}", r["name"].as_str().unwrap_or("the sequence"), r["seconds"].as_f64().unwrap_or(0.0));
+                    let name = r["name"].as_str().unwrap_or(tl!("the sequence"));
+                    app.ui.status = tlf!("Built “{name}”, {seconds} s{warn}", name, seconds = format!("{:.1}", r["seconds"].as_f64().unwrap_or(0.0)), warn);
                     app.show_panel(PanelKind::Timeline);
                 }
-                Err(e) => app.ui.status = format!("Build: {e}"),
+                Err(e) => app.ui.status = tlf!("Build: {e}", e),
             }
         }
         Action::OpenTimeline => app.show_panel(PanelKind::Timeline),

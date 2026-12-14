@@ -4088,3 +4088,330 @@
 	Unsaved changes to “{name}” were discarded	Perubahan yang belum disimpan pada “{name}” telah dibuang
 # File > Link Media with only proxy files missing
 	All media is online. {n} proxy file(s) are missing: attach them with Clip > Proxy > Attach Proxies… or make them again with Clip > Proxy > Create Proxies…	Semua media daring. {n} file proksi hilang: lampirkan dengan Klip > Proksi > Lampirkan Proksi… atau buat ulang dengan Klip > Proksi > Buat Proksi…
+# AutoCut's panels: Showcase, Templates and Save as Template, Generate, Generate Audio, Recipes
+	Showcase: {what}	Kompilasi: {what}
+	No narration	Tanpa narasi
+	{name} (cloned)	{name} (kloning)
+	No showcase planned yet	Belum ada kompilasi yang direncanakan
+	{n} entries, {shown} in the video	{n} entri, {shown} di video
+	Analyze…	Analisis…
+	Find every clip that shows	Temukan setiap klip yang menampilkan
+	robot	robot
+	Subject	Subjek
+	Filmed since (optional)	Direkam sejak (opsional)
+	2020 or 2020-06-15	2020 atau 2020-06-15
+	Filmed since	Direkam sejak
+	Or describe the video	Atau jelaskan videonya
+	make a video of every robot since 2020	buat video semua robot sejak 2020
+	Describe the video	Jelaskan video
+	From a Google Photos album (optional)	Dari album Google Photos (opsional)
+	the album's exact title	judul album yang persis
+	Google Photos album	Album Google Photos
+	A vision model looks at every video clip, then the clips are grouped into entries and a voice-over is written. Nothing is built until you choose Build.	Model visi memeriksa setiap klip video, lalu klip dikelompokkan menjadi entri dan sulih suara ditulis. Tidak ada yang disusun sampai Anda memilih Susun.
+	Shorts	Shorts
+	Make shorts from this sequence…	Buat Shorts dari sekuens ini…
+	Make shorts	Buat Shorts
+	How many shorts	Berapa Shorts
+	Export folder (optional)	Folder ekspor (opsional)
+	Export folder	Folder ekspor
+	The transcript's best passages, on whole sentences, each a new sequence reframed to follow the speaker, with big captions.	Bagian terbaik dari transkrip, dalam kalimat utuh, masing-masing menjadi sekuens baru yang dibingkai ulang untuk mengikuti pembicara, dengan takarir besar.
+	Finding the best passages for shorts…	Mencari bagian terbaik untuk Shorts…
+	Every Robot I've Filmed	Semua Robot yang Pernah Saya Rekam
+	Mood	Suasana
+	Look and channel outro	Tampilan dan penutup kanal
+	Look and channel outro…	Tampilan dan penutup kanal…
+	Intro	Pembuka
+	What the narrator says first	Yang pertama diucapkan narator
+	Include in the video	Sertakan di video
+	Play in the Source monitor	Putar di monitor Sumber
+	Left out	Tidak disertakan
+	With #{number}	Bersama #{number}
+	What it is	Apa ini
+	What it looks like and does	Seperti apa dan apa yang dilakukannya
+	Says	Ucapan
+	What the narrator says	Yang diucapkan narator
+	Narration line	Baris narasi
+	Merge with previous	Gabungkan dengan sebelumnya
+	{n} shot(s)	{n} shot
+	Shots	Shot
+	▶ {name} (photo, {how})	▶ {name} (foto, {how})
+	▶ {name} (photo)	▶ {name} (foto)
+	▶ {name} at {seconds} s	▶ {name} pada {seconds} s
+	Play shot	Putar shot
+	Outro	Penutup
+	What the narrator says last	Yang terakhir diucapkan narator
+	Upload to Google Photos	Unggah ke Google Photos
+	Export to	Ekspor ke
+	Write script	Tulis naskah
+	Build	Susun
+	Build and export	Susun dan ekspor
+	Finding the clips…	Mencari klip…
+	Writing the script…	Menulis naskah…
+	Building the showcase…	Menyusun kompilasi…
+	Cancelling…	Membatalkan…
+	Choose the channel's logo	Pilih logo kanal
+	Playing the shot	Memutar shot
+	Timeline of the years	Linimasa tahun
+	Captions in the export	Takarir dalam ekspor
+	Embed captions	Sematkan takarir
+	Channel outro (logo, subscribe button, end screen)	Penutup kanal (logo, tombol berlangganan, layar akhir)
+	Channel outro	Penutup kanal
+	Choose…	Pilih…
+	Choose the logo	Pilih logo
+	Logo (PNG)	Logo (PNG)
+	the channel's name	nama kanal
+	Handle	Handle
+	@handle	@handle
+	Tagline	Slogan
+	what the channel is about	tentang apa kanal ini
+	Button	Tombol
+	the subscribe button's words	teks tombol berlangganan
+	Clicked	Diklik
+	the button once clicked	tombol setelah diklik
+	Typed	Diketik
+	> a line typed out	> baris yang diketik
+	Footage	Rekaman
+	item:from:to, item…	item:dari:sampai, item…
+	Outro length	Durasi penutup
+	Its last 5–20 s leave the middle clear for YouTube's end screen: a video tile left of centre, the subscribe button right of it.	5–20 detik terakhirnya mengosongkan bagian tengah untuk layar akhir YouTube: kotak video di kiri tengah, tombol berlangganan di sebelah kanannya.
+	Epic	Epik
+	Tense	Tegang
+	Uplifting	Inspiratif
+	Calm	Tenang
+	Happy	Ceria
+	Dreamy	Syahdu
+	Energetic	Energik
+	Sad	Sedih
+	As planned	Sesuai rencana
+	Classic	Klasik
+	Social (−14 LUFS)	Media sosial (−14 LUFS)
+	Voice (−16)	Suara (−16)
+	Broadcast (−23)	Siaran (−23)
+	Read the template folder again	Baca ulang folder templat
+	Layout	Tata letak
+	All categories	Semua kategori
+	Media slots	Slot media
+	{n} of {total} templates	{n} dari {total} templat
+	{n} of {total} templates ({bad} in the folder could not be read: template.list says why)	{n} dari {total} templat ({bad} di folder tidak dapat dibaca: template.list menjelaskan alasannya)
+	The template {id} is gone	Templat {id} sudah tidak ada
+	Only Google Photos picks	Hanya pilihan Google Photos
+	Auto-fill from the bin	Isi otomatis dari bin
+	needs {n}	perlu {n}
+	optional	opsional
+	{n} of {total} ({need})	{n} dari {total} ({need})
+	the template's own text	teks bawaan templat
+	and	dan
+	Transcribed from {slots} when you build (needs a speech model: Transcribe…)	Ditranskripsikan dari {slots} saat disusun (perlu model ucapan: Transkripsikan…)
+	Nothing in the project fits	Tidak ada yang cocok di proyek
+	Add from the project…	Tambah dari proyek…
+	Add from the project	Tambah dari proyek
+	Empty: a {mood} bed at {bpm} bpm is generated	Kosong: latar musik {mood} pada {bpm} bpm akan dibuat
+	Empty: the template's placeholder stays	Kosong: placeholder templat tetap dipakai
+	Built: it is open in the Timeline to tweak.	Disusun: terbuka di Linimasa untuk disesuaikan.
+	Show the Timeline	Tampilkan Linimasa
+	Nothing in the project fits the empty slots	Tidak ada yang cocok untuk slot kosong di proyek
+	Filled {n} slots from the project	{n} slot diisi dari proyek
+	Preview: {what}	Pratinjau: {what}
+	Preview: {n} frames	Pratinjau: {n} bingkai
+	the sequence	sekuens
+	Built “{name}”, {seconds} s{warn}	“{name}” disusun, {seconds} s{warn}
+	Build: {e}	Susun: {e}
+	Any layout	Semua tata letak
+	Any number of clips	Berapa pun klip
+	One clip or photo	Satu klip atau foto
+	2 or 3 clips	2 atau 3 klip
+	4 to 6 clips	4 sampai 6 klip
+	7 or more clips	7 klip atau lebih
+	Generation: {e}	Pembuatan: {e}
+	Generated 1 item	1 item dibuat
+	Generated {n} items	{n} item dibuat
+	A clip that carries on the movement of the picture just before the playhead.	Klip yang melanjutkan gerakan gambar tepat sebelum kepala putar.
+	A short clip from a description, optionally starting from a picture.	Klip pendek dari deskripsi, bisa dimulai dari sebuah gambar.
+	A sound effect or music from a description.	Efek suara atau musik dari deskripsi.
+	Fills the gap under the playhead with a clip that carries on from the frame before it.	Mengisi celah di bawah kepala putar dengan klip yang berlanjut dari bingkai sebelumnya.
+	Changes what the frame under the playhead shows, and lays the result over the clip.	Mengubah isi bingkai di bawah kepala putar dan menaruh hasilnya di atas klip.
+	Makes the clip selected in the timeline (else the one under the playhead) again: its shapes and movement stay, its look follows the description.	Membuat ulang klip yang dipilih di linimasa (atau yang ada di bawah kepala putar): bentuk dan gerakannya tetap, tampilannya mengikuti deskripsi.
+	A picture from a description, optionally after reference pictures.	Gambar dari deskripsi, bisa mengikuti gambar referensi.
+	Tool	Alat
+	the data folder	folder data
+	No {kind} generation tool is set up on this computer.	Tidak ada alat pembuat {kind} yang disiapkan di komputer ini.
+	Describe yours in {path} (docs/generation.md shows how).	Jelaskan milik Anda di {path} (docs/generation.md menunjukkan caranya).
+	{name} (not installed)	{name} (belum terpasang)
+	Made with {credit}	Dibuat dengan {credit}
+	What it can do: {can}.	Yang bisa dilakukan: {can}.
+	This tool's program is not on this computer.	Program alat ini tidak ada di komputer ini.
+	What to change	Apa yang diubah
+	What the new clip shows	Apa yang ditampilkan klip baru
+	What happens (optional)	Apa yang terjadi (opsional)
+	Describe the sound	Jelaskan suaranya
+	What happens in the clip	Apa yang terjadi di klip
+	Describe the picture	Jelaskan gambarnya
+	Add a small red sailboat on the sea	Tambahkan perahu layar merah kecil di laut
+	A watercolour painting of a lighthouse on a rocky coast	Lukisan cat air mercusuar di pantai berbatu
+	Leave empty to carry on from the frame before the gap	Biarkan kosong untuk melanjutkan dari bingkai sebelum celah
+	Waves breaking on rocks, distant gulls	Ombak memecah di batu karang, camar di kejauhan
+	The camera pushes in slowly while the waves break	Kamera mendekat perlahan saat ombak memecah
+	A white lighthouse on a rocky coast at golden hour	Mercusuar putih di pantai berbatu saat golden hour
+	Use the frame under the playhead as a reference	Gunakan bingkai di bawah kepala putar sebagai referensi
+	Use the media selected in the Project panel as references ({n})	Gunakan media yang dipilih di panel Proyek sebagai referensi ({n})
+	Transparent background (a cut-out)	Latar transparan (potongan)
+	Place at the playhead	Letakkan di kepala putar
+	Movement of the placed picture	Gerakan gambar yang diletakkan
+	Start from the frame under the playhead	Mulai dari bingkai di bawah kepala putar
+	Start from the picture selected in the Project panel ({n})	Mulai dari gambar yang dipilih di panel Proyek ({n})
+	Carry on the movement before the playhead	Lanjutkan gerakan sebelum kepala putar
+	Carry on the movement before the playhead (this tool cannot)	Lanjutkan gerakan sebelum kepala putar (alat ini tidak bisa)
+	Sound effect	Efek suara
+	Kind of sound	Jenis suara
+	As long as the clip selected in the timeline	Sepanjang klip yang dipilih di linimasa
+	As long as the clip selected in the timeline (none is)	Sepanjang klip yang dipilih di linimasa (tidak ada yang dipilih)
+	Track	Trek
+	Every gap of the track	Setiap celah di trek
+	{name} (this tool cannot)	{name} (alat ini tidak bisa)
+	What the clip is made from	Klip dibuat dari apa
+	This tool cannot make a clip again (its entry has no `restyles`).	Alat ini tidak bisa membuat ulang klip (entrinya tidak punya `restyles`).
+	{name} (its adapter is not on this computer)	{name} (adaptornya tidak ada di komputer ini)
+	How the clip is made again	Cara klip dibuat ulang
+	Change the first frame first (optional)	Ubah bingkai pertama dulu (opsional)
+	Replace the man with the robot from the second picture, in the same pose	Ganti pria itu dengan robot dari gambar kedua, dalam pose yang sama
+	Change the first frame first	Ubah bingkai pertama dulu
+	Use the media selected in the Project panel in that change ({n})	Gunakan media yang dipilih di panel Proyek dalam perubahan itu ({n})
+	How closely the clip is followed	Seberapa dekat klip diikuti
+	Lay it over the clip	Taruh di atas klip
+	Also use the media selected in the Project panel as references ({n})	Gunakan juga media yang dipilih di panel Proyek sebagai referensi ({n})
+	Animate the changed frame	Animasikan bingkai yang diubah
+	Length on the timeline	Durasi di linimasa
+	How many to choose from	Berapa banyak pilihan
+	New variation	Variasi baru
+	variation {n}	variasi {n}
+	each one a new variation	masing-masing variasi baru
+	Generated in this project	Dibuat di proyek ini
+	Place	Letakkan
+	Use	Gunakan
+	Use this variation	Gunakan variasi ini
+	Put this one in the place of the variation on the timeline	Taruh yang ini menggantikan variasi di linimasa
+	Generating…	Membuat…
+	Fill the gap	Isi celah
+	Carry the shot on	Lanjutkan shot
+	Augment the scene	Perkaya adegan
+	Make the clip again	Buat ulang klip
+	One generation at a time	Satu pembuatan dalam satu waktu
+	Describe what to make first	Jelaskan dulu apa yang akan dibuat
+	Set up a generation tool first	Siapkan alat pembuat dulu
+	Open a sequence first	Buka sekuens dulu
+	Generating in the background…	Membuat di latar belakang…
+	Placed at the playhead	Diletakkan di kepala putar
+	This variation is on the timeline now	Variasi ini sekarang ada di linimasa
+	Picture	Gambar
+	Sound	Suara
+	Fill gap	Isi celah
+	Augment	Perkaya
+	Restyle clip	Ubah gaya klip
+	The frame before the gap	Bingkai sebelum celah
+	The frame after the gap	Bingkai setelah celah
+	Both: from the frame before to the frame after	Keduanya: dari bingkai sebelum ke bingkai sesudah
+	The movement before the gap (carries it on)	Gerakan sebelum celah (melanjutkannya)
+	The description only	Hanya deskripsi
+depth move	Still	Diam
+	Move in depth: automatic	Gerak kedalaman: otomatis
+	Push in	Mendekat
+	Pull out	Menjauh
+	Drift left	Melayang ke kiri
+	Drift right	Melayang ke kanan
+	Drift up	Melayang ke atas
+	Drift down	Melayang ke bawah
+	Whoosh	Whoosh
+	Impact	Hantaman
+	Riser	Riser
+	Swish	Swish
+	Chime	Lonceng
+	Shutter	Rana
+sound effect	Pop	Letupan
+	Thump	Debuman
+	Drone	Drone
+	Engine Rev	Raungan mesin
+	Engine Launch	Start mesin
+	Engine Fly-by	Mobil melintas
+	A swept noise pass for transitions and fast moves.	Sapuan derau untuk transisi dan gerakan cepat.
+	A cinematic hit: a sub boom, a crack and a long tail.	Hantaman sinematik: dentuman sub, retakan, dan ekor panjang.
+	Tension that builds to a cut and stops dead.	Ketegangan yang naik sampai potongan lalu berhenti mendadak.
+	A soft, short brush of air: a gentler transition sound than the whoosh.	Sapuan udara yang lembut dan singkat: suara transisi yang lebih halus daripada whoosh.
+	A soft bell on the key's tonic and fifth, for a new chapter or a reveal.	Lonceng lembut pada nada dasar dan kuin kunci nada, untuk bab baru atau pengungkapan.
+	A camera shutter: two quick mechanical clicks with a tiny metallic ring, for a snap cut or a photo.	Rana kamera: dua klik mekanis cepat dengan dering logam kecil, untuk potongan cepat atau foto.
+	A soft bubble pop, for a quick cut, a sticker or a reveal.	Letupan gelembung lembut, untuk potongan cepat, stiker, atau pengungkapan.
+	A soft, warm low hit: shorter than the impact, with no sub-bass boom.	Hantaman rendah yang lembut dan hangat: lebih pendek dari hantaman, tanpa dentuman sub-bass.
+	A low, slowly moving chord under a scene.	Akor rendah yang bergerak perlahan di bawah adegan.
+	A car engine blipped twice from idle, crackling as the revs fall.	Mesin mobil digas dua kali dari langsam, berderak saat putaran turun.
+	A car engine on its launch limiter, launched and pulled through two gear changes.	Mesin mobil di pembatas start, diluncurkan dan ditarik melewati dua perpindahan gigi.
+	A car passing flat out from left to right, its pitch falling as it goes by.	Mobil melaju kencang dari kiri ke kanan, nadanya turun saat lewat.
+	Music arranged to the exact length and ending on a bar: drums, bass, melody and pads in sections, at -20 LUFS so it sits under a voice. Find it by feel, preview it, then add it.	Musik yang diaransemen tepat sesuai durasi dan berakhir di satu birama: drum, bas, melodi, dan pad per bagian, pada -20 LUFS agar berada di bawah suara. Temukan berdasarkan rasa, pratinjau, lalu tambahkan.
+	Drums	Drum
+music stem	Bass	Bas
+	Melody	Melodi
+	Pad	Pad
+	the job disappeared	tugas menghilang
+	the job stopped	tugas berhenti
+	{mood} {genre} · seed {seed} · {instruments}	{mood} {genre} · seed {seed} · {instruments}
+	Music preview: {e}	Pratinjau musik: {e}
+	GeneralUser GS installed: music now plays on it	GeneralUser GS terpasang: musik sekarang dimainkan dengannya
+	GeneralUser GS download failed: {e}	Unduhan GeneralUser GS gagal: {e}
+	Neural music placed	Musik neural diletakkan
+	Neural music: {e}	Musik neural: {e}
+	Playing {what}	Memutar {what}
+	Preview ready ({what}) — {e}	Pratinjau siap ({what}) — {e}
+	each cue a new variation	setiap cue variasi baru
+	Generate and add at playhead	Buat dan tambahkan di kepala putar
+	Add at playhead	Tambahkan di kepala putar
+	Engine	Mesin
+	ACE-Step 1.5 (neural, background)	ACE-Step 1.5 (neural, latar belakang)
+	Procedural (instant, previewable)	Prosedural (instan, bisa dipratinjau)
+	Genre	Genre
+	Any ({genre})	Apa saja ({genre})
+	Any (the mood's usual)	Apa saja (yang biasa untuk suasana ini)
+	Styles that fit	Gaya yang cocok
+	{feel}\nFor: {uses}	{feel}\nUntuk: {uses}
+	Style {n}	Gaya {n}
+	Energy	Energi
+	Tempo	Tempo
+	ACE-Step renders in the background (seconds to a minute) and places the music at the playhead when it is ready.	ACE-Step merender di latar belakang (beberapa detik hingga satu menit) dan meletakkan musik di kepala putar saat sudah siap.
+	Rendering…	Merender…
+	Regenerate	Buat ulang
+	a new variation	variasi baru
+	Stems	Stem
+	{stem} on	{stem} aktif
+	{stem} level	Level {stem}
+	Place stems on their own tracks	Letakkan stem di trek masing-masing
+	Instruments	Instrumen
+	Automatic (GeneralUser GS when installed)	Otomatis (GeneralUser GS jika terpasang)
+	Built-in oscillator voices	Suara osilator bawaan
+	SoundFont: {name}	SoundFont: {name}
+	Download it first (below)	Unduh dulu (di bawah)
+	Playing on {name}	Dimainkan dengan {name}
+	a SoundFont	SoundFont
+	Playing on the built-in oscillator voices	Dimainkan dengan suara osilator bawaan
+	Cancel download	Batalkan unduhan
+	Download GeneralUser GS {version}? {size} MB, once.	Unduh GeneralUser GS {version}? {size} MB, sekali saja.
+	By {author}, from {source}. Licence: {license}. {provenance} Every file is checked against a pinned SHA-256.	Oleh {author}, dari {source}. Lisensi: {license}. {provenance} Setiap berkas diperiksa dengan SHA-256 yang ditetapkan.
+	I agree — download	Saya setuju — unduh
+	Agree and download	Setuju dan unduh
+	Real instruments: GeneralUser GS, a free General MIDI SoundFont.	Instrumen asli: GeneralUser GS, SoundFont General MIDI gratis.
+	Get GeneralUser GS ({size} MB)…	Dapatkan GeneralUser GS ({size} MB)…
+	Get GeneralUser GS	Dapatkan GeneralUser GS
+	Your own .sf2 file (path)	Berkas .sf2 Anda sendiri (jalur)
+	SoundFont file	Berkas SoundFont
+	Use SoundFont file	Gunakan berkas SoundFont
+	Rendering the music preview…	Merender pratinjau musik…
+	{mood} {genre} · seed {seed}	{mood} {genre} · seed {seed}
+	Music plays on {name}	Musik dimainkan dengan {name}
+	the chosen instruments	instrumen yang dipilih
+	Downloading GeneralUser GS…	Mengunduh GeneralUser GS…
+	Generating music with ACE-Step…	Membuat musik dengan ACE-Step…
+	the cue	cue
+	Added {what} as {stems} stems	{what} ditambahkan sebagai {stems} stem
+	Added {what} on {track}	{what} ditambahkan di {track}
+	an audio track	trek audio
+	Electronic	Elektronik
+music genre	Pop	Pop
+	Ambient	Ambient
+	Lo-fi	Lo-fi
+	Piano	Piano
