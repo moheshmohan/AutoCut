@@ -173,7 +173,7 @@ pub struct ShotParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ClickParams {
-    /// Element id from `ui_elements` (e.g. `timeline.track.V1.lock`, `tools.Razor`, `project.item.12`).
+    /// Element id from `ui_elements` (e.g. `timeline.track.V1.locked`, `tools.Razor`, `project.item.12`).
     #[serde(default)]
     pub id: Option<String>,
     /// Or screen coordinates in points.

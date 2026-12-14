@@ -11,6 +11,7 @@
 //! (wall-clock device timing, a mixer that panics on purpose).
 
 mod adjustment_duck_ui;
+mod agent_contract;
 mod animated_text_ui;
 mod audio51_ui;
 mod audio_fx_editor_ui;

@@ -186,8 +186,11 @@ and menu commands. Window close/quit and screenshots remain available. Ordinary 
 `nativeWindowFocused`, and egui's `effectiveWindowFocused`; effective focus does not activate the
 OS window or prove physical-keyboard delivery.
 
-Element ids are stable, e.g. `timeline.clip.<id>`, `timeline.track.V1.lock`, `tools.Razor`,
+Element ids are stable, e.g. `timeline.clip.<id>`, `timeline.track.V1.locked`, `tools.Razor`,
 `project.item.<id>`, `effects.item.gaussian_blur`, `panel.tab.Timeline`, `program.transport.playback.toggle`.
+Every method, `ui.set` key, `ui.inspect` field and id that MCP, the CLI, the docs and other crates
+rely on is listed, with where it is relied on, in [agent-ui-contract.md](agent-ui-contract.md);
+a test checks each one against the app.
 
 Audio mixing: `mixer.*` commands (strips `"A1"`, `"S1"`, `"Mix"` or ids; lanes `volume`, `pan`,
 `mute`, `send.<i>.level`, `fx.<slot>.<param>`): `mixer.inspect`, `mixer.setStrip` (volume, pan, mute,

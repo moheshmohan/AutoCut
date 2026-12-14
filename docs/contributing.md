@@ -264,7 +264,7 @@ stream is cut into blocks (there are tests for this).
   ```rust
   app.auto.add(&format!("effects.item.{}", d.id), rect, d.name);
   ```
-  Ids are stable, dot-separated and start with the panel (`timeline.track.V1.lock`, `tools.Razor`).
+  Ids are stable, dot-separated and start with the panel (`timeline.track.V1.locked`, `tools.Razor`).
 - UI state that should survive or be scriptable goes in `crates/ui-egui/src/state.rs` (serde), so
   `ui.inspect` and `ui.set` can reach it.
 - Project changes go through `session.execute(…)`, never by mutating the project directly.
