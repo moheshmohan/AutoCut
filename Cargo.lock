@@ -2497,6 +2497,7 @@ dependencies = [
  "filmcraft-platform",
  "filmcraft-project",
  "filmcraft-render",
+ "filmcraft-scopes",
  "filmcraft-time",
  "filmcraft-ui-egui",
  "filmcraft-youtube",
@@ -2677,6 +2678,7 @@ dependencies = [
  "filmcraft-platform",
  "filmcraft-project",
  "filmcraft-render",
+ "filmcraft-scopes",
  "filmcraft-screenagent",
  "filmcraft-soundfont",
  "filmcraft-testkit",
@@ -3256,8 +3258,12 @@ name = "filmcraft-scopes"
 version = "0.16.0"
 dependencies = [
  "filmcraft-color",
+ "filmcraft-gpu",
+ "log",
+ "pollster 1.0.1",
  "serde",
  "serde_json",
+ "wgpu",
 ]
 
 [[package]]
