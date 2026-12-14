@@ -1,8 +1,20 @@
 # filmcraft-scopes
 
 Video scope maths for the Lumetri Scopes panel (layer L3; depends only on `filmcraft-color` and
-`serde`; no UI, builds for wasm32). The UI (`crates/ui-egui/src/panels/scopes.rs`) draws what this
-crate computes; `scopes.read` (`crates/engine/src/scopes.rs`) returns it as numbers for agents.
+`serde`, plus `filmcraft-gpu` and `wgpu` with the `gpu` feature; no UI, builds for wasm32). The UI
+(`crates/ui-egui/src/panels/scopes.rs`) draws what this crate computes; `scopes.read`
+(`crates/engine/src/scopes.rs`) returns it as numbers for agents.
+
+**GPU by default (AV399).** With the `gpu` feature, `gpu::install()` (called by both apps at start)
+makes WGSL compute (`src/scopes.wgsl`) on the off-screen device `filmcraft-gpu` shares the
+`Accelerator` that `waveform`, `parade`, `histogram` and the vectorscopes ask first. What it does
+not take (no adapter, a failed device, NaN or infinite samples, grids too large) and anything it
+fails on run on the CPU (`*_cpu`, the reference). Tolerance against the CPU, tested on noise, ramps,
+bars and out-of-range values for every matrix and Clamp Signal: at most 0.5 % of a grid's samples
+(at least 2) in another cell, the vectorscope mean within 1e-3, and exact 8-bit codes on exactly
+the CPU's R, G, B rows and bins (`cargo test -p filmcraft-scopes --features gpu`). The trace
+images are still painted on the CPU (`paint`). The capability of craft-libs `23236d1cac`,
+`7a5dde1b16`, `1e162b5d3d` and `2fc4d56348`, written for this crate.
 
 | Item | What |
 |---|---|

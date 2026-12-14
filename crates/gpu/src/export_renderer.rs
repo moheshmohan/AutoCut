@@ -102,35 +102,54 @@ pub struct ExportRenderer {
     compositor: GpuCompositor,
 }
 
+/// The off-screen device the export renderers share, made by the first caller and kept for the
+/// process (`None`, kept too, on a host without a usable adapter or a build without a wgpu
+/// backend), or `None` once it failed. Other GPU work shares it ([`shared_device`]).
+fn shared() -> Option<(wgpu::Instance, wgpu::Device, wgpu::Queue)> {
+    // `None` is kept too: a machine without an adapter does not search again on every export
+    static SHARED: std::sync::OnceLock<Option<(wgpu::Instance, wgpu::Device, wgpu::Queue)>> = std::sync::OnceLock::new();
+    let shared = SHARED
+        .get_or_init(|| {
+            // A build without a wgpu backend for this platform (`cargo build -p filmcraft-cli`
+            // alone: this crate asks for none) has no GPU to offer, and `Instance::default()`
+            // panics there.
+            if wgpu::Instance::enabled_backend_features().is_empty() {
+                return None;
+            }
+            let instance = wgpu::Instance::default();
+            let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+            let desc = wgpu::DeviceDescriptor { required_features: crate::optional_features(&adapter), ..Default::default() };
+            let (device, queue) = pollster::block_on(adapter.request_device(&desc)).ok()?;
+            // wgpu's default handler panics on a validation or out-of-memory error; log it and
+            // send the remaining frames to the CPU instead.
+            device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| mark_device_failed(&format!("GPU error: {e}"))));
+            device.set_device_lost_callback(|reason, msg| mark_device_failed(&format!("GPU device lost ({reason:?}): {msg}")));
+            Some((instance, device, queue))
+        })
+        .as_ref()?
+        .clone();
+    (!device_failed()).then_some(shared)
+}
+
+/// The export renderers' off-screen device and queue, for other work on the GPU (the scopes,
+/// `filmcraft-scopes`' `gpu` feature): `None` without a usable adapter or once the device failed.
+/// Work done on it must capture its own errors (`push_error_scope` for validation and
+/// out-of-memory): an uncaptured error retires the device for every export of the session.
+pub fn shared_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    shared().map(|(_, device, queue)| (device, queue))
+}
+
+/// Whether the shared off-screen device has failed (an uncaptured error or a lost device): work on
+/// it then goes to the CPU.
+pub fn shared_device_failed() -> bool {
+    device_failed()
+}
+
 impl ExportRenderer {
     /// The off-screen device, or `None` when this host has no usable adapter or this build no
     /// wgpu backend.
     pub fn new() -> Option<Self> {
-        // `None` is kept too: a machine without an adapter does not search again on every export
-        static SHARED: std::sync::OnceLock<Option<(wgpu::Instance, wgpu::Device, wgpu::Queue)>> = std::sync::OnceLock::new();
-        let (instance, device, queue) = SHARED
-            .get_or_init(|| {
-                // A build without a wgpu backend for this platform (`cargo build -p filmcraft-cli`
-                // alone: this crate asks for none) has no GPU to offer, and `Instance::default()`
-                // panics there.
-                if wgpu::Instance::enabled_backend_features().is_empty() {
-                    return None;
-                }
-                let instance = wgpu::Instance::default();
-                let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-                let desc = wgpu::DeviceDescriptor { required_features: crate::optional_features(&adapter), ..Default::default() };
-                let (device, queue) = pollster::block_on(adapter.request_device(&desc)).ok()?;
-                // wgpu's default handler panics on a validation or out-of-memory error; log it and
-                // send the remaining frames to the CPU instead.
-                device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| mark_device_failed(&format!("GPU error: {e}"))));
-                device.set_device_lost_callback(|reason, msg| mark_device_failed(&format!("GPU device lost ({reason:?}): {msg}")));
-                Some((instance, device, queue))
-            })
-            .as_ref()?
-            .clone();
-        if device_failed() {
-            return None;
-        }
+        let (instance, device, queue) = shared()?;
         let compositor = GpuCompositor::new(&device, &queue);
         Some(Self { _instance: instance, device, queue, compositor })
     }

@@ -384,3 +384,64 @@ fn perf_scopes_at_1080p() {
         println!("{k:?} {wt:?}/{pt:?}: {:.3} ms", t.elapsed().as_secs_f64() * 1000.0 / reps as f64);
     }
 }
+
+/// The installed [`Accelerator`] (the GPU in the app) is asked first; what it declines, and
+/// anything it panics on, is computed on the CPU, so the scopes never fail because of it.
+#[test]
+fn an_installed_accelerator_is_asked_first_and_the_cpu_takes_the_rest() {
+    /// Answers 13 × 1 signals only (with a marker) and panics on 13 × 2: no other test uses
+    /// those sizes, so tests running meanwhile still compute on the CPU.
+    struct Fake;
+    fn mine(s: &Signal) -> bool {
+        if s.w == 13 && s.h == 2 {
+            panic!("a bug in the accelerator");
+        }
+        s.w == 13 && s.h == 1
+    }
+    const MARK: u32 = 4242;
+    impl Accelerator for Fake {
+        fn waveform(&self, s: &Signal, kind: WaveformType, p: &Params) -> Option<Waveform> {
+            mine(s).then(|| Waveform { per_column: MARK as usize, ..waveform_cpu(s, kind, p) })
+        }
+        fn parade(&self, s: &Signal, kind: ParadeType, p: &Params) -> Option<Waveform> {
+            mine(s).then(|| Waveform { per_column: MARK as usize, ..parade_cpu(s, kind, p) })
+        }
+        fn histogram(&self, s: &Signal, p: &Params) -> Option<Histogram> {
+            mine(s).then(|| Histogram { samples: MARK, ..histogram_cpu(s, p) })
+        }
+        fn vectorscope_yuv(&self, s: &Signal, p: &Params) -> Option<Vectorscope> {
+            mine(s).then(|| Vectorscope { samples: MARK, ..vectorscope_yuv_cpu(s, p) })
+        }
+        fn vectorscope_hls(&self, s: &Signal, p: &Params) -> Option<Vectorscope> {
+            mine(s).then(|| Vectorscope { samples: MARK, ..vectorscope_hls_cpu(s, p) })
+        }
+    }
+    let marked = |c: &Computed| match c {
+        Computed::Waveform(w) | Computed::Parade(w) => w.per_column == MARK as usize,
+        Computed::Histogram(h) => h.samples == MARK,
+        Computed::Vectorscope(v) => v.samples == MARK,
+    };
+    let p = Params::default();
+    set_accelerator(Some(std::sync::Arc::new(Fake)));
+    let ours = Signal::from_fn(13, 1, |x, _| [x as f32 / 12.0, 0.5, 1.0 - x as f32 / 12.0]);
+    let declined = Signal::from_fn(13, 3, |x, y| [x as f32 / 12.0, y as f32 / 2.0, 0.25]);
+    let panics = Signal::from_fn(13, 2, |x, _| [0.25, x as f32 / 12.0, 0.75]);
+    for k in ScopeKind::ALL {
+        assert!(marked(&compute(k, &ours, &p, WaveformType::Yc, ParadeType::Yuv)), "{k:?} asked the accelerator");
+        for (s, why) in [(&declined, "declined"), (&panics, "panicked")] {
+            let got = compute(k, s, &p, WaveformType::Yc, ParadeType::Yuv);
+            assert!(!marked(&got), "{k:?} {why}");
+            let cpu = match k {
+                ScopeKind::Waveform => Computed::Waveform(waveform_cpu(s, WaveformType::Yc, &p)),
+                ScopeKind::Parade => Computed::Parade(parade_cpu(s, ParadeType::Yuv, &p)),
+                ScopeKind::Histogram => Computed::Histogram(histogram_cpu(s, &p)),
+                ScopeKind::VectorscopeYuv => Computed::Vectorscope(vectorscope_yuv_cpu(s, &p)),
+                ScopeKind::VectorscopeHls => Computed::Vectorscope(vectorscope_hls_cpu(s, &p)),
+            };
+            assert_eq!(got, cpu, "{k:?} {why}: the CPU's answer");
+        }
+    }
+    set_accelerator(None);
+    assert!(accelerator().is_none());
+    assert!(!marked(&compute(ScopeKind::Histogram, &ours, &p, WaveformType::Rgb, ParadeType::Rgb)), "removed");
+}

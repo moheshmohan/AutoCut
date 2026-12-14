@@ -19,13 +19,24 @@
 //! Waveform rows cover `[lo, hi]` = `[0, 1]` with Clamp Signal on (values clamped first) and
 //! `[-0.1, 1.1]` without (values outside are dropped). With 256 rows over `[0, 1]`, an 8-bit code
 //! value `c` lands exactly on row `c`.
+//!
+//! **On the GPU by default.** The app installs an [`Accelerator`] at start (`gpu::install`, with
+//! the `gpu` feature: WGSL compute on the off-screen device `filmcraft-gpu` shares), and
+//! [`waveform`], [`parade`], [`histogram`], [`vectorscope_yuv`] and [`vectorscope_hls`] (and so
+//! [`compute`]) ask it first. What it does not take (no adapter, a failed device, a signal with
+//! NaN or infinite samples, grids larger than the device holds) and anything it fails on are
+//! computed here on the CPU (`*_cpu`, the reference), as they are when nothing is installed.
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod paint;
 pub mod summary;
 #[cfg(test)]
 mod tests;
+
+use std::sync::{Arc, PoisonError, RwLock};
 
 pub use filmcraft_color::Matrix;
 use filmcraft_color::rgb_to_ycbcr;
@@ -478,8 +489,13 @@ fn build(s: &Signal, p: &Params, names: &[&'static str], sample: impl Fn([f32; 3
     Waveform { lo, hi, per_column: s.h, traces }
 }
 
-/// The waveform of a signal.
+/// The waveform of a signal: on the installed [`Accelerator`] (the GPU), else [`waveform_cpu`].
 pub fn waveform(s: &Signal, kind: WaveformType, p: &Params) -> Waveform {
+    accelerated(|a| a.waveform(s, kind, p)).unwrap_or_else(|| waveform_cpu(s, kind, p))
+}
+
+/// The waveform of a signal, computed here (the reference the GPU matches).
+pub fn waveform_cpu(s: &Signal, kind: WaveformType, p: &Params) -> Waveform {
     let m = p.matrix;
     let z = (0u8, 0.0f32);
     match kind {
@@ -494,8 +510,14 @@ pub fn waveform(s: &Signal, kind: WaveformType, p: &Params) -> Waveform {
     }
 }
 
-/// The parade of a signal (the traces are drawn side by side).
+/// The parade of a signal (the traces are drawn side by side): on the installed [`Accelerator`]
+/// (the GPU), else [`parade_cpu`].
 pub fn parade(s: &Signal, kind: ParadeType, p: &Params) -> Waveform {
+    accelerated(|a| a.parade(s, kind, p)).unwrap_or_else(|| parade_cpu(s, kind, p))
+}
+
+/// The parade of a signal, computed here.
+pub fn parade_cpu(s: &Signal, kind: ParadeType, p: &Params) -> Waveform {
     let m = p.matrix;
     let z = (0u8, 0.0f32);
     match kind {
@@ -532,7 +554,13 @@ pub fn bin_of(v: f32) -> Option<usize> {
     if (0.0..=1.0 + 1e-6).contains(&v) { Some(((v * 255.0).round() as usize).min(BINS - 1)) } else { None }
 }
 
+/// The histograms of a signal: on the installed [`Accelerator`] (the GPU), else [`histogram_cpu`].
 pub fn histogram(s: &Signal, p: &Params) -> Histogram {
+    accelerated(|a| a.histogram(s, p)).unwrap_or_else(|| histogram_cpu(s, p))
+}
+
+/// The histograms of a signal, computed here.
+pub fn histogram_cpu(s: &Signal, p: &Params) -> Histogram {
     let mut h = Histogram { r: vec![0; BINS], g: vec![0; BINS], b: vec![0; BINS], y: vec![0; BINS], samples: s.len() as u32, below: [0; 4], above: [0; 4] };
     for &[r, g, b] in &s.rgb {
         let y = rgb_to_ycbcr(r, g, b, p.matrix)[0];
@@ -619,8 +647,14 @@ impl Vectorscope {
     }
 }
 
-/// The YUV vectorscope (Cb, Cr of each sample).
+/// The YUV vectorscope (Cb, Cr of each sample): on the installed [`Accelerator`] (the GPU), else
+/// [`vectorscope_yuv_cpu`].
 pub fn vectorscope_yuv(s: &Signal, p: &Params) -> Vectorscope {
+    accelerated(|a| a.vectorscope_yuv(s, p)).unwrap_or_else(|| vectorscope_yuv_cpu(s, p))
+}
+
+/// The YUV vectorscope, computed here.
+pub fn vectorscope_yuv_cpu(s: &Signal, p: &Params) -> Vectorscope {
     let mut v = Vectorscope::new(p.vector_size.max(2));
     let mut sum = [0f64; 2];
     for &c in &s.rgb {
@@ -656,13 +690,23 @@ fn hls_at([r, g, b]: [f32; 3], red: f32) -> [f32; 2] {
     [rad * a.cos(), rad * a.sin()]
 }
 
-/// The HLS vectorscope.
+/// The HLS vectorscope: on the installed [`Accelerator`] (the GPU), else [`vectorscope_hls_cpu`].
 pub fn vectorscope_hls(s: &Signal, p: &Params) -> Vectorscope {
+    accelerated(|a| a.vectorscope_hls(s, p)).unwrap_or_else(|| vectorscope_hls_cpu(s, p))
+}
+
+/// Hue → unit direction of the HLS vectorscope, tabulated at 0.1° from 0 to 360° (trigonometry
+/// per sample is the slow part); the GPU reads the same table.
+pub fn hls_directions(m: Matrix) -> Vec<[f32; 2]> {
+    let red = red_angle(m);
+    (0..=3600).map(|i| (red + i as f32 / 10.0).to_radians()).map(|a| [a.cos(), a.sin()]).collect()
+}
+
+/// The HLS vectorscope, computed here.
+pub fn vectorscope_hls_cpu(s: &Signal, p: &Params) -> Vectorscope {
     let mut v = Vectorscope::new(p.vector_size.max(2));
     let mut sum = [0f64; 2];
-    // hue → unit direction, tabulated at 0.1° (trigonometry per sample is the slow part)
-    let red = red_angle(p.matrix);
-    let dirs: Vec<[f32; 2]> = (0..=3600).map(|i| (red + i as f32 / 10.0).to_radians()).map(|a| [a.cos(), a.sin()]).collect();
+    let dirs = hls_directions(p.matrix);
     for &c in &s.rgb {
         let [r, g, b] = c.map(|x| x.clamp(0.0, 1.0));
         let [h, sat, _] = filmcraft_color::rgb_to_hsl(r, g, b);
@@ -700,6 +744,40 @@ pub fn hls_targets(m: Matrix) -> [(&'static str, f32, f32); 6] {
         (name, 0.5 * a.cos(), 0.5 * a.sin())
     };
     [at("R", 0.0), at("Yl", 60.0), at("G", 120.0), at("Cy", 180.0), at("B", 240.0), at("Mg", 300.0)]
+}
+
+// ------------------------------------------------------------------------------------ accelerator
+
+/// Computes the count grids somewhere faster than the calling thread: the GPU (`gpu`, feature
+/// `gpu`). Installed with [`set_accelerator`]; [`waveform`], [`parade`], [`histogram`] and the
+/// vectorscopes ask it first. Each answer is what the `*_cpu` function returns, within the
+/// tolerance the implementation documents, or `None` for what it does not take, which the CPU
+/// then computes.
+pub trait Accelerator: Send + Sync {
+    fn waveform(&self, s: &Signal, kind: WaveformType, p: &Params) -> Option<Waveform>;
+    fn parade(&self, s: &Signal, kind: ParadeType, p: &Params) -> Option<Waveform>;
+    fn histogram(&self, s: &Signal, p: &Params) -> Option<Histogram>;
+    fn vectorscope_yuv(&self, s: &Signal, p: &Params) -> Option<Vectorscope>;
+    fn vectorscope_hls(&self, s: &Signal, p: &Params) -> Option<Vectorscope>;
+}
+
+static ACCELERATOR: RwLock<Option<Arc<dyn Accelerator>>> = RwLock::new(None);
+
+/// Install (or, with `None`, remove) the accelerator every scope asks first.
+pub fn set_accelerator(a: Option<Arc<dyn Accelerator>>) {
+    *ACCELERATOR.write().unwrap_or_else(PoisonError::into_inner) = a;
+}
+
+/// The installed accelerator, if any.
+pub fn accelerator() -> Option<Arc<dyn Accelerator>> {
+    ACCELERATOR.read().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// `f` on the installed accelerator; `None` without one, when it declines, and when it panics (a
+/// bug there never takes the scopes down: the CPU computes them).
+fn accelerated<T>(f: impl FnOnce(&dyn Accelerator) -> Option<T>) -> Option<T> {
+    let a = accelerator()?;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(a.as_ref()))).ok().flatten()
 }
 
 // ------------------------------------------------------------------------------------ all scopes

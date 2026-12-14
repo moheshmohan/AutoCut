@@ -41,6 +41,8 @@ filmcraft-project = { workspace = true }
 filmcraft-render = { workspace = true }
 filmcraft-time = { workspace = true }
 filmcraft-gpu = { workspace = true }
+# the scopes on the GPU by default (`filmcraft_scopes::gpu::install`)
+filmcraft-scopes = { workspace = true, features = ["gpu"] }
 filmcraft-ui-egui = { workspace = true }
 filmcraft-platform = { workspace = true }
 # Export ▸ Upload to Google Photos (`photos.upload`): the uploader the session gets.

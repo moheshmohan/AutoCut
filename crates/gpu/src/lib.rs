@@ -47,7 +47,7 @@ pub mod lut;
 pub mod mask;
 mod shader_transition;
 mod transition;
-pub use export_renderer::ExportRenderer;
+pub use export_renderer::{ExportRenderer, shared_device, shared_device_failed};
 pub use lut::GpuLut;
 pub use mask::GpuMask;
 

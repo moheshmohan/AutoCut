@@ -1632,6 +1632,8 @@ fn register_gpu_frame_renderer() {
     });
     // noise reduction's merge too (its device made on first use)
     filmcraft_gpu::denoise::install();
+    // the Lumetri Scopes and `scopes.read` too, on the export's device (made on first use)
+    filmcraft_scopes::gpu::install();
     // the depth effects too, and the depth network they ask (both made on first use)
     filmcraft_gpu::depthfx::install();
     filmcraft_engine::depth::install();

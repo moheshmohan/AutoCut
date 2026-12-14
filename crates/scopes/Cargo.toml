@@ -9,9 +9,21 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The scopes on the GPU (`gpu::install`): WGSL compute on the off-screen device of filmcraft-gpu,
+# the CPU as the fallback. The apps enable it and install it at start.
+gpu = ["dep:filmcraft-gpu", "dep:wgpu", "dep:log"]
+
 [dependencies]
 filmcraft-color = { workspace = true }
 serde = { workspace = true }
+filmcraft-gpu = { workspace = true, optional = true }
+# as filmcraft-gpu asks for it (`std`: error scopes per thread); the backends come from the app
+wgpu = { version = "30", default-features = false, features = ["wgsl", "std"], optional = true }
+log = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+# a backend for the GPU parity test (`cargo test -p filmcraft-scopes --features gpu`), as filmcraft-gpu's tests have
+wgpu = { version = "30", features = ["wgsl", "metal", "vulkan", "dx12", "gles"] }
+pollster = "1"
