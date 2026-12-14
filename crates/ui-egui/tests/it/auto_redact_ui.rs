@@ -115,9 +115,12 @@ fn the_dialog_runs_the_redaction() {
     d.snapshot("dialog");
     d.click("autoRedact.ok");
     assert!(d.app().ui.extras.dialog.is_none(), "{:?}", d.app().ui.extras.dialog);
-    // the job runs in the background; the masks land when it finishes (one undo step)
+    // the job runs in the background; the masks land when it finishes (one undo step). Wait by
+    // the clock rather than a number of frames: in the one `it` binary, under a full gate, the
+    // job's thread can be starved for longer than 3000 short frames.
     let mut done = false;
-    for _ in 0..3000 {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while std::time::Instant::now() < deadline {
         d.frames(1);
         let q = d.app().session.active_sequence().unwrap();
         if q.find_item(clip).is_some_and(|(_, it)| it.effects.iter().any(filmcraft_engine::redact::is_auto_redaction)) {
