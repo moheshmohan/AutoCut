@@ -49,6 +49,11 @@ pub trait AudioInput: Send {
     fn devices(&self) -> Vec<String>;
     /// Input channels of `device` ("" = the default device).
     fn channels(&self, device: &str) -> u16;
+    /// Channel counts of `devices`, for a settings dialog. A hardware backend can override it to
+    /// enumerate the devices once instead of once per device.
+    fn device_channels(&self, devices: &[String]) -> Vec<(String, u16)> {
+        devices.iter().map(|name| (name.clone(), self.channels(name))).collect()
+    }
     /// Start capturing from `device` ("" = default), preferably at `sample_rate`.
     fn start(&mut self, device: &str, sample_rate: u32) -> std::result::Result<InputFormat, String>;
     /// Up to `frames` captured frames (planar, every device channel), oldest first. A live device
@@ -57,6 +62,12 @@ pub trait AudioInput: Send {
     /// A device error must not be saved as a successful silent take.
     fn error(&self) -> Option<String> {
         None
+    }
+    /// Peak level (linear, per device channel) of what was captured since the last call, without
+    /// consuming it; empty when nothing new arrived (the default: a backend that doesn't measure).
+    /// Feeds the mixer's input meter while recording ([`post_input_meter`]).
+    fn take_peaks(&mut self) -> Vec<f32> {
+        Vec::new()
     }
     /// Drop everything captured so far: the next sample read is "now".
     fn discard(&mut self);
@@ -191,6 +202,19 @@ impl VoiceOver {
     }
     fn input(&mut self) -> &mut Box<dyn AudioInput> {
         self.input.get_or_insert_with(|| Box::new(SyntheticInput::clicks()))
+    }
+}
+
+/// While recording, post the input's peaks since the last call ([`AudioInput::take_peaks`]) to
+/// the live mixer's input meter (a UI calls this once per frame before reading the meters).
+pub fn post_input_meter(s: &mut Session) {
+    if !s.voiceover.recording() {
+        return;
+    }
+    let Some(input) = s.voiceover.input.as_mut() else { return };
+    let peaks = input.take_peaks();
+    if !peaks.is_empty() {
+        s.previews.live.post_input_meter(&peaks);
     }
 }
 

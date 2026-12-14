@@ -228,3 +228,68 @@ fn cue_times_count_down_whole_seconds() {
     assert_eq!(tone.len(), 4_800);
     assert!(tone.iter().all(|x| x.abs() <= 0.25) && tone[0] == 0.0);
 }
+
+/// An input that measures its peaks, as a hardware backend does.
+struct PeakInput(SyntheticInput);
+
+impl crate::voiceover::AudioInput for PeakInput {
+    fn devices(&self) -> Vec<String> {
+        self.0.devices()
+    }
+    fn channels(&self, device: &str) -> u16 {
+        self.0.channels(device)
+    }
+    fn start(&mut self, device: &str, sample_rate: u32) -> std::result::Result<crate::voiceover::InputFormat, String> {
+        self.0.start(device, sample_rate)
+    }
+    fn read(&mut self, frames: usize) -> Vec<Vec<f32>> {
+        self.0.read(frames)
+    }
+    fn take_peaks(&mut self) -> Vec<f32> {
+        vec![0.5, 0.25]
+    }
+    fn discard(&mut self) {
+        self.0.discard()
+    }
+    fn stop(&mut self) {
+        self.0.stop()
+    }
+}
+
+#[test]
+fn the_input_meter_follows_the_input_while_recording() {
+    let (mut s, track, _) = demo();
+    s.voiceover.input = Some(Box::new(PeakInput(SyntheticInput::clicks())));
+    crate::voiceover::post_input_meter(&mut s);
+    assert!(s.previews.live.take_input_meter().is_empty(), "not recording: the meter stays idle");
+    s.execute("audio.voiceover.start", json!({"track": track, "preroll": 0})).unwrap();
+    crate::voiceover::post_input_meter(&mut s);
+    assert_eq!(s.previews.live.take_input_meter(), [0.5, 0.25]);
+    let dir = tmp("input-meter");
+    s.execute("audio.voiceover.stop", json!({"time": sec(1.0), "dir": dir, "discard": true})).unwrap();
+    crate::voiceover::post_input_meter(&mut s);
+    assert!(s.previews.live.take_input_meter().is_empty(), "stopped: the meter stays idle");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_input_that_does_not_measure_leaves_the_meter_alone() {
+    // the default `take_peaks` (the synthetic input) reports nothing, recording or not
+    let (mut s, track, _) = demo();
+    s.voiceover.input = Some(Box::new(SyntheticInput::clicks()));
+    s.execute("audio.voiceover.start", json!({"track": track, "preroll": 0})).unwrap();
+    crate::voiceover::post_input_meter(&mut s);
+    assert!(s.previews.live.take_input_meter().is_empty());
+    let dir = tmp("input-meter-default");
+    s.execute("audio.voiceover.stop", json!({"time": sec(1.0), "dir": dir, "discard": true})).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn device_channels_lists_each_device_by_default() {
+    use crate::voiceover::AudioInput;
+    let input = SyntheticInput::new(Synthetic::Buffer(vec![vec![0.0; 4]; 3]));
+    let devices = vec![SyntheticInput::DEVICE.to_string(), String::new()];
+    assert_eq!(input.device_channels(&devices), vec![(SyntheticInput::DEVICE.to_string(), 3), (String::new(), 3)]);
+    assert!(input.device_channels(&[]).is_empty());
+}
