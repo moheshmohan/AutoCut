@@ -10,7 +10,9 @@
 //!
 //! - [`showcase`]: the Showcase panel (review an AutoCut showcase, then build it).
 //! - [`templates`]: the Templates panel and Save as Template.
+//! - [`generate_audio`]: the Generate Audio panel and its music preview.
 
+pub mod generate_audio;
 pub mod showcase;
 pub mod templates;
 
@@ -66,7 +68,7 @@ mod tests {
                 assert!(!text.contains(word.as_str()), "{} mentions `{word}`", path.display());
             }
         }
-        assert!(files >= 3, "the models' files: {files}");
+        assert!(files >= 4, "the models' files: {files}");
     }
 
     #[test]

@@ -1094,6 +1094,7 @@ mod tests {
             include_str!("../models/templates.rs"),
             include_str!("../panels/generate.rs"),
             include_str!("../panels/generate_audio.rs"),
+            include_str!("../models/generate_audio.rs"),
             include_str!("../panels/recipes.rs"),
         ] {
             tl_literals(text).iter().for_each(|s| push(&mut strings, s));

@@ -16,6 +16,9 @@
 //!
 //! The same settings and seed always give the same sound; "New variation" picks another seed.
 //!
+//! This file only draws and plays the preview on the app's audio output: the draft, the commands
+//! and the jobs are the model's ([`crate::models::generate_audio`]).
+//!
 //! Automation ids: `generateAudio.kind`, `generateAudio.length`, `generateAudio.intensity` (Energy
 //! for music), `generateAudio.mood`, `generateAudio.key`, `generateAudio.tempo`,
 //! `generateAudio.variation`, `generateAudio.add`; music: `generateAudio.engine`,
@@ -29,221 +32,15 @@
 use egui::{Rect, pos2};
 use filmcraft_audio_dsp::music::{Genre, Stem, Style};
 use filmcraft_audio_dsp::synth::{Kind, Mood};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
+use crate::models::generate_audio::{
+    self as model, ENGINE_NEURAL, ENGINE_PROCEDURAL, Event, GenerateAudioDraft, KEYS, LEVEL_DB, NEURAL_SECONDS, genre_name, mood_name,
+};
 
 const PAD: f32 = 14.0;
 const FOOTER_H: f32 = 48.0;
-/// Keys offered for music and drones.
-const KEYS: [&str; 12] = ["A", "Bb", "B", "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab"];
-/// The procedural soundtrack engine (instant; oscillators or a SoundFont).
-pub const ENGINE_PROCEDURAL: &str = "procedural";
-/// ACE-Step 1.5 text to music (a background job), when its model is installed.
-pub const ENGINE_NEURAL: &str = "neural";
-/// Stem level range in the panel, dB.
-const LEVEL_DB: std::ops::RangeInclusive<f64> = -24.0..=6.0;
-/// Styles listed under "Styles that fit".
-const STYLES_SHOWN: usize = 3;
-
-/// The cue being made (UI state, serde so agents can read and set it).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct GenerateAudioDraft {
-    /// `whoosh`, `impact`, `riser`, `drone` or `music`.
-    pub kind: String,
-    /// Length, seconds.
-    pub seconds: f64,
-    /// 0..1 (music: its energy).
-    pub intensity: f64,
-    /// Music: a mood id (`epic`, `tense`, `uplifting`, `calm`, `happy`, `dark`, `dreamy`,
-    /// `energetic`, `sad`).
-    pub mood: String,
-    /// Music and drones.
-    pub key: String,
-    /// Music, beats per minute.
-    pub bpm: f64,
-    /// The variation; `None` until "New variation" picks one (or a preview settles one), then
-    /// each cue of a kind gets the next seed.
-    pub seed: Option<u64>,
-    /// Music: a genre id (`cinematic`, `electronic`, `pop`, `ambient`, `lofi`, `piano`), or ""
-    /// for the mood's usual one.
-    pub genre: String,
-    /// Music: place the four stems on their own tracks instead of the mix.
-    pub stems: bool,
-    /// Music: each stem's level, dB (drums, bass, melody, pad).
-    pub levels: [f64; 4],
-    /// Music: muted stems (drums, bass, melody, pad).
-    pub muted: [bool; 4],
-    /// Music: `procedural`, or `neural` (ACE-Step 1.5, when installed).
-    pub engine: String,
-    /// Neural music: the description (empty: made from the mood, genre and tempo).
-    pub prompt: String,
-    /// Instruments ▸ Custom: the `.sf2` file to use.
-    pub soundfont_path: String,
-    /// The GeneralUser GS licence and download confirmation is showing.
-    pub confirm_soundfont: bool,
-    /// The running GeneralUser GS download.
-    pub soundfont_job: Option<u64>,
-    /// The preview being rendered.
-    pub preview_job: Option<u64>,
-    /// The neural generation running.
-    pub neural_job: Option<u64>,
-    /// A preview is playing.
-    pub previewing: bool,
-    #[serde(skip)]
-    cache: Cache,
-}
-
-/// What the panel read from the session (refreshed when stale).
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Cache {
-    /// `music.suggest` for (mood, genre, energy, length).
-    suggest_key: String,
-    styles: Vec<StyleRow>,
-    /// `music.soundfonts`.
-    fonts: Option<Value>,
-    /// Whether the ACE-Step model is installed (and this build runs it).
-    neural: Option<bool>,
-    /// When the playing preview ends.
-    preview_ends: Option<web_time::Instant>,
-}
-
-/// One style that fits the brief.
-#[derive(Clone, Debug, PartialEq)]
-struct StyleRow {
-    mood: String,
-    genre: String,
-    bpm: f64,
-    energy: f64,
-    feel: String,
-    uses: String,
-}
-
-impl Default for GenerateAudioDraft {
-    fn default() -> Self {
-        Self {
-            kind: Kind::Whoosh.id().into(),
-            seconds: Kind::Whoosh.default_seconds(),
-            intensity: 0.7,
-            mood: Mood::Epic.id().into(),
-            key: "A".into(),
-            bpm: 96.0,
-            seed: None,
-            genre: String::new(),
-            stems: false,
-            levels: [0.0; 4],
-            muted: [false; 4],
-            engine: ENGINE_PROCEDURAL.into(),
-            prompt: String::new(),
-            soundfont_path: String::new(),
-            confirm_soundfont: false,
-            soundfont_job: None,
-            preview_job: None,
-            neural_job: None,
-            previewing: false,
-            cache: Cache::default(),
-        }
-    }
-}
-
-impl GenerateAudioDraft {
-    fn kind(&self) -> Kind {
-        Kind::from_id(&self.kind).unwrap_or(Kind::Whoosh)
-    }
-
-    fn mood(&self) -> Mood {
-        Mood::from_id(&self.mood).unwrap_or(Mood::Epic)
-    }
-
-    fn genre(&self) -> Option<Genre> {
-        Genre::ALL.into_iter().find(|g| g.id() == self.genre)
-    }
-
-    /// The `audio.generate` parameters (placed at the playhead).
-    pub fn params(&self) -> Value {
-        let k = self.kind();
-        if k == Kind::Music {
-            return self.music_params();
-        }
-        let mut p = json!({"kind": k.id(), "duration": self.seconds.clamp(0.1, k.max_seconds()), "intensity": self.intensity.clamp(0.0, 1.0)});
-        if k == Kind::Drone {
-            p["key"] = json!(self.key);
-        }
-        if let Some(seed) = self.seed {
-            p["seed"] = json!(seed);
-        }
-        p
-    }
-
-    /// The music's `audio.generate` parameters (`music.preview` takes the same, without stems).
-    pub fn music_params(&self) -> Value {
-        let mut p = json!({
-            "kind": "music",
-            "duration": finite(self.seconds, 30.0).clamp(0.1, Kind::Music.max_seconds()),
-            "energy": finite(self.intensity, 0.7).clamp(0.0, 1.0),
-            "mood": self.mood().id(),
-            "key": self.key,
-            "bpm": finite(self.bpm, 96.0).clamp(40.0, 200.0),
-        });
-        if let Some(g) = self.genre() {
-            p["genre"] = json!(g.id());
-        }
-        let mut levels = serde_json::Map::new();
-        let mut mute = Vec::new();
-        for (i, s) in Stem::ALL.iter().enumerate() {
-            if self.muted.get(i).copied().unwrap_or(false) {
-                mute.push(json!(s.id()));
-            } else if let Some(db) = self.levels.get(i).copied().filter(|d| d.is_finite() && d.abs() > 1e-9) {
-                levels.insert(s.id().into(), json!(db.clamp(*LEVEL_DB.start(), *LEVEL_DB.end())));
-            }
-        }
-        if !levels.is_empty() {
-            p["levels"] = Value::Object(levels);
-        }
-        if !mute.is_empty() {
-            p["mute"] = json!(mute);
-        }
-        if self.stems {
-            p["stems"] = json!(true);
-        }
-        if let Some(seed) = self.seed {
-            p["seed"] = json!(seed);
-        }
-        p
-    }
-
-    /// The `music.preview` parameters.
-    pub fn preview_params(&self) -> Value {
-        let mut p = self.music_params();
-        if let Some(o) = p.as_object_mut() {
-            o.remove("stems");
-            o.remove("kind");
-        }
-        p
-    }
-
-    /// The `music.generateNeural` description: the prompt, else made from the mood and genre.
-    pub fn neural_prompt(&self) -> String {
-        let p = self.prompt.trim();
-        if !p.is_empty() {
-            return p.to_string();
-        }
-        let style = Style::of(self.mood(), self.genre());
-        format!(
-            "{} {} instrumental, {}, {:.0} BPM",
-            self.mood().name().to_lowercase(),
-            style.genre.name().to_lowercase(),
-            style.feel,
-            self.bpm.clamp(40.0, 200.0)
-        )
-    }
-}
-
-fn finite(x: f64, or: f64) -> f64 {
-    if x.is_finite() { x } else { or }
-}
 
 fn kind_name(k: Kind) -> &'static str {
     match k {
@@ -295,16 +92,6 @@ fn stem_name(s: Stem) -> &'static str {
     }
 }
 
-/// A music mood's name, translated.
-fn mood_name(m: Mood) -> &'static str {
-    crate::i18n::t(m.name())
-}
-
-/// A music genre's name, translated ("Pop" is also a text animation and a sound effect).
-fn genre_name(g: Genre) -> &'static str {
-    crate::i18n::tr_ctx("music genre", g.name())
-}
-
 /// What the panel asked for this frame (run after the widgets, when the draft is not borrowed).
 enum Action {
     Add,
@@ -315,148 +102,33 @@ enum Action {
     CancelJob(u64),
 }
 
-/// `(fraction, status)` of job `id`.
-fn job_progress(app: &FilmcraftApp, id: u64) -> Option<(f32, String)> {
-    app.session
-        .jobs
-        .iter()
-        .find(|j| j.id == id)
-        .map(|j| (j.progress.fraction(), j.progress.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()))
-}
-
-/// State of job `id`: `None` while running, else its result.
-fn job_outcome(app: &FilmcraftApp, id: u64) -> Option<Result<(), String>> {
-    use std::sync::atomic::Ordering;
-    let Some(j) = app.session.jobs.iter().find(|j| j.id == id) else { return Some(Err(tl!("the job disappeared").into())) };
-    if !j.progress.finished.load(Ordering::Relaxed) {
-        return None;
-    }
-    Some(match &*j.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
-        Some(Ok(_)) => Ok(()),
-        Some(Err(e)) => Err(e.clone()),
-        None => Err(tl!("the job stopped").into()),
-    })
-}
-
-/// Follow the panel's jobs: play a preview when it is ready, report downloads and generations.
+/// Follow the panel's jobs ([`model::poll_jobs`]): play a preview when it is ready, report
+/// downloads and generations.
 fn poll(app: &mut FilmcraftApp) {
-    if let Some(job) = app.ui.generate_audio.preview_job
-        && let Some(done) = job_outcome(app, job)
-    {
-        app.ui.generate_audio.preview_job = None;
-        match app.session.music_preview.outcome(job) {
-            Some(Ok(p)) => {
-                let what = tlf!(
-                    "{mood} {genre} · seed {seed} · {instruments}",
-                    mood = mood_name(p.track.plan.mood),
-                    genre = genre_name(p.track.plan.genre),
-                    seed = p.request.seed,
-                    instruments = p.track.instruments
-                );
-                play(app, &what, p.warning.clone());
-            }
-            Some(Err(e)) => app.ui.status = tlf!("Music preview: {e}", e),
-            None => {
-                if let Err(e) = done {
-                    app.ui.status = tlf!("Music preview: {e}", e);
-                }
-            }
-        }
+    for event in model::poll_jobs(&app.session, &mut app.ui.generate_audio) {
+        apply(app, event);
     }
-    if let Some(job) = app.ui.generate_audio.soundfont_job
-        && let Some(r) = job_outcome(app, job)
-    {
-        app.ui.generate_audio.soundfont_job = None;
-        app.ui.generate_audio.cache.fonts = None;
-        app.ui.status = match r {
-            Ok(()) => tl!("GeneralUser GS installed: music now plays on it").into(),
-            Err(e) => tlf!("GeneralUser GS download failed: {e}", e),
-        };
-    }
-    if let Some(job) = app.ui.generate_audio.neural_job
-        && let Some(r) = job_outcome(app, job)
-    {
-        app.ui.generate_audio.neural_job = None;
-        app.ui.status = match r {
-            Ok(()) => tl!("Neural music placed").into(),
-            Err(e) => tlf!("Neural music: {e}", e),
-        };
-    }
-    let d = &mut app.ui.generate_audio;
-    if d.previewing && d.cache.preview_ends.is_some_and(|t| web_time::Instant::now() >= t) {
-        d.previewing = false;
-        d.cache.preview_ends = None;
-    }
+    model::end_preview_if_over(&mut app.ui.generate_audio);
 }
 
-/// Play the latest preview and say what it is.
-fn play(app: &mut FilmcraftApp, what: &str, warning: Option<String>) {
-    match app.play_music_preview() {
-        Ok(secs) => {
-            app.ui.generate_audio.previewing = true;
-            let len = std::time::Duration::try_from_secs_f64(if secs.is_finite() { secs.clamp(0.0, 3600.0) } else { 0.0 }).unwrap_or_default();
-            app.ui.generate_audio.cache.preview_ends = Some(web_time::Instant::now() + len);
-            app.ui.status = tlf!("Playing {what}", what);
+/// Do what the model asked: say something, or play the latest preview and say what it is.
+fn apply(app: &mut FilmcraftApp, event: Event) {
+    match event {
+        Event::Status(status) => app.ui.status = status,
+        Event::Play { what, warning } => {
+            let played = app.play_music_preview();
+            app.ui.status = model::played(&mut app.ui.generate_audio, played, &what, warning);
         }
-        Err(e) => {
-            app.ui.generate_audio.previewing = false;
-            app.ui.status = tlf!("Preview ready ({what}) — {e}", what, e);
-        }
-    }
-    if let Some(w) = warning {
-        app.ui.status = format!("{} · {w}", app.ui.status);
-    }
-}
-
-/// Refresh what the music section shows from the session (cheap: only what is stale).
-fn refresh(app: &mut FilmcraftApp) {
-    let d = &app.ui.generate_audio;
-    if d.kind() != Kind::Music {
-        return;
-    }
-    let key = format!("{}|{}|{:.2}|{:.1}", d.mood, d.genre, d.intensity, d.seconds);
-    if d.cache.suggest_key != key {
-        let mut q = json!({"mood": d.mood().id(), "duration": finite(d.seconds, 30.0).clamp(1.0, Kind::Music.max_seconds()), "count": STYLES_SHOWN, "energy": finite(d.intensity, 0.7).clamp(0.0, 1.0)});
-        if let Some(g) = d.genre() {
-            q["genre"] = json!(g.id());
-        }
-        let styles = app
-            .session
-            .execute("music.suggest", q)
-            .ok()
-            .and_then(|r| r["suggestions"].as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .map(|s| StyleRow {
-                mood: s["style"]["mood"].as_str().unwrap_or_default().to_string(),
-                genre: s["style"]["genre"].as_str().unwrap_or_default().to_string(),
-                bpm: s["style"]["bpm"]["usual"].as_f64().unwrap_or(96.0),
-                energy: s["style"]["energy"].as_f64().unwrap_or(0.6),
-                feel: s["style"]["feel"].as_str().unwrap_or_default().to_string(),
-                uses: s["style"]["useCases"].as_array().map(|u| u.iter().filter_map(Value::as_str).take(3).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
-            })
-            .collect();
-        let c = &mut app.ui.generate_audio.cache;
-        c.suggest_key = key;
-        c.styles = styles;
-    }
-    if app.ui.generate_audio.cache.fonts.is_none() {
-        app.ui.generate_audio.cache.fonts = app.session.execute("music.soundfonts", json!({})).ok();
-    }
-    if app.ui.generate_audio.cache.neural.is_none() {
-        let installed = filmcraft_engine::music_neural::available()
-            && filmcraft_engine::music_neural::models_json().as_array().is_some_and(|m| m.iter().any(|x| x["installed"] == json!(true)));
-        app.ui.generate_audio.cache.neural = Some(installed);
     }
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     poll(app);
-    refresh(app);
+    model::refresh(&mut app.session, &mut app.ui.generate_audio);
     let t = app.tokens;
     ui.painter().rect_filled(rect, 0.0, t.panel_bg);
     let has_seq = app.session.active_sequence().is_some();
-    let progress = |id: Option<u64>| id.and_then(|j| job_progress(app, j));
+    let progress = |id: Option<u64>| id.and_then(|j| model::job_progress(&app.session, j));
     let (font_dl, preview_busy, neural_busy) =
         (progress(app.ui.generate_audio.soundfont_job), app.ui.generate_audio.preview_job, progress(app.ui.generate_audio.neural_job));
     let mut actions: Vec<Action> = Vec::new();
@@ -475,10 +147,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         let kind = d.kind();
         let cb = egui::ComboBox::from_id_salt("generate-audio-kind").selected_text(kind_name(kind)).width(w).show_ui(ui, |ui| {
             for k in Kind::ALL {
-                if ui.selectable_label(k == kind, kind_name(k)).on_hover_text(kind_hint(k)).clicked() && k != kind {
-                    d.kind = k.id().into();
-                    d.seconds = k.default_seconds();
-                    d.seed = None;
+                if ui.selectable_label(k == kind, kind_name(k)).on_hover_text(kind_hint(k)).clicked() {
+                    d.choose_kind(k);
                 }
             }
         });
@@ -508,7 +178,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             let b = ui.button(tl!("New variation"));
             auto.add("generateAudio.variation", visible(ui, b.rect), tl!("New variation"));
             if b.clicked() {
-                d.seed = Some(next_seed(d.seed));
+                d.new_variation();
             }
             let note = match d.seed {
                 Some(s) => tlf!("variation {n}", n = s),
@@ -518,7 +188,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         });
     });
     // footer: Add at playhead
-    let neural = d.kind() == Kind::Music && d.engine == ENGINE_NEURAL && d.cache.neural == Some(true);
+    let neural = d.neural_active();
     let fy = rect.max.y - FOOTER_H + 10.0;
     let r = Rect::from_min_size(pos2(rect.min.x + PAD, fy), egui::vec2(rect.width() - PAD * 2.0, 28.0));
     let text = if neural { tl!("Generate and add at playhead") } else { tl!("Add at playhead") };
@@ -567,7 +237,7 @@ fn music_section(
         ui.label(egui::RichText::new(text).color(t.text).size(12.5).strong());
         ui.add_space(2.0);
     };
-    let neural_installed = d.cache.neural == Some(true);
+    let neural_installed = d.neural_installed();
     if neural_installed {
         ui.add_space(10.0);
         label(ui, tl!("Engine"));
@@ -588,12 +258,8 @@ fn music_section(
     let current = d.mood();
     let cb = egui::ComboBox::from_id_salt("generate-audio-mood").selected_text(mood_name(current)).width(w).show_ui(ui, |ui| {
         for m in Mood::ALL {
-            if ui.selectable_label(m == current, mood_name(m)).clicked() && m != current {
-                d.mood = m.id().into();
-                let s = Style::of(m, d.genre());
-                d.bpm = s.bpm.1;
-                d.intensity = s.energy;
-                d.seed = None;
+            if ui.selectable_label(m == current, mood_name(m)).clicked() {
+                d.choose_mood(m);
             }
         }
     });
@@ -604,14 +270,11 @@ fn music_section(
     let gname = g.map_or_else(|| tlf!("Any ({genre})", genre = genre_name(Style::of(d.mood(), None).genre)), |g| genre_name(g).to_string());
     let cb = egui::ComboBox::from_id_salt("generate-audio-genre").selected_text(gname).width(w).show_ui(ui, |ui| {
         if ui.selectable_label(g.is_none(), tl!("Any (the mood's usual)")).clicked() {
-            d.genre.clear();
+            d.choose_genre(None);
         }
         for x in Genre::ALL {
-            if ui.selectable_label(g == Some(x), genre_name(x)).clicked() && g != Some(x) {
-                d.genre = x.id().into();
-                let s = Style::of(d.mood(), Some(x));
-                d.bpm = s.bpm.1;
-                d.seed = None;
+            if ui.selectable_label(g == Some(x), genre_name(x)).clicked() {
+                d.choose_genre(Some(x));
             }
         }
     });
@@ -622,7 +285,7 @@ fn music_section(
         label(ui, tl!("Styles that fit"));
         let rows = d.cache.styles.clone();
         for (i, s) in rows.iter().enumerate() {
-            let chosen = s.mood == d.mood && (d.genre == s.genre || (d.genre.is_empty() && i == 0));
+            let chosen = d.is_chosen_style(i, s);
             let mood = Mood::from_id(&s.mood).map_or_else(|| cap(&s.mood), |m| mood_name(m).to_string());
             let genre = Genre::parse(&s.genre).map_or_else(|| s.genre.clone(), |g| genre_name(g).to_string());
             let title = format!("{mood} · {genre} · {:.0} BPM", s.bpm);
@@ -630,11 +293,7 @@ fn music_section(
             ui.label(egui::RichText::new(format!("{} — {}", s.feel, s.uses)).color(t.text_faint).size(10.5));
             auto.add(&format!("generateAudio.style.{}", i + 1), visible(ui, r.rect), &tlf!("Style {n}", n = i + 1));
             if r.clicked() {
-                d.mood = s.mood.clone();
-                d.genre = s.genre.clone();
-                d.bpm = s.bpm;
-                d.intensity = s.energy;
-                d.seed = None;
+                d.choose_style(s);
             }
         }
     }
@@ -646,9 +305,8 @@ fn music_section(
     auto.add("generateAudio.intensity", visible(ui, s.rect), tl!("Energy"));
     ui.add_space(8.0);
     label(ui, tl!("Length"));
-    let max = if neural { 240.0 } else { Kind::Music.max_seconds() };
-    let min = if neural { 5.0 } else { 0.2 };
-    let s = ui.add(egui::Slider::new(&mut d.seconds, min..=max).logarithmic(true).max_decimals(1).suffix(" s"));
+    let range = if neural { NEURAL_SECONDS } else { 0.2..=Kind::Music.max_seconds() };
+    let s = ui.add(egui::Slider::new(&mut d.seconds, range).logarithmic(true).max_decimals(1).suffix(" s"));
     auto.add("generateAudio.length", visible(ui, s.rect), tl!("Length"));
     ui.add_space(8.0);
     label(ui, tl!("Tempo"));
@@ -695,7 +353,7 @@ fn music_section(
         let b = ui.add_enabled(!busy, egui::Button::new(tl!("Regenerate")));
         auto.add("generateAudio.regenerate", visible(ui, b.rect), tl!("Regenerate"));
         if b.clicked() {
-            d.seed = Some(next_seed(d.seed));
+            d.new_variation();
             actions.push(Action::Preview);
         }
         let note = match d.seed {
@@ -860,6 +518,8 @@ fn instruments(
     });
 }
 
+/// `s` with its first letter in capitals (a mood id the taxonomy does not know, as the engine
+/// gave it).
 fn cap(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
@@ -867,167 +527,23 @@ fn cap(s: &str) -> String {
 
 fn run(app: &mut FilmcraftApp, a: Action) {
     match a {
-        Action::Add => add(app),
+        Action::Add => app.ui.status = model::add(&mut app.session, &mut app.ui.generate_audio),
         Action::Preview => {
             app.stop_music_preview();
-            app.ui.generate_audio.previewing = false;
-            let p = app.ui.generate_audio.preview_params();
-            match app.session.execute("music.preview", p) {
-                Ok(r) => {
-                    // what is heard is what Add places
-                    if let Some(seed) = r["seed"].as_u64() {
-                        app.ui.generate_audio.seed = Some(seed);
-                    }
-                    match r["job"].as_u64() {
-                        Some(job) => {
-                            app.ui.generate_audio.preview_job = Some(job);
-                            app.ui.status = tl!("Rendering the music preview…").into();
-                        }
-                        None => {
-                            let what = tlf!(
-                                "{mood} {genre} · seed {seed}",
-                                mood = r["taxonomy"]["mood"].as_str().unwrap_or(""),
-                                genre = r["taxonomy"]["genre"].as_str().unwrap_or(""),
-                                seed = r["seed"]
-                            );
-                            play(app, &what, r["warning"].as_str().map(str::to_string));
-                        }
-                    }
-                }
-                Err(e) => app.ui.status = e.to_string(),
-            }
+            let event = model::preview(&mut app.session, &mut app.ui.generate_audio);
+            apply(app, event);
         }
         Action::StopPreview => {
             app.stop_music_preview();
-            app.ui.generate_audio.previewing = false;
-            app.ui.generate_audio.cache.preview_ends = None;
+            model::stop_preview(&mut app.ui.generate_audio);
         }
-        Action::UseSoundfont(c) => {
-            app.ui.status = match app.session.execute("music.useSoundfont", json!({"soundfont": c})) {
-                Ok(r) => tlf!("Music plays on {name}", name = r["active"]["name"].as_str().unwrap_or(tl!("the chosen instruments"))),
-                Err(e) => e.to_string(),
-            };
-            app.ui.generate_audio.cache.fonts = None;
-        }
-        Action::DownloadSoundfont => {
-            app.ui.generate_audio.confirm_soundfont = false;
-            match app.session.execute("music.downloadSoundfont", json!({"consent": true})) {
-                Ok(r) => {
-                    app.ui.generate_audio.soundfont_job = r["job"].as_u64();
-                    if r["job"].is_null() {
-                        app.ui.generate_audio.cache.fonts = None;
-                    }
-                    app.ui.status = tl!("Downloading GeneralUser GS…").into();
-                }
-                Err(e) => app.ui.status = e.to_string(),
-            }
-        }
-        Action::CancelJob(id) => {
-            if let Some(j) = app.session.jobs.iter().find(|j| j.id == id) {
-                j.progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
+        Action::UseSoundfont(c) => app.ui.status = model::use_soundfont(&mut app.session, &mut app.ui.generate_audio, &c),
+        Action::DownloadSoundfont => app.ui.status = model::download_soundfont(&mut app.session, &mut app.ui.generate_audio),
+        Action::CancelJob(id) => model::cancel_job(&app.session, id),
     }
-}
-
-/// Add at playhead: the cue (music: what was previewed, or ACE-Step in the background).
-fn add(app: &mut FilmcraftApp) {
-    let d = &app.ui.generate_audio;
-    if d.kind() == Kind::Music && d.engine == ENGINE_NEURAL && d.cache.neural == Some(true) {
-        let mut p = json!({"prompt": d.neural_prompt(), "seconds": finite(d.seconds, 30.0).clamp(5.0, 240.0), "bpm": finite(d.bpm, 96.0).clamp(40.0, 200.0).round(), "atTime": app.session.playhead().0});
-        if let Some(seed) = d.seed {
-            p["seed"] = json!(seed);
-        }
-        match app.session.execute("music.generateNeural", p) {
-            Ok(r) => {
-                app.ui.generate_audio.neural_job = r["job"].as_u64();
-                app.ui.status = tl!("Generating music with ACE-Step…").into();
-            }
-            Err(e) => app.ui.status = e.to_string(),
-        }
-        return;
-    }
-    let p = d.params();
-    app.ui.status = match app.session.execute("audio.generate", p) {
-        Ok(r) => {
-            let what = r["path"].as_str().and_then(|p| std::path::Path::new(p).file_stem()).map_or(tl!("the cue").into(), |s| s.to_string_lossy().into_owned());
-            let stems = r["stems"].as_array().map_or(0, Vec::len);
-            if stems > 0 {
-                tlf!("Added {what} as {stems} stems", what, stems)
-            } else {
-                tlf!("Added {what} on {track}", what, track = r["track"].as_str().unwrap_or(tl!("an audio track")))
-            }
-        }
-        Err(e) => e.to_string(),
-    };
-}
-
-/// A seed different from `prev`, from the clock (a splitmix step so close times differ widely).
-fn next_seed(prev: Option<u64>) -> u64 {
-    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-    let mut z = now ^ prev.unwrap_or(0).wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    (z ^ (z >> 31)) % 1_000_000
 }
 
 /// The part of `r` the scroll area shows (what a click can reach).
 fn visible(ui: &egui::Ui, r: Rect) -> Rect {
     r.intersect(ui.clip_rect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn params_carry_only_what_the_kind_uses() {
-        let d = GenerateAudioDraft::default();
-        let p = d.params();
-        assert_eq!(p["kind"], "whoosh");
-        assert!(p.get("mood").is_none() && p.get("key").is_none() && p.get("seed").is_none());
-        let music = GenerateAudioDraft { kind: "music".into(), seconds: 5000.0, bpm: 999.0, seed: Some(7), ..Default::default() };
-        let p = music.params();
-        assert_eq!((p["mood"].as_str(), p["key"].as_str(), p["seed"].as_u64()), (Some("epic"), Some("A"), Some(7)));
-        assert_eq!(p["bpm"], 200.0, "hostile values are clamped");
-        assert_eq!(p["duration"], Kind::Music.max_seconds());
-        assert!(p.get("genre").is_none() && p.get("levels").is_none() && p.get("mute").is_none() && p.get("stems").is_none());
-        // an unknown kind (from a hand-edited state) falls back to a whoosh
-        assert_eq!(GenerateAudioDraft { kind: "laser".into(), ..Default::default() }.params()["kind"], "whoosh");
-    }
-
-    #[test]
-    fn music_params_carry_the_feel_and_the_stem_mix() {
-        let d = GenerateAudioDraft {
-            kind: "music".into(),
-            mood: "calm".into(),
-            genre: "piano".into(),
-            intensity: f64::NAN,
-            levels: [0.0, -6.0, 99.0, 0.0],
-            muted: [true, false, false, false],
-            stems: true,
-            ..Default::default()
-        };
-        let p = d.params();
-        assert_eq!(p["genre"], "piano");
-        assert_eq!(p["energy"], 0.7, "a non-number energy falls back");
-        assert_eq!(p["mute"], json!(["drums"]));
-        assert_eq!(p["levels"], json!({"bass": -6.0, "melody": 6.0}));
-        assert_eq!(p["stems"], true);
-        let q = d.preview_params();
-        assert!(q.get("stems").is_none() && q.get("kind").is_none());
-        assert_eq!(q["mute"], json!(["drums"]));
-        // an unknown genre or mood (hand-edited) is the mood's usual / epic
-        let odd = GenerateAudioDraft { kind: "music".into(), mood: "jazzy".into(), genre: "polka".into(), ..Default::default() };
-        assert_eq!(odd.params()["mood"], "epic");
-        assert!(odd.params().get("genre").is_none());
-        assert!(odd.neural_prompt().contains("epic cinematic"));
-        assert_eq!(GenerateAudioDraft { prompt: "  warm synthwave ".into(), ..Default::default() }.neural_prompt(), "warm synthwave");
-    }
-
-    #[test]
-    fn a_new_variation_differs() {
-        let a = next_seed(None);
-        assert_ne!(next_seed(Some(a)), a);
-    }
 }
