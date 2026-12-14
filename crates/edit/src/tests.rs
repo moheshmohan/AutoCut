@@ -835,7 +835,16 @@ fn speed_change_with_ripple_moves_sync_locked_captions() {
         let a = fx.put(v1, 0, 10, 0);
         let later = fx.put(v1, 10, 10, 0);
         let mut tr = CaptionTrack::new(TrackId(900), "c".into(), CaptionFormat::Subtitle);
-        tr.captions.push(Caption { id: ClipId(1), start: f(12), duration: f(2), text: "x".into(), speaker: None, cue_id: None, settings: String::new(), words: Vec::new() });
+        tr.captions.push(Caption {
+            id: ClipId(1),
+            start: f(12),
+            duration: f(2),
+            text: "x".into(),
+            speaker: None,
+            cue_id: None,
+            settings: String::new(),
+            words: Vec::new(),
+        });
         fx.seq.caption_tracks.push(tr);
         let mut n = fx.next;
         set_speed(&mut fx.seq, a, speed, false, true, &mut Fx::ctx(&mut n)).unwrap();
@@ -896,7 +905,16 @@ fn linked_speed_change_retimes_each_caption_with_its_own_clip() {
         let sound = fx.put(a1, 0, 14, 0);
         fx.put(a1, 14, 10, 0);
         let mut tr = CaptionTrack::new(TrackId(900), "c".into(), CaptionFormat::Subtitle);
-        tr.captions.push(Caption { id: ClipId(1), start: f(12), duration: f(2), text: "x".into(), speaker: None, cue_id: None, settings: String::new(), words: Vec::new() });
+        tr.captions.push(Caption {
+            id: ClipId(1),
+            start: f(12),
+            duration: f(2),
+            text: "x".into(),
+            speaker: None,
+            cue_id: None,
+            settings: String::new(),
+            words: Vec::new(),
+        });
         fx.seq.caption_tracks.push(tr);
         let group = if order { [sound, a] } else { [a, sound] };
         let mut n = fx.next;
