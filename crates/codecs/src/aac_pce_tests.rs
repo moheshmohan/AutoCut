@@ -74,10 +74,13 @@ fn a_pce_names_six_channels_whatever_the_sample_entry_says() {
     for entry in [2, 6] {
         let src = Mp4Source::open("pce.mp4", mp4(&pce, entry, &units)).unwrap();
         assert_eq!(src.info().audio_streams[0].channels, 6, "the PCE's six channels, not the sample entry's {entry}");
-        // Every channel is read, each holding its own tone, in the order the PCE names them.
+        // Every channel is read, each holding its own tone. The PCE is shaped like configuration 6
+        // (centre, front pair, side pair, LFE), so its channels come out in the WAV order (L R C
+        // LFE Ls Rs) the fork gives every AAC 5.1 stream (`aac_to_wav_order`).
         let b = src.audio(4096, 16_384, RATE).unwrap();
         assert_eq!(b.channels.len(), 6);
-        for (c, &hz) in b.channels.iter().zip(&TONES) {
+        let wav = [1, 2, 0, 5, 3, 4].map(|decoded| TONES[decoded]);
+        for (c, &hz) in b.channels.iter().zip(&wav) {
             assert!(level(c, hz) > 0.5, "the {hz} Hz channel is read (sample entry {entry})");
         }
     }
