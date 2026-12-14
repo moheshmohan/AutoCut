@@ -88,7 +88,8 @@ pub const INPUT_METER: u64 = u64::MAX - 1;
 
 /// Per-strip meter state, `strip id → [level, peak]` per channel (dBFS; 2 channels, or 6 for 5.1
 /// strips), fed by the playing mix ([`filmcraft_render::mixer::LiveMix`]) with fast attack and a
-/// 20 dB/s fall (peak holds 6 dB/s) while live, dropping within a quarter second after Stop. [`INPUT_METER`] holds the voice-over input.
+/// 20 dB/s fall (peak holds 6 dB/s) while live, dropping within a quarter second after Stop. [`INPUT_METER`] holds the voice-over input,
+/// whose peaks are posted here once a frame while it records (`voiceover::post_input_meter`).
 pub fn poll_meters(app: &mut FilmcraftApp, ui: &egui::Ui) -> HashMap<u64, Vec<[f32; 2]>> {
     let id = egui::Id::new("mixer-meters");
     let frame = ui.ctx().cumulative_frame_nr();
@@ -99,6 +100,8 @@ pub fn poll_meters(app: &mut FilmcraftApp, ui: &egui::Ui) -> HashMap<u64, Vec<[f
     // without an audio device, the loudness feed is what mixes the programme (and posts meters)
     super::meters::feed_loudness(app);
     let mut fresh: Vec<(u64, Vec<f32>)> = app.session.previews.live.take_meters().into_iter().map(|(k, v)| (k.0, v)).collect();
+    // while a voice-over records, the input's peaks since the last frame feed the input meter
+    filmcraft_engine::voiceover::post_input_meter(&mut app.session);
     let input = app.session.previews.live.take_input_meter();
     if !input.is_empty() {
         fresh.push((INPUT_METER, input));

@@ -95,7 +95,7 @@ they can wait for the re-home; under A they are worth doing by hand:
   effect's box and the Comment tool's click (AutoCut's own) as well.
 - **The Mixer's input meter while recording:** the cpal input measures `take_peaks`
   (`apps/filmcraft/src/audio_in.rs`), and the Mixer panel calls `voiceover::post_input_meter` each
-  frame (upstream `27352dd36`).
+  frame (upstream `27352dd36`). Done 14 December as AV352.
 - **The Clip Mismatch Warning dialog:** ask on the first clip into an empty sequence and pass
   `matchSequence` (upstream `83841fc74`); then the setting can be listed as wired.
 - **Font menus** call `filmcraft_text::picker_families` (upstream `05eae6e53`), and the per-frame

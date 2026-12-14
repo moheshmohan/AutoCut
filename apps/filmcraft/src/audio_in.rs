@@ -2,6 +2,8 @@
 //!
 //! The stream lives on its own thread (cpal streams are not `Send` on every backend); the
 //! callback de-interleaves into a shared planar buffer that the engine drains when recording stops.
+//! The Mixer's input meter reads the peaks of what arrived since its last look from that buffer
+//! ([`AudioInput::take_peaks`]), outside the realtime callback.
 
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -16,12 +18,30 @@ pub struct CpalIn {
     stop: Option<mpsc::Sender<()>>,
     worker: Option<std::thread::JoinHandle<()>>,
     error: Arc<Mutex<Option<String>>>,
+    /// Frames at the start of `buf` already measured by [`AudioInput::take_peaks`].
+    metered: usize,
 }
 
 impl CpalIn {
     pub fn new(host: &str) -> Self {
-        Self { host: host.to_string(), buf: Arc::default(), stop: None, worker: None, error: Arc::default() }
+        Self { host: host.to_string(), buf: Arc::default(), stop: None, worker: None, error: Arc::default(), metered: 0 }
     }
+}
+
+/// At most this many trailing frames are measured per meter look (2 s at 48 kHz), so a meter that
+/// was not looked at for a while does not scan the whole take.
+const PEAK_WINDOW: usize = 96_000;
+
+/// The peak level per channel of the frames of `buf` from `from` on (only the last
+/// [`PEAK_WINDOW`] of them), and the new measured position; no peaks when nothing new arrived.
+fn peaks(buf: &[Vec<f32>], from: usize) -> (Vec<f32>, usize) {
+    let len = buf.first().map_or(0, Vec::len);
+    let start = from.max(len.saturating_sub(PEAK_WINDOW));
+    if start >= len {
+        return (Vec::new(), len);
+    }
+    let peaks = buf.iter().map(|c| c.get(start..).unwrap_or_default().iter().fold(0f32, |m, s| m.max(s.abs()))).collect();
+    (peaks, len)
 }
 
 fn host(name: &str) -> cpal::Host {
@@ -114,6 +134,7 @@ impl AudioInput for CpalIn {
     fn start(&mut self, name: &str, sample_rate: u32) -> Result<InputFormat, String> {
         self.stop();
         lock(&self.buf).clear();
+        self.metered = 0;
         *lock(&self.error) = None;
         let (host_name, name) = (self.host.clone(), name.to_string());
         let buf = self.buf.clone();
@@ -188,6 +209,8 @@ impl AudioInput for CpalIn {
     }
     fn read(&mut self, frames: usize) -> Vec<Vec<f32>> {
         let mut b = lock(&self.buf);
+        // the frames read leave the buffer: the measured position moves back with them
+        self.metered = self.metered.saturating_sub(b.first().map_or(0, |c| frames.min(c.len())));
         b.iter_mut()
             .map(|c| {
                 let n = frames.min(c.len());
@@ -195,8 +218,14 @@ impl AudioInput for CpalIn {
             })
             .collect()
     }
+    fn take_peaks(&mut self) -> Vec<f32> {
+        let (p, metered) = peaks(&lock(&self.buf), self.metered);
+        self.metered = metered;
+        p
+    }
     fn discard(&mut self) {
         lock(&self.buf).iter_mut().for_each(Vec::clear);
+        self.metered = 0;
     }
     fn error(&self) -> Option<String> {
         lock(&self.error).clone()
@@ -239,6 +268,42 @@ mod tests {
         assert_eq!(data[1], [0.0, 0.0]);
         assert_eq!(data[0][0], -1.0);
         assert!(lock(&error).is_none());
+    }
+
+    #[test]
+    fn peaks_measure_only_new_frames_and_stop_when_nothing_arrives() {
+        let buf = vec![vec![0.1, -0.8, 0.2], vec![0.0, 0.3, -0.4]];
+        let (p, at) = peaks(&buf, 0);
+        assert_eq!((p, at), (vec![0.8, 0.4], 3));
+        assert_eq!(peaks(&buf, 3), (Vec::new(), 3), "nothing new: no peaks");
+        assert_eq!(peaks(&buf, 2).0, [0.2, 0.4], "only frames from the measured position");
+        assert_eq!(peaks(&buf, 9), (Vec::new(), 3), "a position past the end (the buffer was reset) starts over at its end");
+        assert_eq!(peaks(&[], 5), (Vec::new(), 0));
+        let long = vec![[vec![1.0], vec![0.25; PEAK_WINDOW]].concat()];
+        assert_eq!(peaks(&long, 0).0, [0.25], "only the trailing window is scanned");
+        // a shorter second channel (a buffer being reset) has no frames there: no peak, no panic
+        assert_eq!(peaks(&[vec![0.5, 0.5, 0.5], vec![0.9]], 2).0, [0.5, 0.0]);
+    }
+
+    #[test]
+    fn take_peaks_follows_what_arrives_and_what_is_read() {
+        // the cpal input without a device: frames arrive through the stream callback's `append`
+        let mut input = CpalIn::new("");
+        assert!(input.take_peaks().is_empty(), "nothing captured yet");
+        append(&[0.5_f32, -0.25, 0.1, 0.0], 2, &input.buf, &input.error);
+        assert_eq!(input.take_peaks(), [0.5, 0.25]);
+        assert!(input.take_peaks().is_empty(), "nothing new since the last look");
+        append(&[-0.2_f32, 0.6], 2, &input.buf, &input.error);
+        assert_eq!(input.take_peaks(), [0.2, 0.6], "only what arrived since");
+        // the recorder drains two frames: the next look still sees only new frames
+        assert_eq!(input.read(2), [vec![0.5, 0.1], vec![-0.25, 0.0]]);
+        append(&[0.3_f32, 0.0], 2, &input.buf, &input.error);
+        assert_eq!(input.take_peaks(), [0.3, 0.0]);
+        // discarding starts over
+        input.discard();
+        assert!(input.take_peaks().is_empty());
+        append(&[0.05_f32, 0.05], 2, &input.buf, &input.error);
+        assert_eq!(input.take_peaks(), [0.05, 0.05]);
     }
 
     #[test]
