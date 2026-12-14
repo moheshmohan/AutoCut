@@ -8,15 +8,26 @@
 use std::sync::mpsc::{Sender, channel};
 
 use egui_kittest::Harness;
-use filmcraft_engine::Session;
 use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::{Value, json};
+
+use crate::support::{AppHarness, Drive, demo_session};
 
 struct Driver {
     harness: Harness<'static, FilmcraftApp>,
     tx: Sender<ControlRequest>,
     snapshots: Option<std::path::PathBuf>,
+}
+
+impl Drive for Driver {
+    fn harness(&mut self) -> &mut AppHarness {
+        &mut self.harness
+    }
+
+    fn sender(&self) -> &Sender<ControlRequest> {
+        &self.tx
+    }
 }
 
 // ---- the Edit Marker dialog, custom colours and the Markers panel (upstream #1435) ----
@@ -992,8 +1003,7 @@ fn failed_native_picker_keeps_the_shared_color_editor_available() {
 
 impl Driver {
     fn demo() -> Self {
-        let mut session = Session::default();
-        session.execute("file.openDemoProject", json!({})).expect("demo project");
+        let session = demo_session();
         let (tx, rx) = channel();
         let app = FilmcraftApp::new(session).with_control(rx);
         let snapshots = std::env::var_os("FILMCRAFT_UI_SNAPSHOT_DIR").map(std::path::PathBuf::from);
@@ -1005,38 +1015,6 @@ impl Driver {
         let mut d = Driver { harness, tx, snapshots };
         d.frames(4);
         d
-    }
-
-    fn frames(&mut self, n: usize) {
-        for _ in 0..n {
-            let ctx = self.harness.ctx.clone();
-            let mut raw = std::mem::take(self.harness.input_mut());
-            eframe::App::raw_input_hook(self.harness.state_mut(), &ctx, &mut raw);
-            *self.harness.input_mut() = raw;
-            self.harness.step();
-        }
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> Value {
-        let (req, reply) = ControlRequest::new(method, params.clone());
-        self.tx.send(req).unwrap();
-        for _ in 0..600 {
-            self.frames(1);
-            if let Ok(v) = reply.try_recv() {
-                return v;
-            }
-        }
-        panic!("no reply to {method} {params}");
-    }
-
-    fn ok(&mut self, method: &str, params: Value) -> Value {
-        let v = self.call(method, params.clone());
-        assert_eq!(v["ok"], json!(true), "{method} {params} failed: {v}");
-        v["result"].clone()
-    }
-
-    fn exec(&mut self, command: &str, params: Value) -> Value {
-        self.ok("engine.execute", json!({"command": command, "params": params}))
     }
 
     fn click(&mut self, id: &str) {
@@ -1083,10 +1061,6 @@ impl Driver {
             self.ok("ui.type", json!({"text":text}));
         }
         self.frames(2);
-    }
-
-    fn app(&mut self) -> &mut FilmcraftApp {
-        self.harness.state_mut()
     }
 
     /// (video, audio, submix) track names of the active sequence, lowest first.
@@ -1157,11 +1131,6 @@ impl Driver {
             self.frames(1);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-    }
-
-    fn ids(&mut self, prefix: &str) -> Vec<String> {
-        let v = self.ok("ui.elements", json!({"prefix": prefix}));
-        v.as_array().unwrap().iter().filter_map(|e| e["id"].as_str().map(str::to_string)).collect()
     }
 }
 

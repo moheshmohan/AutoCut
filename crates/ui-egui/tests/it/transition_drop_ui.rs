@@ -6,24 +6,17 @@ use filmcraft_project::TrackKind;
 use filmcraft_ui_egui::FilmcraftApp;
 use serde_json::json;
 
-fn step(h: &mut Harness<'static, FilmcraftApp>) {
-    let ctx = h.ctx.clone();
-    let mut raw = std::mem::take(h.input_mut());
-    eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut raw);
-    *h.input_mut() = raw;
-    ctx.request_repaint();
-    h.step();
-}
+use crate::support::step_repaint;
 
 fn pointer(h: &mut Harness<'static, FilmcraftApp>, pos: Pos2, pressed: Option<bool>) {
     h.input_mut().events.push(Event::PointerMoved(pos));
     if pressed == Some(true) {
-        step(h);
+        step_repaint(h);
     }
     if let Some(pressed) = pressed {
         h.input_mut().events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
     }
-    step(h);
+    step_repaint(h);
 }
 
 fn rect(h: &Harness<'static, FilmcraftApp>, id: &str) -> Rect {
@@ -49,13 +42,13 @@ fn harness(effect: &str) -> Harness<'static, FilmcraftApp> {
     }
     let mut h = builder.build_eframe(move |_cc| app);
     for _ in 0..4 {
-        step(&mut h);
+        step_repaint(&mut h);
     }
     // Opening the new sequence restores its own view; set the test zoom after that initial fit.
     h.state_mut().ui.timeline.pps = 60.0;
     h.state_mut().ui.timeline.target_pps = 60.0;
     h.state_mut().ui.timeline.fit_pending = false;
-    step(&mut h);
+    step_repaint(&mut h);
     h
 }
 
@@ -106,7 +99,7 @@ fn transition_drag_previews_both_edges_of_short_clips_and_commits_that_span() {
         assert_eq!((applied.start, applied.duration, applied.from, applied.to), (planned.start, planned.duration, planned.from, planned.to));
         h.state_mut().session.execute("edit.undo", json!({})).unwrap();
         assert_eq!(h.state().session.project.to_json(), before);
-        step(&mut h);
+        step_repaint(&mut h);
         assert!(!h.state().auto.elements.iter().any(|e| e.id == "timeline.transitionDropPreview"));
     }
 }
@@ -121,7 +114,7 @@ fn incompatible_and_locked_tracks_do_not_offer_a_transition_preview() {
         if locked {
             let s = &mut h.state_mut().session;
             std::sync::Arc::make_mut(&mut s.project).sequence_mut(s.state.active_sequence.unwrap()).unwrap().track_mut(track).unwrap().locked = true;
-            step(&mut h);
+            step_repaint(&mut h);
         }
         let to = rect(&h, &format!("timeline.clip.{}", clip.0)).center();
         let from = rect(&h, "effects.item.cross_dissolve").center();

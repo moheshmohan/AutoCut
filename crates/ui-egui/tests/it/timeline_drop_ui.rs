@@ -9,14 +9,7 @@ use filmcraft_engine::Session;
 use filmcraft_ui_egui::FilmcraftApp;
 use serde_json::json;
 
-fn step(h: &mut Harness<'static, FilmcraftApp>) {
-    let ctx = h.ctx.clone();
-    let mut raw = std::mem::take(h.input_mut());
-    eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut raw);
-    *h.input_mut() = raw;
-    ctx.request_repaint();
-    h.step();
-}
+use crate::support::step_repaint;
 
 fn harness() -> Harness<'static, FilmcraftApp> {
     harness_at_display_scale(1.0)
@@ -29,14 +22,14 @@ fn harness_at_display_scale(scale: f32) -> Harness<'static, FilmcraftApp> {
     s.execute("file.newSequence", json!({"name":"Drop test","width":1280,"height":720,"fps":24})).unwrap();
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 980.0)).with_pixels_per_point(scale).build_eframe(move |_cc| FilmcraftApp::new(s));
     for _ in 0..4 {
-        step(&mut h);
+        step_repaint(&mut h);
     }
     h
 }
 
 fn pointer_to(h: &mut Harness<'static, FilmcraftApp>, pos: egui::Pos2) {
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    step(h);
+    step_repaint(h);
 }
 
 fn control_rect(h: &Harness<'static, FilmcraftApp>, id: &str) -> egui::Rect {
@@ -71,9 +64,9 @@ fn drop_on_row(h: &mut Harness<'static, FilmcraftApp>, row_control: &str, path: 
     let at = point_on_row(h, row_control);
     pointer_to(h, at);
     h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(path.to_path_buf())));
-    step(h);
+    step_repaint(h);
     h.input_mut().dropped_files.clear();
-    step(h);
+    step_repaint(h);
 }
 
 /// (video clips, audio clips) on the active sequence.
@@ -152,7 +145,7 @@ fn tone_dropped_on_a_video_row_goes_to_the_audio_track_without_error() {
 fn empty_harness() -> Harness<'static, FilmcraftApp> {
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 980.0)).build_eframe(move |_cc| FilmcraftApp::new(Session::default()));
     for _ in 0..4 {
-        step(&mut h);
+        step_repaint(&mut h);
     }
     h
 }
@@ -161,9 +154,9 @@ fn drop_on_empty_timeline(h: &mut Harness<'static, FilmcraftApp>, path: &Path) {
     let panel = control_rect(h, "panel.Timeline");
     pointer_to(h, panel.center());
     h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(path.to_path_buf())));
-    step(h);
+    step_repaint(h);
     h.input_mut().dropped_files.clear();
-    step(h);
+    step_repaint(h);
 }
 
 #[test]
@@ -189,9 +182,9 @@ fn stills_dropped_on_the_empty_timeline_follow_each_other_at_the_still_duration(
     for name in ["drop_empty_a.png", "drop_empty_b.png", "drop_empty_c.png"] {
         h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(still(name))));
     }
-    step(&mut h);
+    step_repaint(&mut h);
     h.input_mut().dropped_files.clear();
-    step(&mut h);
+    step_repaint(&mut h);
     assert_eq!(clip_counts(&h), (3, 0), "status: {}", h.state().ui.status);
     let q = h.state().session.active_sequence().unwrap();
     let mut spans: Vec<(i64, i64)> = q.video_tracks.iter().flat_map(|t| t.items.iter()).map(|i| (i.start.0, i.end().0)).collect();
@@ -227,9 +220,9 @@ fn several_files_dropped_together_are_placed_in_one_undo_step() {
     for name in ["drop_many_a.png", "drop_many_b.png", "drop_many_c.png"] {
         h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(still(name))));
     }
-    step(&mut h);
+    step_repaint(&mut h);
     h.input_mut().dropped_files.clear();
-    step(&mut h);
+    step_repaint(&mut h);
     assert_eq!(clip_counts(&h), (3, 0), "status: {}", h.state().ui.status);
     let spans: Vec<(i64, i64)> = {
         let q = h.state().session.active_sequence().unwrap();
@@ -246,25 +239,25 @@ fn float_panel(h: &mut Harness<'static, FilmcraftApp>, panel: &str, rect: [f32; 
     let ctx = h.ctx.clone();
     filmcraft_ui_egui::menus::invoke(h.state_mut(), &ctx, "window.floatPanel", json!({"panel": panel, "rect": rect})).unwrap();
     for _ in 0..4 {
-        step(h);
+        step_repaint(h);
     }
 }
 
 fn drop_at(h: &mut Harness<'static, FilmcraftApp>, pos: egui::Pos2, path: &Path) {
     pointer_to(h, pos);
     h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(path.to_path_buf())));
-    step(h);
+    step_repaint(h);
     h.input_mut().dropped_files.clear();
-    step(h);
+    step_repaint(h);
 }
 
 fn hover_at(h: &mut Harness<'static, FilmcraftApp>, pos: egui::Pos2) -> bool {
     pointer_to(h, pos);
     h.input_mut().hovered_files.push(Default::default());
-    step(h);
+    step_repaint(h);
     let preview = h.state().auto.elements.iter().any(|element| element.id == "timeline.fileDropPreview");
     h.input_mut().hovered_files.clear();
-    step(h);
+    step_repaint(h);
     preview
 }
 
@@ -274,7 +267,7 @@ fn floating_panel_blocks_os_drop_and_hover_but_uncovered_timeline_still_accepts(
         let mut h = harness();
         h.ctx.set_pixels_per_point(scale);
         for _ in 0..4 {
-            step(&mut h);
+            step_repaint(&mut h);
         }
         let at = point_on_row(&h, "timeline.track.V1.target");
         float_panel(&mut h, "Info", [at.x - 20.0, at.y - 60.0, 320.0, 200.0]);
@@ -321,7 +314,7 @@ fn offscreen_float_uses_rendered_clamp_and_maximized_timeline_ignores_hidden_flo
     assert_eq!(clip_counts(&h), (0, 0));
     h.state_mut().ui.keys.maximized = Some(filmcraft_ui_egui::dock::PanelKind::Timeline);
     for _ in 0..4 {
-        step(&mut h);
+        step_repaint(&mut h);
     }
     let at = point_on_row(&h, "timeline.track.V1.target");
     assert!(hover_at(&mut h, at));
@@ -340,19 +333,19 @@ fn os_cursor_hook_selects_destination_when_egui_pointer_has_no_motion() {
         viewport.inner_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 980.0)));
     }
     h.input_mut().hovered_files.push(Default::default());
-    step(&mut h);
+    step_repaint(&mut h);
     assert!(!h.state().auto.elements.iter().any(|element| element.id == "timeline.fileDropPreview"));
     h.input_mut().hovered_files.clear();
     h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(still("drop_os_hook_covered.png"))));
-    step(&mut h);
+    step_repaint(&mut h);
     h.input_mut().dropped_files.clear();
-    step(&mut h);
+    step_repaint(&mut h);
     assert_eq!(clip_counts(&h), (0, 0));
     h.state_mut().ui.floating.clear();
     h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(still("drop_os_hook_visible.png"))));
-    step(&mut h);
+    step_repaint(&mut h);
     h.input_mut().dropped_files.clear();
-    step(&mut h);
+    step_repaint(&mut h);
     assert_eq!(clip_counts(&h), (1, 0));
 }
 
@@ -372,12 +365,12 @@ fn os_cursor_hook_in_points_places_the_drop_on_a_2x_display() {
         viewport.inner_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 980.0)));
     }
     h.input_mut().hovered_files.push(Default::default());
-    step(&mut h);
+    step_repaint(&mut h);
     assert!(h.state().auto.elements.iter().any(|element| element.id == "timeline.fileDropPreview"), "the preview follows the cursor");
     h.input_mut().hovered_files.clear();
     h.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(still("drop_os_hook_points_2x.png"))));
-    step(&mut h);
+    step_repaint(&mut h);
     h.input_mut().dropped_files.clear();
-    step(&mut h);
+    step_repaint(&mut h);
     assert_eq!(clip_counts(&h), (1, 0), "the still is placed on V1 under the cursor");
 }

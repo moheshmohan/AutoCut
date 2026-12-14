@@ -90,6 +90,7 @@ mod showcase_ui;
 mod slip_monitor_ui;
 mod source_drag_ui;
 mod source_playback_ui;
+mod support;
 mod templates_ui;
 mod timecode_ui;
 mod timeline_drop_ui;

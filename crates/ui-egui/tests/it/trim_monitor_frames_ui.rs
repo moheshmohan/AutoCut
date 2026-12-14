@@ -16,9 +16,27 @@ use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::{Value, json};
 
+use crate::support::{AppHarness, Drive, demo_session};
+
 struct Driver {
     harness: Harness<'static, FilmcraftApp>,
     _tx: Sender<ControlRequest>,
+}
+
+impl Drive for Driver {
+    fn harness(&mut self) -> &mut AppHarness {
+        &mut self.harness
+    }
+
+    fn sender(&self) -> &Sender<ControlRequest> {
+        &self._tx
+    }
+
+    fn exec(&mut self, command: &str, params: Value) -> Value {
+        let v = self.harness.state_mut().session.execute(command, params.clone()).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
+        self.frames(1);
+        v
+    }
 }
 
 impl Driver {
@@ -29,22 +47,6 @@ impl Driver {
         let mut d = Driver { harness, _tx: tx };
         d.frames(4);
         d
-    }
-
-    fn frames(&mut self, n: usize) {
-        for _ in 0..n {
-            let ctx = self.harness.ctx.clone();
-            let mut raw = std::mem::take(self.harness.input_mut());
-            eframe::App::raw_input_hook(self.harness.state_mut(), &ctx, &mut raw);
-            *self.harness.input_mut() = raw;
-            self.harness.step();
-        }
-    }
-
-    fn exec(&mut self, command: &str, params: Value) -> Value {
-        let v = self.harness.state_mut().session.execute(command, params.clone()).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
-        self.frames(1);
-        v
     }
 
     /// The media frames the Trim Monitor's outgoing and incoming pictures should show now.
@@ -85,8 +87,7 @@ impl Driver {
 /// setup (a warm-up frame the razor's new revision replaces or cancels) are not the Trim Monitor's,
 /// and a cancelled job is only counted when its worker finishes it.
 fn demo_through_edit() -> (Driver, u64) {
-    let mut session = Session::default();
-    session.execute("file.openDemoProject", json!({})).expect("demo project");
+    let session = demo_session();
     let seq = session.active_sequence().expect("sequence");
     let it = seq.video_tracks[0].items.first().expect("a V1 clip").clone();
     let mid = it.start + Tick((it.end().0 - it.start.0) / 2);

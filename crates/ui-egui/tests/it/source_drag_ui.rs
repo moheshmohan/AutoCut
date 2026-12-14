@@ -4,14 +4,8 @@ use filmcraft_time::Tick;
 use filmcraft_ui_egui::FilmcraftApp;
 use serde_json::json;
 
-fn step(h: &mut Harness<'static, FilmcraftApp>) {
-    let ctx = h.ctx.clone();
-    let mut raw = std::mem::take(h.input_mut());
-    eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut raw);
-    *h.input_mut() = raw;
-    ctx.request_repaint(); // Direct engine edits in a harness do not wake the native event loop.
-    h.step();
-}
+use crate::support::step_repaint;
+
 fn harness(item: u64) -> Harness<'static, FilmcraftApp> {
     let mut s = Session::default();
     s.execute("file.openDemoProject", json!({})).unwrap();
@@ -19,19 +13,19 @@ fn harness(item: u64) -> Harness<'static, FilmcraftApp> {
     s.execute("source.open", json!({"item":item})).unwrap();
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 980.0)).build_eframe(move |_cc| FilmcraftApp::new(s));
     for _ in 0..4 {
-        step(&mut h);
+        step_repaint(&mut h);
     }
     h
 }
 fn pointer(h: &mut Harness<'static, FilmcraftApp>, pos: egui::Pos2, pressed: Option<bool>) {
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
     if pressed == Some(true) {
-        step(h); // Establish hover before pressing, as the live control-channel drag does.
+        step_repaint(h); // Establish hover before pressing, as the live control-channel drag does.
     }
     if let Some(pressed) = pressed {
         h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
     }
-    step(h);
+    step_repaint(h);
 }
 
 fn control_rect(h: &Harness<'static, FilmcraftApp>, id: &str) -> egui::Rect {
@@ -52,7 +46,7 @@ fn drag(h: &mut Harness<'static, FilmcraftApp>, control: &str, audio: bool, chan
     pointer(h, to, None);
     pointer(h, to, Some(false));
     for _ in 0..2 {
-        step(h);
+        step_repaint(h);
     }
 }
 
@@ -64,7 +58,7 @@ fn source_drag_controls_place_each_stream_choice_and_preserve_range() {
         let start = Tick::from_seconds_f64(1.0);
         let out = Tick::from_seconds_f64(3.0);
         h.state_mut().session.execute("project.setMarks", json!({"item":5,"in":start.0,"out":out.0})).unwrap();
-        step(&mut h);
+        step_repaint(&mut h);
         drag(&mut h, control, audio, false);
         let s = &h.state().session;
         let q = s.active_sequence().unwrap();
@@ -85,7 +79,7 @@ fn drag_captures_marked_range_before_later_marker_changes() {
     let mut h = harness(5);
     let start = Tick::from_seconds_f64(1.0);
     h.state_mut().session.execute("project.setMarks", json!({"item":5,"in":start.0,"out":Tick::from_seconds_f64(3.0).0})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     drag(&mut h, "source.drag.video", false, true);
     assert_eq!(h.state().session.active_sequence().unwrap().video_tracks[0].items[0].source_in, start);
 }
@@ -126,9 +120,9 @@ fn clear_in_out_shortcut_addresses_the_focused_monitor_and_is_undoable() {
     let modifiers = egui::Modifiers { shift: true, command: true, ctrl: !cfg!(target_os = "macos"), mac_cmd: cfg!(target_os = "macos"), ..Default::default() };
     let press = |h: &mut Harness<'static, FilmcraftApp>| {
         h.input_mut().events.push(egui::Event::Key { key: egui::Key::X, physical_key: Some(egui::Key::X), pressed: true, repeat: false, modifiers });
-        step(h);
+        step_repaint(h);
         h.input_mut().events.push(egui::Event::Key { key: egui::Key::X, physical_key: Some(egui::Key::X), pressed: false, repeat: false, modifiers });
-        step(h);
+        step_repaint(h);
     };
     h.state_mut().ui.focused = PanelKind::Source;
     press(&mut h);
@@ -159,7 +153,7 @@ fn marked_harness() -> Harness<'static, FilmcraftApp> {
     let mut h = harness(5);
     let view = filmcraft_engine::clip_ops::source_view(&h.state().session, filmcraft_engine::project::ItemId(5)).unwrap();
     h.state_mut().session.execute("project.setMarks", json!({"item":5,"in":view.rate.tick_of(48).0,"out":view.rate.tick_of(95).0})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     h
 }
 fn marked_range(h: &Harness<'static, FilmcraftApp>) -> filmcraft_time::TimeRange {
@@ -220,7 +214,7 @@ fn range_drag_escape_and_concurrent_edits_cancel_without_overwriting_marks() {
                 modifiers: egui::Modifiers::NONE,
             });
         }
-        step(&mut h);
+        step_repaint(&mut h);
         let current = h.state().session.project.to_json();
         pointer(&mut h, to, Some(false));
         assert_eq!(h.state().session.project.to_json(), current);
@@ -255,7 +249,7 @@ fn chord(h: &mut Harness<'static, FilmcraftApp>, key: egui::Key, shift: bool, pr
     };
     for pressed in [true, false] {
         h.input_mut().events.push(egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers });
-        step(h);
+        step_repaint(h);
     }
 }
 #[test]
@@ -293,7 +287,7 @@ fn program_range_handles_share_behavior_and_leave_source_marks_alone() {
         let rate = h.state().session.active_sequence().unwrap().settings.frame_rate;
         h.state_mut().session.execute("project.setMarks", json!({"item":seq.0,"in":rate.tick_of(48).0,"out":rate.tick_of(95).0})).unwrap();
         h.state_mut().ui.focused = PanelKind::Program;
-        step(&mut h);
+        step_repaint(&mut h);
         let original = source_view(&h.state().session, seq).unwrap().selected_range();
         let source = source_view(&h.state().session, ItemId(5)).unwrap().selected_range();
         let before = h.state().session.project.to_json();
@@ -331,14 +325,14 @@ fn program_range_draft_cancels_when_active_sequence_changes() {
     h.state_mut().session.execute("timeline.place", json!({"item":5,"sourceIn":0,"duration":Tick::from_seconds_f64(12.0).0})).unwrap();
     let seq = h.state().session.state.active_sequence.unwrap();
     h.state_mut().session.execute("project.setMarks", json!({"item":seq.0,"in":Tick::from_seconds_f64(2.0).0,"out":Tick::from_seconds_f64(5.0).0})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     let before = h.state().session.project.to_json();
     let from = control_rect(&h, "program.range.in").center();
     let to = from + egui::vec2(35.0, 0.0);
     pointer(&mut h, from, Some(true));
     pointer(&mut h, to, None);
     h.state_mut().session.state.active_sequence = None;
-    step(&mut h);
+    step_repaint(&mut h);
     pointer(&mut h, to, Some(false));
     assert_eq!(h.state().session.project.to_json(), before);
 }
@@ -357,7 +351,7 @@ fn playhead_scrubs_above_full_range_and_trim_handles_in_both_monitors() {
         } else {
             h.state_mut().session.execute("playhead.set", json!({"time":0})).unwrap();
         }
-        step(&mut h);
+        step_repaint(&mut h);
         let before = h.state().session.project.to_json();
         let from = control_rect(&h, if source { "source.playhead" } else { "program.playhead" }).center();
         let to = from + egui::vec2(110.0, 0.0);
@@ -375,19 +369,19 @@ fn program_handles_exist_only_for_explicit_marks_and_clear_hides_them() {
     let mut h = harness(5);
     h.state_mut().session.execute("timeline.place", json!({"item":5})).unwrap();
     let seq = h.state().session.state.active_sequence.unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     let has = |h: &Harness<'static, FilmcraftApp>, id: &str| h.state().auto.elements.iter().any(|e| e.id == id);
     assert!(!has(&h, "program.range.in") && !has(&h, "program.range.out") && !has(&h, "program.range.body"));
     assert!(has(&h, "program.playhead"));
     h.state_mut().session.execute("project.setMarks", json!({"item":seq.0,"in":Tick::from_seconds_f64(2.0).0})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     assert!(has(&h, "program.range.in"));
     assert!(!has(&h, "program.range.out") && !has(&h, "program.range.body"));
     h.state_mut().session.execute("project.setMarks", json!({"item":seq.0,"out":Tick::from_seconds_f64(5.0).0})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     assert!(has(&h, "program.range.in") && has(&h, "program.range.out") && has(&h, "program.range.body"));
     h.state_mut().session.execute("markers.clearInOut", json!({"target":"program"})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     assert!(!has(&h, "program.range.in") && !has(&h, "program.range.out") && !has(&h, "program.range.body"));
     assert!(has(&h, "source.range.in") && has(&h, "source.range.out"));
 }

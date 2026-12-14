@@ -12,9 +12,21 @@ use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::{Value, json};
 
+use crate::support::{AppHarness, Drive, builder};
+
 struct Driver {
     harness: Harness<'static, FilmcraftApp>,
     tx: Sender<ControlRequest>,
+}
+
+impl Drive for Driver {
+    fn harness(&mut self) -> &mut AppHarness {
+        &mut self.harness
+    }
+
+    fn sender(&self) -> &Sender<ControlRequest> {
+        &self.tx
+    }
 }
 
 impl Driver {
@@ -38,7 +50,7 @@ impl Driver {
         let (a, b) = (v1.items[0].id, v1.items[1].id);
         let (tx, rx) = channel();
         let app = FilmcraftApp::new(s).with_control(rx);
-        let mut builder = Harness::builder().with_size(egui::vec2(1600.0, 980.0)).with_max_steps(10_000);
+        let mut builder = builder();
         if std::env::var_os("FILMCRAFT_UI_SHOTS").is_some() {
             builder = builder.wgpu();
         }
@@ -53,30 +65,6 @@ impl Driver {
         self.frames(3);
         std::fs::create_dir_all(&dir).unwrap();
         self.harness.render().unwrap().save(dir.join(format!("{name}.png"))).unwrap();
-    }
-
-    fn frames(&mut self, n: usize) {
-        for _ in 0..n {
-            // the control channel's clicks and keys enter through the input hook
-            let ctx = self.harness.ctx.clone();
-            let mut raw = std::mem::take(self.harness.input_mut());
-            eframe::App::raw_input_hook(self.harness.state_mut(), &ctx, &mut raw);
-            *self.harness.input_mut() = raw;
-            self.harness.step();
-        }
-    }
-
-    fn ok(&mut self, method: &str, params: Value) -> Value {
-        let (req, reply) = ControlRequest::new(method, params.clone());
-        self.tx.send(req).unwrap();
-        for _ in 0..600 {
-            self.frames(1);
-            if let Ok(v) = reply.try_recv() {
-                assert_eq!(v["ok"], json!(true), "{method} {params} failed: {v}");
-                return v["result"].clone();
-            }
-        }
-        panic!("no reply to {method} {params}");
     }
 
     fn rect(&mut self, id: &str) -> Option<[f64; 4]> {

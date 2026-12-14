@@ -11,6 +11,8 @@ use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::{Value, json};
 
+use crate::support::{AppHarness, Drive, demo_session};
+
 struct Driver {
     harness: Harness<'static, FilmcraftApp>,
     tx: Sender<ControlRequest>,
@@ -19,22 +21,13 @@ struct Driver {
     statuses: Vec<String>,
 }
 
-impl Driver {
-    fn demo(scratch: &str) -> Self {
-        let mut session = Session::default();
-        session.execute("file.openDemoProject", json!({})).expect("demo project");
-        session.execute("file.projectSettings.scratchDisks", json!({"captured": scratch})).expect("scratch disk");
-        let (tx, rx) = channel();
-        let app = FilmcraftApp::new(session).with_control(rx);
-        // FILMCRAFT_UI_SNAPSHOT_DIR: render with wgpu so `snapshot` can save what the test sees
-        let mut b = Harness::builder().with_size(egui::vec2(1600.0, 1200.0)).with_max_steps(10_000);
-        if std::env::var_os("FILMCRAFT_UI_SNAPSHOT_DIR").is_some() {
-            b = b.wgpu();
-        }
-        let harness = b.build_eframe(move |_cc| app);
-        let mut d = Driver { harness, tx, statuses: Vec::new() };
-        d.frames(4);
-        d
+impl Drive for Driver {
+    fn harness(&mut self) -> &mut AppHarness {
+        &mut self.harness
+    }
+
+    fn sender(&self) -> &Sender<ControlRequest> {
+        &self.tx
     }
 
     fn frames(&mut self, n: usize) {
@@ -54,9 +47,23 @@ impl Driver {
             }
         }
     }
+}
 
-    fn app(&mut self) -> &mut FilmcraftApp {
-        self.harness.state_mut()
+impl Driver {
+    fn demo(scratch: &str) -> Self {
+        let mut session = demo_session();
+        session.execute("file.projectSettings.scratchDisks", json!({"captured": scratch})).expect("scratch disk");
+        let (tx, rx) = channel();
+        let app = FilmcraftApp::new(session).with_control(rx);
+        // FILMCRAFT_UI_SNAPSHOT_DIR: render with wgpu so `snapshot` can save what the test sees
+        let mut b = Harness::builder().with_size(egui::vec2(1600.0, 1200.0)).with_max_steps(10_000);
+        if std::env::var_os("FILMCRAFT_UI_SNAPSHOT_DIR").is_some() {
+            b = b.wgpu();
+        }
+        let harness = b.build_eframe(move |_cc| app);
+        let mut d = Driver { harness, tx, statuses: Vec::new() };
+        d.frames(4);
+        d
     }
 
     /// Save the window as `<FILMCRAFT_UI_SNAPSHOT_DIR>/<name>.png` (nothing without the variable).
@@ -72,32 +79,9 @@ impl Driver {
         }
     }
 
-    fn call(&mut self, method: &str, params: Value) -> Value {
-        let (req, reply) = ControlRequest::new(method, params.clone());
-        self.tx.send(req).unwrap();
-        for _ in 0..600 {
-            self.frames(1);
-            if let Ok(v) = reply.try_recv() {
-                return v;
-            }
-        }
-        panic!("no reply to {method} {params}");
-    }
-
-    fn ok(&mut self, method: &str, params: Value) -> Value {
-        let v = self.call(method, params.clone());
-        assert_eq!(v["ok"], json!(true), "{method} {params} failed: {v}");
-        v["result"].clone()
-    }
-
     fn click(&mut self, id: &str) {
         self.ok("ui.click", json!({"id": id}));
         self.frames(2);
-    }
-
-    fn ids(&mut self, prefix: &str) -> Vec<String> {
-        let v = self.ok("ui.elements", json!({"prefix": prefix}));
-        v.as_array().unwrap().iter().filter_map(|e| e["id"].as_str().map(str::to_string)).collect()
     }
 
     /// Scroll the template's detail view (`dy` < 0 down, > 0 up) until widget `id` shows.

@@ -10,21 +10,14 @@ use filmcraft_engine::Session;
 use filmcraft_ui_egui::FilmcraftApp;
 use serde_json::json;
 
-fn step(h: &mut Harness<'static, FilmcraftApp>) {
-    let ctx = h.ctx.clone();
-    let mut raw = std::mem::take(h.input_mut());
-    eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut raw);
-    *h.input_mut() = raw;
-    ctx.request_repaint();
-    h.step();
-}
+use crate::support::step_repaint;
 
 fn pointer(h: &mut Harness<'static, FilmcraftApp>, pos: Pos2, pressed: Option<bool>) {
     h.input_mut().events.push(Event::PointerMoved(pos));
     if let Some(pressed) = pressed {
         h.input_mut().events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
     }
-    step(h);
+    step_repaint(h);
 }
 
 fn rect(h: &Harness<'static, FilmcraftApp>, id: &str) -> Rect {
@@ -40,13 +33,13 @@ fn build(s: Session) -> Harness<'static, FilmcraftApp> {
     }
     let mut h = builder.build_eframe(move |_cc| app);
     for _ in 0..4 {
-        step(&mut h);
+        step_repaint(&mut h);
     }
     // Opening the new sequence restores its own view; set the test zoom after that initial fit.
     h.state_mut().ui.timeline.pps = 60.0;
     h.state_mut().ui.timeline.target_pps = 60.0;
     h.state_mut().ui.timeline.fit_pending = false;
-    step(&mut h);
+    step_repaint(&mut h);
     h
 }
 
@@ -119,7 +112,7 @@ fn dragging_both_clips_of_a_cut_carries_the_transition() {
     let q0 = h.state().session.active_sequence().unwrap().clone();
     let (a0, b0, tr0) = (q0.video_tracks[0].items[0].clone(), q0.video_tracks[0].items[1].clone(), q0.video_tracks[0].transitions[0].clone());
     h.state_mut().session.execute("timeline.select", json!({"clips": [a0.id.0, b0.id.0]})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     let a_rect = rect(&h, &format!("timeline.clip.{}", a0.id.0));
     let tr_rect = rect(&h, &format!("timeline.transition.{}", tr0.id.0));
     let gap_before = tr_rect.min.x - a_rect.min.x;
@@ -147,7 +140,7 @@ fn dragging_two_clips_drops_the_transition_on_the_cut_that_stayed() {
     let (x0, y0, z0) = (q0.video_tracks[0].items[0].clone(), q0.video_tracks[0].items[1].clone(), q0.video_tracks[0].items[2].clone());
     let (xy0, yz0) = (q0.video_tracks[0].transitions[0].clone(), q0.video_tracks[0].transitions[1].clone());
     h.state_mut().session.execute("timeline.select", json!({"clips": [y0.id.0, z0.id.0]})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     let y_rect = rect(&h, &format!("timeline.clip.{}", y0.id.0));
     let xy_rect = rect(&h, &format!("timeline.transition.{}", xy0.id.0));
     let yz_rect = rect(&h, &format!("timeline.transition.{}", yz0.id.0));
@@ -199,7 +192,7 @@ fn option_drag_copies_show_a_ghost_transition_with_the_copy() {
     assert!((ghost.min.x - tr_rect.min.x) > 60.0, "ghost {ghost:?} did not follow the copy from {tr_rect:?}");
     pointer(&mut h, pos2(x0 + 140.0, y), Some(false));
     h.input_mut().events.push(egui::Event::ModifiersChanged(Modifiers::NONE));
-    step(&mut h);
+    step_repaint(&mut h);
     let q1 = h.state().session.active_sequence().unwrap().clone();
     assert_eq!(q1.video_tracks[0].transitions.len(), 2, "the copy carried its own transition");
     let (home, copy_tr) = (q1.video_tracks[0].transitions[0].clone(), q1.video_tracks[0].transitions[1].clone());
@@ -218,7 +211,7 @@ fn dragging_one_side_to_another_track_drops_the_transition() {
     let q = h.state().session.active_sequence().unwrap().clone();
     let (v2, rate) = (q.video_tracks[1].id, h.state().session.sequence_rate());
     h.state_mut().session.execute("timeline.place", json!({"item":5,"time":rate.tick_of(200).0,"duration":rate.tick_of(24).0,"track": v2.0})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     let q0 = h.state().session.active_sequence().unwrap().clone();
     let (a0, tr0) = (q0.video_tracks[0].items[0].clone(), q0.video_tracks[0].transitions[0].clone());
     let a_rect = rect(&h, &format!("timeline.clip.{}", a0.id.0));

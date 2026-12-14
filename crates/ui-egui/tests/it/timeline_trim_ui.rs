@@ -7,11 +7,12 @@ use std::sync::mpsc::{Sender, channel};
 
 use egui::{CursorIcon, Pos2, pos2};
 use egui_kittest::Harness;
-use filmcraft_engine::Session;
 use filmcraft_project::ClipId;
 use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::{Value, json};
+
+use crate::support::{AppHarness, Drive, demo_session};
 
 /// Two clips of the demo project that share a cut on V1.
 const CITY: &str = "City_Night_Drive.mp4";
@@ -22,13 +23,22 @@ struct Driver {
     tx: Sender<ControlRequest>,
 }
 
+impl Drive for Driver {
+    fn harness(&mut self) -> &mut AppHarness {
+        &mut self.harness
+    }
+
+    fn sender(&self) -> &Sender<ControlRequest> {
+        &self.tx
+    }
+}
+
 impl Driver {
     /// The demo project, snapping off so drags land exactly where the pointer goes. Frames are
     /// 1/60 s apart, as on a display: at the harness's default 1/4 s, a press held for four frames
     /// is already a drag by time (egui's 0.8 s click limit), wherever the pointer is.
     fn demo() -> Self {
-        let mut session = Session::default();
-        session.execute("file.openDemoProject", json!({})).expect("demo project");
+        let mut session = demo_session();
         session.execute("sequence.snap", json!({"on": false})).expect("snapping off");
         let (tx, rx) = channel();
         let app = FilmcraftApp::new(session).with_control(rx);
@@ -38,38 +48,6 @@ impl Driver {
         // `ui.elements` answers once the timeline has finished fitting the sequence
         d.ok("ui.elements", json!({"prefix": "timeline.clip."}));
         d
-    }
-
-    fn frames(&mut self, n: usize) {
-        for _ in 0..n {
-            let ctx = self.harness.ctx.clone();
-            let mut raw = std::mem::take(self.harness.input_mut());
-            eframe::App::raw_input_hook(self.harness.state_mut(), &ctx, &mut raw);
-            *self.harness.input_mut() = raw;
-            self.harness.step();
-        }
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> Value {
-        let (req, reply) = ControlRequest::new(method, params.clone());
-        self.tx.send(req).unwrap();
-        for _ in 0..600 {
-            self.frames(1);
-            if let Ok(v) = reply.try_recv() {
-                return v;
-            }
-        }
-        panic!("no reply to {method} {params}");
-    }
-
-    fn ok(&mut self, method: &str, params: Value) -> Value {
-        let v = self.call(method, params.clone());
-        assert_eq!(v["ok"], json!(true), "{method} {params} failed: {v}");
-        v["result"].clone()
-    }
-
-    fn exec(&mut self, command: &str, params: Value) -> Value {
-        self.ok("engine.execute", json!({"command": command, "params": params}))
     }
 
     fn app(&self) -> &FilmcraftApp {

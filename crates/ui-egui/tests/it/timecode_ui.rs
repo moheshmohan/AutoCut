@@ -2,41 +2,30 @@
 //! channel: dragging scrubs the playhead (1 frame per point, never before the start), a click
 //! turns the timecode into a field where Enter goes to the typed time and Escape cancels.
 
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::Sender;
 
 use egui_kittest::Harness;
-use filmcraft_engine::Session;
 use filmcraft_time::{FrameRate, parse_timecode};
 use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::{Value, json};
+
+use crate::support::{AppHarness, Drive, builder, demo_session, launch};
 
 struct Driver {
     harness: Harness<'static, FilmcraftApp>,
     tx: Sender<ControlRequest>,
 }
 
-impl Driver {
-    fn demo() -> Self {
-        let mut session = Session::default();
-        session.execute("file.openDemoProject", json!({})).expect("demo project");
-        session.execute("source.open", json!({"item": 5})).expect("source clip");
-        let (tx, rx) = channel();
-        let app = FilmcraftApp::new(session).with_control(rx);
-        let harness = Harness::builder().with_size(egui::vec2(1600.0, 980.0)).with_max_steps(10_000).build_eframe(move |_cc| app);
-        let mut d = Driver { harness, tx };
-        d.frames(4);
-        d
+impl Drive for Driver {
+    fn harness(&mut self) -> &mut AppHarness {
+        &mut self.harness
     }
-    fn frames(&mut self, n: usize) {
-        for _ in 0..n {
-            let ctx = self.harness.ctx.clone();
-            let mut raw = std::mem::take(self.harness.input_mut());
-            eframe::App::raw_input_hook(self.harness.state_mut(), &ctx, &mut raw);
-            *self.harness.input_mut() = raw;
-            self.harness.step();
-        }
+
+    fn sender(&self) -> &Sender<ControlRequest> {
+        &self.tx
     }
+
     fn ok(&mut self, method: &str, params: Value) -> Value {
         let (req, reply) = ControlRequest::new(method, params.clone());
         self.tx.send(req).unwrap();
@@ -49,6 +38,17 @@ impl Driver {
             }
         }
         panic!("no reply to {method} {params}");
+    }
+}
+
+impl Driver {
+    fn demo() -> Self {
+        let mut session = demo_session();
+        session.execute("source.open", json!({"item": 5})).expect("source clip");
+        let (harness, tx) = launch(session, builder());
+        let mut d = Driver { harness, tx };
+        d.frames(4);
+        d
     }
     /// Centre of an element, from `ui.elements`.
     fn centre(&mut self, id: &str) -> (f64, f64) {

@@ -16,7 +16,9 @@ use filmcraft_engine::Session;
 use filmcraft_ui_egui::control::ControlRequest;
 use filmcraft_ui_egui::scrub::ScrubOut;
 use filmcraft_ui_egui::{AudioOut, FilmcraftApp};
-use serde_json::{Value, json};
+use serde_json::json;
+
+use crate::support::{AppHarness, Drive};
 
 type Fill = Box<dyn FnMut(&mut [f32], usize) + Send>;
 
@@ -85,6 +87,16 @@ struct Driver {
     playback: Arc<PlaybackCounts>,
 }
 
+impl Drive for Driver {
+    fn harness(&mut self) -> &mut AppHarness {
+        &mut self.harness
+    }
+
+    fn sender(&self) -> &Sender<ControlRequest> {
+        &self.tx
+    }
+}
+
 impl Driver {
     /// An empty sequence (three video and three audio tracks) with scrub audio on: the output is
     /// opened by the scrub alone, whatever the timeline holds.
@@ -104,29 +116,6 @@ impl Driver {
         let mut d = Self { harness, tx, scrub, playback };
         d.frames(4);
         d
-    }
-
-    fn frames(&mut self, n: usize) {
-        for _ in 0..n {
-            let ctx = self.harness.ctx.clone();
-            let mut raw = std::mem::take(self.harness.input_mut());
-            eframe::App::raw_input_hook(self.harness.state_mut(), &ctx, &mut raw);
-            *self.harness.input_mut() = raw;
-            self.harness.step();
-        }
-    }
-
-    fn ok(&mut self, method: &str, params: Value) -> Value {
-        let (req, reply) = ControlRequest::new(method, params.clone());
-        self.tx.send(req).unwrap();
-        for _ in 0..600 {
-            self.frames(1);
-            if let Ok(v) = reply.try_recv() {
-                assert_eq!(v["ok"], json!(true), "{method} {params} failed: {v}");
-                return v["result"].clone();
-            }
-        }
-        panic!("no reply to {method} {params}");
     }
 
     fn rect(&mut self, id: &str) -> egui::Rect {

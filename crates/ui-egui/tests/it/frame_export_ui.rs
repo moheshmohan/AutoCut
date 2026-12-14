@@ -5,14 +5,8 @@ use filmcraft_ui_egui::{FilmcraftApp, dock::PanelKind, menus};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
-fn step(h: &mut Harness<'static, FilmcraftApp>) {
-    let ctx = h.ctx.clone();
-    let mut raw = std::mem::take(h.input_mut());
-    eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut raw);
-    *h.input_mut() = raw;
-    ctx.request_repaint();
-    h.step();
-}
+use crate::support::step_repaint;
+
 fn harness() -> Harness<'static, FilmcraftApp> {
     let mut s = Session::default();
     s.execute("file.newSequence", json!({"name":"Program clip","width":128,"height":72,"fps":24})).unwrap();
@@ -33,7 +27,7 @@ fn harness() -> Harness<'static, FilmcraftApp> {
     s.execute("source.open", json!({"item":item.0})).unwrap();
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 980.0)).build_eframe(move |_cc| FilmcraftApp::new(s));
     for _ in 0..3 {
-        step(&mut h);
+        step_repaint(&mut h);
     }
     h
 }
@@ -48,17 +42,17 @@ fn click(h: &mut Harness<'static, FilmcraftApp>, id: &str) {
         let [x, y, w, height] = e.rect;
         egui::pos2(x + w / 2.0, y + height / 2.0)
     }
-    step(h);
+    step_repaint(h);
     let pos = center(h, id);
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    step(h);
+    step_repaint(h);
     let pos = center(h, id);
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
     for pressed in [true, false] {
         h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
-        step(h);
+        step_repaint(h);
     }
-    step(h);
+    step_repaint(h);
 }
 fn has(h: &Harness<'static, FilmcraftApp>, id: &str) -> bool {
     h.state().auto.elements.iter().any(|e| e.id == id)
@@ -80,7 +74,7 @@ fn both_camera_buttons_open_the_dialog_and_cancel_writes_nothing() {
         let bottom = h.state().auto.elements.iter().find(|e| e.id == "exportFrame.export").unwrap().rect[1];
         assert!(top >= 0.0 && bottom - top < 350.0, "dialog must stay compact and on screen: {top}..{bottom}");
         click(&mut h, "exportFrame.cancel");
-        step(&mut h);
+        step_repaint(&mut h);
         assert!(!has(&h, "exportFrame.name"));
         assert_eq!(*saves.lock().unwrap(), 0);
     }
@@ -97,7 +91,7 @@ fn program_export_ignores_source_focus_and_imports_the_saved_still() {
     h.state_mut().hooks.pick_folder = Some(Box::new(move || Some(out.to_string_lossy().into_owned())));
     let ctx = h.ctx.clone();
     menus::invoke(h.state_mut(), &ctx, "file.exportFrame", json!({"monitor":"program"})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     let before = h.state().session.project.items.len();
     click(&mut h, "exportFrame.format");
     click(&mut h, "exportFrame.format.bmp");
@@ -126,7 +120,7 @@ fn focused_source_command_captures_the_frame_and_save_cancel_keeps_the_dialog() 
     std::fs::remove_file(expected_path).unwrap();
     let ctx = h.ctx.clone();
     menus::invoke(h.state_mut(), &ctx, "file.exportFrame", json!({})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     h.state_mut().session.state.source_playhead = Tick::ZERO;
     h.state_mut().hooks.pick_folder = Some(Box::new(|| None));
     click(&mut h, "exportFrame.browse");
@@ -151,7 +145,7 @@ fn depth_dropdown_is_format_aware_and_existing_files_require_confirmation() {
     let mut h = harness();
     let ctx = h.ctx.clone();
     menus::invoke(h.state_mut(), &ctx, "file.exportFrame", json!({"monitor":"source"})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     click(&mut h, "exportFrame.depth");
     click(&mut h, "exportFrame.depth.16");
     let folder = std::env::temp_dir().join(format!("fc-frame-depth-ui-{}", std::process::id()));
@@ -168,7 +162,7 @@ fn depth_dropdown_is_format_aware_and_existing_files_require_confirmation() {
     let bytes = std::fs::read(&path).unwrap();
     assert_eq!(bytes[24], 16);
     menus::invoke(h.state_mut(), &ctx, "file.exportFrame", json!({"monitor":"source"})).unwrap();
-    step(&mut h);
+    step_repaint(&mut h);
     click(&mut h, "exportFrame.format");
     click(&mut h, "exportFrame.format.jpg");
     click(&mut h, "exportFrame.depth");
@@ -184,24 +178,24 @@ fn white_header_moves_both_dialogs_and_controls_still_work() {
     for monitor in ["source", "program"] {
         let mut h = harness();
         click(&mut h, &format!("{monitor}.transport.exportFrame"));
-        step(&mut h);
+        step_repaint(&mut h);
         let header = h.state().auto.elements.iter().find(|e| e.id == "exportFrame.header").unwrap().rect;
         let name = h.state().auto.elements.iter().find(|e| e.id == "exportFrame.name").unwrap().label.clone();
         assert_eq!(name, if monitor == "source" { "Source clip" } else { "Program clip" });
         let from = egui::pos2(header[0] + header[2] / 2.0, header[1] + header[3] / 2.0);
         h.input_mut().events.push(egui::Event::PointerMoved(from));
-        step(&mut h);
+        step_repaint(&mut h);
         h.input_mut().events.push(egui::Event::PointerButton {
             pos: from,
             button: egui::PointerButton::Primary,
             pressed: true,
             modifiers: egui::Modifiers::NONE,
         });
-        step(&mut h);
+        step_repaint(&mut h);
         for i in 1..=8 {
             let offset = egui::vec2(15.0 * i as f32, 7.5 * i as f32);
             h.input_mut().events.push(egui::Event::PointerMoved(from + offset));
-            step(&mut h);
+            step_repaint(&mut h);
         }
         let to = from + egui::vec2(120.0, 60.0);
         h.input_mut().events.push(egui::Event::PointerButton {
@@ -210,8 +204,8 @@ fn white_header_moves_both_dialogs_and_controls_still_work() {
             pressed: false,
             modifiers: egui::Modifiers::NONE,
         });
-        step(&mut h);
-        step(&mut h);
+        step_repaint(&mut h);
+        step_repaint(&mut h);
         let moved = h.state().auto.elements.iter().find(|e| e.id == "exportFrame.header").unwrap().rect;
         assert!((moved[0] - header[0] - 120.0).abs() < 2.0 && (moved[1] - header[1] - 60.0).abs() < 2.0, "{monitor}: {header:?} -> {moved:?}");
         assert_eq!(h.state().auto.elements.iter().find(|e| e.id == "exportFrame.name").unwrap().label, name);
@@ -240,7 +234,7 @@ fn exported_frame_timecode_matches_each_monitor_and_stays_captured() {
         settings.drop_frame = drop_frame;
         h.state_mut().session.set_playhead(rate.tick_of(rate.timecode_base() * 65 + 4));
         h.state_mut().session.state.source_playhead = FrameRate::FPS_24.tick_of(67);
-        step(&mut h);
+        step_repaint(&mut h);
         for monitor in ["source", "program"] {
             let expected = h.state().auto.elements.iter().find(|e| e.id == format!("{monitor}.timecode")).unwrap().label.clone();
             click(&mut h, &format!("{monitor}.transport.exportFrame"));
@@ -252,7 +246,7 @@ fn exported_frame_timecode_matches_each_monitor_and_stays_captured() {
             } else {
                 h.state_mut().session.set_playhead(Tick::ZERO);
             }
-            step(&mut h);
+            step_repaint(&mut h);
             assert_eq!(
                 h.state().auto.elements.iter().find(|e| e.id == "exportFrame.timecode").unwrap().label,
                 displayed,
@@ -285,11 +279,11 @@ fn clicking_outside_dismisses_without_export_and_dropdowns_stay_open() {
     click(&mut h, "source.transport.exportFrame");
     let pos = egui::pos2(150.0, 180.0);
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    step(&mut h);
+    step_repaint(&mut h);
     for pressed in [true, false] {
         h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
-        step(&mut h);
+        step_repaint(&mut h);
     }
-    step(&mut h);
+    step_repaint(&mut h);
     assert!(!has(&h, "exportFrame.name"), "clicking the background monitor must cancel the draft");
 }

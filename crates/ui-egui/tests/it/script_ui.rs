@@ -4,17 +4,28 @@ use std::sync::mpsc::{Sender, channel};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use filmcraft_engine::Session;
 use filmcraft_project::ItemKind;
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND};
 use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::{Value, json};
 
+use crate::support::{AppHarness, Drive, demo_session};
+
 struct Driver {
     harness: Harness<'static, FilmcraftApp>,
     tx: Sender<ControlRequest>,
     snapshots: Option<std::path::PathBuf>,
+}
+
+impl Drive for Driver {
+    fn harness(&mut self) -> &mut AppHarness {
+        &mut self.harness
+    }
+
+    fn sender(&self) -> &Sender<ControlRequest> {
+        &self.tx
+    }
 }
 
 impl Driver {
@@ -23,8 +34,7 @@ impl Driver {
     }
 
     fn with_size(size: egui::Vec2) -> Self {
-        let mut session = Session::default();
-        session.execute("file.openDemoProject", json!({})).expect("demo project");
+        let session = demo_session();
         let (tx, rx) = channel();
         let app = FilmcraftApp::new(session).with_control(rx);
         let snapshots = std::env::var_os("FILMCRAFT_UI_SNAPSHOT_DIR").map(std::path::PathBuf::from);
@@ -43,38 +53,6 @@ impl Driver {
     fn arrange_script_panels(&mut self) {
         self.harness.state_mut().ui.dock = filmcraft_ui_egui::dock::workspace("Lined Script");
         self.frames(4);
-    }
-
-    fn frames(&mut self, count: usize) {
-        for _ in 0..count {
-            let ctx = self.harness.ctx.clone();
-            let mut raw = std::mem::take(self.harness.input_mut());
-            eframe::App::raw_input_hook(self.harness.state_mut(), &ctx, &mut raw);
-            *self.harness.input_mut() = raw;
-            self.harness.step();
-        }
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> Value {
-        let (request, reply) = ControlRequest::new(method, params.clone());
-        self.tx.send(request).expect("control channel");
-        for _ in 0..600 {
-            self.frames(1);
-            if let Ok(value) = reply.try_recv() {
-                return value;
-            }
-        }
-        panic!("no reply to {method} {params}");
-    }
-
-    fn ok(&mut self, method: &str, params: Value) -> Value {
-        let value = self.call(method, params.clone());
-        assert_eq!(value["ok"], true, "{method} {params}: {value}");
-        value["result"].clone()
-    }
-
-    fn exec(&mut self, command: &str, params: Value) -> Value {
-        self.ok("engine.execute", json!({"command": command, "params": params}))
     }
 
     fn rect(&mut self, id: &str) -> [f64; 4] {
