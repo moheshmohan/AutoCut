@@ -398,6 +398,24 @@ fn sniffing() {
     assert!(matches!(sniff(&ts), Some(Format::Ts { packet_size: 188, .. })));
 }
 
+/// A file that names another format in its first bytes is not a transport stream, even when its
+/// payload repeats the sync byte at a packet size (a WAV of samples equal to 0x47 was opened as
+/// MPEG-TS and failed to import).
+#[test]
+fn a_file_naming_another_format_is_not_a_transport_stream() {
+    let mut body = vec![0x47u8; 188 * 6];
+    for (magic, at) in
+        [(&b"RIFF"[..], 0usize), (b"RF64", 0), (b"BW64", 0), (b"FORM", 0), (b"fLaC", 0), (b"OggS", 0), (&[0x1A, 0x45, 0xDF, 0xA3], 0), (b"ftyp", 4)]
+    {
+        let mut file = body.clone();
+        file[at..at + magic.len()].copy_from_slice(magic);
+        assert_eq!(sniff(&file), None, "{magic:?} at {at}");
+    }
+    // the same payload without a signature is still found as a transport stream
+    body[0] = 0x47;
+    assert!(matches!(sniff(&body), Some(Format::Ts { packet_size: 188, .. })));
+}
+
 #[test]
 fn truncation_and_mutation_never_panic() {
     let mut mux = TsMux::new(false);

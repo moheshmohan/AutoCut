@@ -102,10 +102,24 @@ impl Format {
     }
 }
 
+/// Signatures of files that name their own format in their first bytes (RIFF WAVE/AVI, RF64,
+/// BW64, AIFF, FLAC, Ogg, Matroska/WebM, and an ISO BMFF `ftyp` at offset 4). Such a file is never
+/// a transport stream, even when its payload repeats the sync byte every 188 bytes, as a WAV whose
+/// samples happen to be 0x47 does.
+fn names_another_format(head: &[u8]) -> bool {
+    const MAGIC: [&[u8]; 7] = [b"RIFF", b"RF64", b"BW64", b"FORM", b"fLaC", b"OggS", &[0x1A, 0x45, 0xDF, 0xA3]];
+    MAGIC.iter().any(|m| head.starts_with(m)) || head.get(4..8) == Some(b"ftyp".as_slice())
+}
+
 /// Recognise a transport stream (five consecutive sync bytes at one of the packet sizes, within
-/// the first packets) or a program stream (a pack header).
+/// the first packets, in a file that doesn't name another format) or a program stream (a pack
+/// header).
 pub fn sniff(head: &[u8]) -> Option<Format> {
+    let labelled = names_another_format(head);
     for (size, off) in [(188usize, 0usize), (192, 4), (204, 0)] {
+        if labelled {
+            break;
+        }
         for start in 0..size.min(head.len()) {
             let ok = (0..5).all(|k| head.get(start + off + k * size) == Some(&0x47));
             if ok {
