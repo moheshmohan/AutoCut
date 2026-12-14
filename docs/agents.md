@@ -258,6 +258,10 @@ method without a script). Full setup and method table: [control-protocol.md](con
 ```
 
 Replies look like `{"id":4,"ok":true,"result":{"cuts":2}}` or `{"id":7,"ok":false,"error":"…"}`.
+Instead of the token on every request, a connection may send it once, first, in upstream FilmCraft's
+`{"id":0,"method":"auth","params":{"token":"<FILMCRAFT_CONTROL_TOKEN>"}}`; its requests then carry
+none ([control-protocol.md § Signing in](control-protocol.md#signing-in)). Upstream's app takes only
+that way, so new scripts should use it.
 Minimal client:
 
 ```python

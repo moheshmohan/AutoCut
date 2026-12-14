@@ -108,6 +108,30 @@ pub fn patch(app: &mut FilmcraftApp, patch: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Press one of the open dialog's buttons: `go` (Make Short) or `cancel`. The buttons, Escape and
+/// `ui.dialog.confirm|cancel` all come here. Make Short that cannot start keeps the dialog open
+/// with the reason in its `error`. Other actions, or no open dialog, change nothing.
+pub fn act(app: &mut FilmcraftApp, action: &str) {
+    let Some(mut d) = app.ui.quick_short.clone() else { return };
+    match action {
+        "cancel" => app.ui.quick_short = None,
+        "go" => {
+            let selected: Vec<u64> = app.session.state.project_selection.iter().map(|i| i.0).collect();
+            match params(&d, &selected).and_then(|p| app.session.execute("autocut.quick", p).map_err(|e| e.to_string())) {
+                Ok(_) => {
+                    app.ui.status = tl!("Making a quick short…").into();
+                    app.ui.quick_short = None;
+                }
+                Err(e) => {
+                    d.error = e;
+                    app.ui.quick_short = Some(d);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Open the dialog (the menu entry, the Templates panel's button).
 pub fn open(app: &mut FilmcraftApp) -> Result<Value, String> {
     filmcraft_engine::find_command("autocut.quick").map_or(Ok(()), |c| (c.enabled)(&app.session))?;
@@ -279,16 +303,13 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     if crate::widgets::escape_closes(ctx) {
         close = true;
     }
+    app.ui.quick_short = Some(d);
     if go {
-        match params(&d, &selected).and_then(|p| app.session.execute("autocut.quick", p).map_err(|e| e.to_string())) {
-            Ok(_) => {
-                app.ui.status = tl!("Making a quick short…").into();
-                close = true;
-            }
-            Err(e) => d.error = e,
-        }
+        act(app, "go");
     }
-    app.ui.quick_short = if close { None } else { Some(d) };
+    if close {
+        act(app, "cancel");
+    }
     if browse {
         app.pick_ui(FileDialog::Folder { at: None }, |app, paths| {
             if let (Some(p), Some(d)) = (paths.into_iter().next(), app.ui.quick_short.as_mut()) {

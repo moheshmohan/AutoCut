@@ -1,7 +1,15 @@
 //! Client for the desktop app's JSON-lines control protocol. A connection per request in flight,
 //! reused once its reply is in; reconnect on failure.
+//!
+//! **Signing in** (`docs/control-protocol.md`). Each new connection first sends upstream's `auth`
+//! request with the token (`FILMCRAFT_CONTROL_TOKEN`, else the app's token file), and its requests
+//! then carry no token. An app that predates `auth` (AutoCut 0.16.0 and earlier) answers it with
+//! its per-request refusal, `control authentication failed`, and closes the connection; the
+//! client then opens another and sends the token on every request, as those apps require, and
+//! keeps doing so for the rest of its life (newer apps take that too). A refused token
+//! (`authentication required`) is final and says where the token came from.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -16,28 +24,70 @@ const JOB_POLL: Duration = Duration::from_millis(250);
 /// Idle connections kept for reuse; the app serves at most 16 at once.
 const MAX_IDLE: usize = 4;
 /// How the app's reply to a request without its token begins (`apps/filmcraft/src/control_server.rs`).
+/// An app that predates `auth` answers an `auth` request with it too.
 const AUTH_FAILED: &str = "control authentication failed";
+/// The method that signs a connection in, and the app's refusal of it (upstream's wording).
+const AUTH_METHOD: &str = "auth";
+const AUTH_REQUIRED: &str = "authentication required";
+/// How long the app has to answer `auth`.
+const SIGN_IN_WAIT: Duration = Duration::from_secs(10);
+/// How long a request waits for its reply.
+const REPLY_WAIT: Duration = Duration::from_secs(90);
+/// Longest reply to `auth` read; the app's is under 100 bytes.
+const MAX_SIGN_IN_REPLY: u64 = 64 * 1024;
+/// Longest reply line read, so a program on the port that never ends its line can't make the
+/// client allocate without bound. The app's biggest replies (a long project's inspection) are a
+/// few MB.
+const MAX_REPLY: u64 = 256 * 1024 * 1024;
 
+/// How this client's connections sign in: not known before the first one.
+const MODE_UNKNOWN: u8 = 0;
+/// `auth` once per connection.
+const MODE_AUTH: u8 = 1;
+/// The token on every request (an app that predates `auth`).
+const MODE_PER_LINE: u8 = 2;
+
+/// A connection to the app: its buffered read half and its write half.
 type Conn = (BufReader<tokio::net::tcp::OwnedReadHalf>, tokio::net::tcp::OwnedWriteHalf);
+
+/// How an `auth` request was answered.
+enum SignIn {
+    Authenticated,
+    /// The app predates `auth`: it wants the token on every request.
+    PredatesAuth,
+    /// The app refused the token; its error.
+    Refused(String),
+}
+
+/// Why a new connection could not be opened: [`Open::Retry`] when it went away during the
+/// sign-in (an app restarting), worth one fresh connection; anything else is final.
+enum Open {
+    Retry(AutomationError),
+    Final(AutomationError),
+}
 
 pub struct BridgeClient {
     addr: String,
     /// Inherited from the same owner-controlled environment as the desktop app.
     token: Option<String>,
     /// Without [`Self::token`], the owner-only file the app wrote its token to
-    /// ([`crate::control_token`]); read for each request, so a restarted app's new token is used.
+    /// ([`crate::control_token`]); read for each new connection, so a restarted app's new token is
+    /// used.
     token_file: Option<std::path::PathBuf>,
-    /// Connections with no request in flight. A request takes one (or opens one) for its whole
-    /// round trip and puts it back only once the reply is read, so a slow or abandoned request
-    /// never holds up the others or leaves its late reply for the next one to read (#1538).
-    idle: Mutex<Vec<Conn>>,
+    /// Connections with no request in flight, each with whether it sends the token on every
+    /// request. A request takes one (or opens one) for its whole round trip and puts it back only
+    /// once the reply is read, so a slow or abandoned request never holds up the others or leaves
+    /// its late reply for the next one to read (#1538).
+    idle: Mutex<Vec<(Conn, bool)>>,
     next_id: AtomicU64,
+    /// [`MODE_UNKNOWN`], [`MODE_AUTH`] or [`MODE_PER_LINE`]: what the app took last.
+    mode: AtomicU8,
 }
 
 impl BridgeClient {
-    /// `addr` such as `127.0.0.1:9877` (loopback only). The desktop app requires its token on
-    /// every request: `FILMCRAFT_CONTROL_TOKEN` from the environment, else the token the app
-    /// wrote for its port ([`crate::control_token::path`]).
+    /// `addr` such as `127.0.0.1:9877` (loopback only). The token is `FILMCRAFT_CONTROL_TOKEN`
+    /// from the environment, else the token the app wrote for its port
+    /// ([`crate::control_token::path`]); each connection signs in with it (see the module docs).
     pub fn new(addr: impl Into<String>) -> Result<Self, AutomationError> {
         let addr = addr.into();
         let host = addr.rsplit_once(':').map(|(h, _)| h).unwrap_or(&addr);
@@ -45,7 +95,14 @@ impl BridgeClient {
             return Err(AutomationError::BadRequest(format!("bridge address must be loopback, got `{addr}`")));
         }
         let token_file = control_token::port_of(&addr).and_then(control_token::path);
-        Ok(Self { addr, token: control_token::from_env(), token_file, idle: Mutex::new(Vec::new()), next_id: AtomicU64::new(1) })
+        Ok(Self {
+            addr,
+            token: control_token::from_env(),
+            token_file,
+            idle: Mutex::new(Vec::new()),
+            next_id: AtomicU64::new(1),
+            mode: AtomicU8::new(MODE_UNKNOWN),
+        })
     }
 
     /// The token sent with each request: the environment's, else the one in the app's file.
@@ -123,37 +180,26 @@ impl BridgeClient {
         for attempt in 0..2 {
             // A retry gets a fresh connection: the failed one may have been closed by an app restart.
             let idle = if attempt == 0 { self.idle.lock().await.pop() } else { None };
-            let mut conn = match idle {
+            let (mut conn, per_line) = match idle {
                 Some(c) => c,
-                None => self.connect().await?,
+                None => match self.open().await {
+                    Ok(c) => c,
+                    Err(Open::Retry(_)) if attempt == 0 => continue,
+                    Err(Open::Retry(e) | Open::Final(e)) => return Err(e),
+                },
             };
             let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-            let token = self.credential().await;
-            let line = format!("{}\n", json!({"id": id, "token": token, "method": method, "params": params}));
+            // A signed-in connection's requests carry no token; an app that predates `auth`
+            // wants it on every one (`null` when there is none, as before).
+            let token = if per_line { self.credential().await } else { None };
+            let mut request = json!({"id": id, "method": method, "params": params});
+            if per_line {
+                request["token"] = json!(token);
+            }
+            let line = format!("{request}\n");
             let res: Result<Value, AutomationError> = async {
                 conn.1.write_all(line.as_bytes()).await.map_err(|e| self.transport_error(&e))?;
-                let mut buf = String::new();
-                let n = tokio::time::timeout(Duration::from_secs(90), conn.0.read_line(&mut buf))
-                    .await
-                    .map_err(|_| AutomationError::Bridge("timeout".into()))?
-                    .map_err(|e| self.transport_error(&e))?;
-                if n == 0 {
-                    return Err(self.closed_without_reply());
-                }
-                let v: Value = serde_json::from_str(&buf).map_err(|_| AutomationError::Bridge(self.wrong_server()))?;
-                // A reply the app never sends (another program on the port, e.g. a different
-                // tool's server) used to surface as a bare parse or `ok` error. The app echoes the
-                // request's `id` on success; its own `ok: false` rejects (bad token, junk line)
-                // carry none.
-                let known = match v.get("ok") {
-                    Some(Value::Bool(true)) => v.get("id") == Some(&json!(id)),
-                    Some(Value::Bool(false)) => true,
-                    _ => false,
-                };
-                if !known {
-                    return Err(AutomationError::Bridge(self.wrong_server()));
-                }
-                Ok(v)
+                self.read_reply(&mut conn, id, REPLY_WAIT, MAX_REPLY).await
             }
             .await;
             match res {
@@ -165,7 +211,7 @@ impl BridgeClient {
                     }
                     let mut idle = self.idle.lock().await;
                     if idle.len() < MAX_IDLE {
-                        idle.push(conn);
+                        idle.push((conn, per_line));
                     }
                     drop(idle);
                     return if v.get("ok").and_then(Value::as_bool) == Some(true) {
@@ -179,6 +225,81 @@ impl BridgeClient {
             }
         }
         Err(AutomationError::Bridge("unreachable".into()))
+    }
+
+    /// A new connection, signed in: with `auth` (`false`: its requests carry no token), or, to an
+    /// app that predates `auth`, a plain one whose requests carry the token (`true`).
+    async fn open(&self) -> Result<(Conn, bool), Open> {
+        if self.mode.load(Ordering::Relaxed) != MODE_PER_LINE {
+            let mut conn = self.connect().await.map_err(Open::Final)?;
+            let token = self.credential().await;
+            match self.sign_in(&mut conn, token.as_deref()).await? {
+                SignIn::Authenticated => {
+                    self.mode.store(MODE_AUTH, Ordering::Relaxed);
+                    return Ok((conn, false));
+                }
+                SignIn::Refused(error) => return Err(Open::Final(self.refused(token.is_some(), &error))),
+                // that connection is closed by the app: another, with the token on every request
+                SignIn::PredatesAuth => self.mode.store(MODE_PER_LINE, Ordering::Relaxed),
+            }
+        }
+        Ok((self.connect().await.map_err(Open::Final)?, true))
+    }
+
+    /// Send `auth` with `token` (empty when there is none, which the app refuses) and read the
+    /// answer.
+    async fn sign_in(&self, conn: &mut Conn, token: Option<&str>) -> Result<SignIn, Open> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let line = format!("{}\n", json!({"id": id, "method": AUTH_METHOD, "params": {"token": token.unwrap_or("")}}));
+        conn.1.write_all(line.as_bytes()).await.map_err(|e| Open::Retry(self.transport_error(&e)))?;
+        let reply = match self.read_reply(conn, id, SIGN_IN_WAIT, MAX_SIGN_IN_REPLY).await {
+            Ok(v) => v,
+            // the app going away mid-sign-in (restarting) is worth one fresh connection; another
+            // program on the port, or no answer in time, is final
+            Err(e) if e.to_string() == self.closed_without_reply().to_string() => return Err(Open::Retry(e)),
+            Err(e) => return Err(Open::Final(e)),
+        };
+        if reply.get("ok").and_then(Value::as_bool) == Some(true) {
+            return Ok(SignIn::Authenticated);
+        }
+        let error = reply.get("error").and_then(Value::as_str).unwrap_or("error");
+        if error.starts_with(AUTH_FAILED) {
+            Ok(SignIn::PredatesAuth)
+        } else if error.starts_with(AUTH_REQUIRED) {
+            Ok(SignIn::Refused(error.to_string()))
+        } else {
+            // e.g. "too many control connections"
+            Err(Open::Final(AutomationError::App(error.to_string())))
+        }
+    }
+
+    /// Read the reply to request `id`: one line of at most `max` bytes within `wait`, checked to be
+    /// the control server's (`{"ok": …}`; a success echoes `id`).
+    async fn read_reply(&self, conn: &mut Conn, id: u64, wait: Duration, max: u64) -> Result<Value, AutomationError> {
+        let mut buf = String::new();
+        let n = tokio::time::timeout(wait, (&mut conn.0).take(max.saturating_add(1)).read_line(&mut buf))
+            .await
+            .map_err(|_| AutomationError::Bridge("timeout".into()))?
+            .map_err(|e| self.transport_error(&e))?;
+        if n == 0 {
+            return Err(self.closed_without_reply());
+        }
+        if u64::try_from(n).unwrap_or(u64::MAX) > max {
+            return Err(AutomationError::Bridge(format!("{} sent a reply longer than {max} bytes", self.addr)));
+        }
+        let v: Value = serde_json::from_str(&buf).map_err(|_| AutomationError::Bridge(self.wrong_server()))?;
+        // A reply the app never sends (another program on the port, e.g. a different tool's
+        // server) used to surface as a bare parse or `ok` error. The app echoes the request's `id`
+        // on success; its own `ok: false` rejects (bad token, junk line) may carry none.
+        let known = match v.get("ok") {
+            Some(Value::Bool(true)) => v.get("id") == Some(&json!(id)),
+            Some(Value::Bool(false)) => true,
+            _ => false,
+        };
+        if !known {
+            return Err(AutomationError::Bridge(self.wrong_server()));
+        }
+        Ok(v)
     }
 
     /// The peer answered, but not as the control server does (`{"ok": ...}` per line, a success
@@ -217,8 +338,13 @@ mod tests {
     use std::sync::Arc;
     use tokio::net::TcpListener;
 
+    /// The app's answer to `auth`, when `req` is one: it signs the connection in.
+    fn signed_in(req: &Value) -> Option<String> {
+        (req["method"] == AUTH_METHOD).then(|| format!("{}\n", json!({"id": req["id"], "ok": true, "result": {"authenticated": true}})))
+    }
+
     /// A stand-in for the app's control server: the export starts job 7, which `jobs.list` reports
-    /// running twice and then finished with `result`. Every request is recorded.
+    /// running twice and then finished with `result`. Every request after `auth` is recorded.
     async fn fake_app(result: Value) -> (String, Arc<Mutex<Vec<Value>>>) {
         fake_app_with(result, None).await
     }
@@ -236,6 +362,10 @@ mod tests {
             let mut polls = 0;
             while let Ok(Some(line)) = lines.next_line().await {
                 let req: Value = serde_json::from_str(&line).unwrap();
+                if let Some(reply) = signed_in(&req) {
+                    w.write_all(reply.as_bytes()).await.unwrap();
+                    continue;
+                }
                 log.lock().await.push(req.clone());
                 let reply = match req["params"]["command"].as_str() {
                     Some("file.exportMedia" | "photos.upload") => json!({"job": 7, "path": "/tmp/out.mov"}),
@@ -318,6 +448,10 @@ mod tests {
                     let mut lines = BufReader::new(r).lines();
                     while let Ok(Some(line)) = lines.next_line().await {
                         let req: Value = serde_json::from_str(&line).unwrap();
+                        if let Some(reply) = signed_in(&req) {
+                            let _ = w.lock().await.write_all(reply.as_bytes()).await;
+                            continue;
+                        }
                         let cmd = req["params"]["command"].as_str().unwrap_or_default().to_string();
                         let _ = seen.send(cmd.clone());
                         let delay = if cmd == "slow" { slow_reply } else { Some(Duration::ZERO) };
@@ -452,23 +586,173 @@ mod tests {
         assert_eq!(seen[1]["params"]["command"], "sequence.inspect");
     }
 
-    #[tokio::test]
-    async fn credential_is_sent_on_every_request() {
-        let (addr, seen) = fake_app(Value::Null).await;
-        let mut b = BridgeClient::new(addr).unwrap();
-        // Inject directly to avoid mutating the process environment in parallel tests.
-        let token = "0123456789abcdef".repeat(4);
-        b.token = Some(token.clone());
-        b.call("ui.inspect", json!({})).await.unwrap();
-        b.execute("file.saveAs", json!({"path": "/owner/project.fcproj"})).await.unwrap();
-        let seen = seen.lock().await;
-        assert_eq!(seen.len(), 2);
-        assert!(seen.iter().all(|request| request["token"] == token));
-        assert_eq!(seen[1]["params"]["params"]["path"], "/owner/project.fcproj");
+    /// A stand-in for an app that takes `auth` (AutoCut after 0.16.0, upstream): every line is
+    /// recorded; `auth` with `token` signs the connection in, any other first line is refused
+    /// (`authentication required`, connection closed); then every request is answered with its
+    /// method.
+    async fn auth_app(token: &'static str) -> (String, Arc<Mutex<Vec<Value>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = listener.accept().await {
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let (r, mut w) = s.into_split();
+                    let mut lines = BufReader::new(r).lines();
+                    let mut signed_in = false;
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let req: Value = serde_json::from_str(&line).unwrap();
+                        log.lock().await.push(req.clone());
+                        let reply = if signed_in {
+                            json!({"id": req["id"], "ok": true, "result": req["method"]})
+                        } else if req["method"] == AUTH_METHOD && req["params"]["token"] == token {
+                            signed_in = true;
+                            json!({"id": req["id"], "ok": true, "result": {"authenticated": true}})
+                        } else {
+                            let _ = w.write_all(format!("{}\n", json!({"id": 0, "ok": false, "error": AUTH_REQUIRED})).as_bytes()).await;
+                            return;
+                        };
+                        let _ = w.write_all(format!("{reply}\n").as_bytes()).await;
+                    }
+                });
+            }
+        });
+        (addr, seen)
     }
 
-    /// A stand-in for the app's control server with its token check: a request with `token`
-    /// is answered, any other gets the app's refusal and its connection is closed.
+    /// Against an app that takes `auth`, the token crosses the wire once per connection, in the
+    /// `auth` request; the requests after it carry none, and a reused connection signs in once.
+    #[tokio::test]
+    async fn the_credential_is_sent_once_per_connection_in_an_auth_request() {
+        const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let (addr, seen) = auth_app(TOKEN).await;
+        let mut b = BridgeClient::new(addr).unwrap();
+        // Inject directly to avoid mutating the process environment in parallel tests.
+        b.token = Some(TOKEN.into());
+        assert_eq!(b.call("ui.inspect", json!({})).await.unwrap(), json!("ui.inspect"));
+        b.execute("file.saveAs", json!({"path": "/owner/project.fcproj"})).await.unwrap();
+        b.idle.lock().await.clear();
+        assert_eq!(b.call("ui.elements", json!({})).await.unwrap(), json!("ui.elements"));
+        let seen = seen.lock().await;
+        let methods: Vec<&str> = seen.iter().map(|r| r["method"].as_str().unwrap()).collect();
+        assert_eq!(methods, ["auth", "ui.inspect", "engine.execute", "auth", "ui.elements"]);
+        for (i, r) in seen.iter().enumerate() {
+            assert_eq!(r.get("token"), None, "no per-line token on line {i}: {r}");
+        }
+        assert_eq!((seen[0]["params"]["token"].as_str(), seen[3]["params"]["token"].as_str()), (Some(TOKEN), Some(TOKEN)));
+        assert_eq!(seen[2]["params"]["params"]["path"], "/owner/project.fcproj");
+        assert_eq!(b.mode.load(Ordering::Relaxed), MODE_AUTH);
+    }
+
+    /// An app that takes `auth` but refuses the token: the error says where the token came from,
+    /// and nothing is tried on another connection (no fall back to the per-line token).
+    #[tokio::test]
+    async fn a_refused_auth_says_what_to_do_and_is_final() {
+        let (addr, seen) = auth_app("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210").await;
+        let mut b = BridgeClient::new(addr).unwrap();
+        b.token = Some("0123456789abcdef".repeat(4));
+        let e = b.call("ui.inspect", json!({})).await.unwrap_err().to_string();
+        assert!(e.contains(AUTH_REQUIRED) && e.contains("refused the token") && e.contains(control_token::ENV), "{e}");
+        assert_eq!(seen.lock().await.len(), 1, "one `auth`, nothing else");
+        // no token at all: the error says where it is looked for
+        let dir = tempfile::tempdir().unwrap();
+        b.token = None;
+        b.token_file = Some(dir.path().join("9877.token"));
+        let e = b.call("ui.inspect", json!({})).await.unwrap_err().to_string();
+        assert!(e.contains("no control token") && e.contains("9877.token"), "{e}");
+        assert_eq!(seen.lock().await[1]["params"]["token"], "", "an empty token is sent, and refused");
+    }
+
+    /// A connection that the app closes during `auth` (it is restarting) is replaced once; a
+    /// second close is reported.
+    #[tokio::test]
+    async fn a_sign_in_cut_off_retries_on_a_fresh_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let worker = tokio::spawn(async move {
+            // the first connection reads the sign-in and hangs up
+            {
+                let (s, _) = listener.accept().await.unwrap();
+                let (r, _w) = s.into_split();
+                let _ = BufReader::new(r).lines().next_line().await;
+            }
+            // the second answers the sign-in and the request
+            let (s, _) = listener.accept().await.unwrap();
+            let (r, mut w) = s.into_split();
+            let mut lines = BufReader::new(r).lines();
+            let mut methods = Vec::new();
+            for _ in 0..2 {
+                let req: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+                w.write_all(format!("{}\n", json!({"id": req["id"], "ok": true, "result": "done"})).as_bytes()).await.unwrap();
+                methods.push(req["method"].clone());
+            }
+            methods
+        });
+        let mut b = BridgeClient::new(addr).unwrap();
+        b.token = Some("0123456789abcdef".repeat(4));
+        assert_eq!(b.call("ui.inspect", json!({})).await.unwrap(), json!("done"));
+        assert_eq!(worker.await.unwrap(), [json!("auth"), json!("ui.inspect")]);
+    }
+
+    /// An app that predates `auth` (AutoCut 0.16.0): it refuses the `auth` request as a request
+    /// without its token and closes the connection; the client then sends the token on every
+    /// request, on a fresh connection, from then on.
+    #[tokio::test]
+    async fn an_app_that_predates_auth_gets_the_token_on_every_request() {
+        let token = "0123456789abcdef".repeat(4);
+        let (addr, seen) = guarded_app(Arc::new(std::sync::Mutex::new(token.clone()))).await;
+        let mut b = BridgeClient::new(addr).unwrap();
+        b.token = Some(token.clone());
+        assert_eq!(b.call("ui.inspect", json!({})).await.unwrap(), json!("ui.inspect"));
+        b.execute("file.saveAs", json!({"path": "/owner/project.fcproj"})).await.unwrap();
+        b.idle.lock().await.clear();
+        assert_eq!(b.call("ui.elements", json!({})).await.unwrap(), json!("ui.elements"));
+        let seen = seen.lock().await;
+        let methods: Vec<&str> = seen.iter().map(|r| r["method"].as_str().unwrap()).collect();
+        assert_eq!(methods, ["auth", "ui.inspect", "engine.execute", "ui.elements"], "asked once, then per request");
+        assert!(seen[1..].iter().all(|request| request["token"] == token));
+        assert_eq!(seen[2]["params"]["params"]["path"], "/owner/project.fcproj");
+        assert_eq!(b.mode.load(Ordering::Relaxed), MODE_PER_LINE);
+    }
+
+    /// Hostile or broken answers to `auth` are errors, never a panic or a sign-in: no reply line
+    /// end, a line past the limit, the wrong id, a non-JSON line.
+    #[tokio::test]
+    async fn broken_answers_to_auth_are_errors() {
+        for reply in [
+            "{\"ok\": true, \"id\": 12345}\n".to_string(),
+            "{\"ok\": \"yes\"}\n".to_string(),
+            "\u{0}\u{1}\n".to_string(),
+            format!("{{\"ok\": false, \"error\": \"{}\"}}\n", "x".repeat(70_000)),
+            "{\"ok\": true".to_string(),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let answer = reply.clone();
+            tokio::spawn(async move {
+                while let Ok((s, _)) = listener.accept().await {
+                    let answer = answer.clone();
+                    tokio::spawn(async move {
+                        let (r, mut w) = s.into_split();
+                        let mut lines = BufReader::new(r).lines();
+                        if let Ok(Some(_)) = lines.next_line().await {
+                            let _ = w.write_all(answer.as_bytes()).await;
+                        }
+                    });
+                }
+            });
+            let mut b = BridgeClient::new(addr).unwrap();
+            b.token = Some("0123456789abcdef".repeat(4));
+            let e = tokio::time::timeout(Duration::from_secs(30), b.call("ui.inspect", json!({}))).await.expect("answered in time");
+            assert!(e.is_err(), "{reply:?} signed in");
+            assert_ne!(b.mode.load(Ordering::Relaxed), MODE_AUTH, "{reply:?}");
+        }
+    }
+
+    /// A stand-in for an app that predates `auth` (AutoCut 0.16.0), with its token check: a request
+    /// with `token` is answered, any other gets the app's refusal and its connection is closed.
     async fn guarded_app(token: Arc<std::sync::Mutex<String>>) -> (String, Arc<Mutex<Vec<Value>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -517,8 +801,33 @@ mod tests {
         control_token::publish(&file, &second).unwrap();
         assert_eq!(b.call("ui.elements", json!({})).await.unwrap(), json!("ui.elements"));
         let seen = seen.lock().await;
-        assert_eq!(seen[0]["token"], first);
+        // the first line asked for `auth`, which this app predates
+        assert_eq!(seen[0]["method"], AUTH_METHOD);
+        assert_eq!(seen[1]["token"], first);
         assert_eq!(seen.last().unwrap()["token"], second);
+    }
+
+    /// The same against an app that takes `auth`: a restarted app's new token, from its new file,
+    /// signs the next connection in.
+    #[tokio::test]
+    async fn auth_follows_a_restart_to_the_new_token() {
+        const FIRST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const SECOND: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("9877.token");
+        control_token::publish(&file, FIRST).unwrap();
+        let (first_app, _) = auth_app(FIRST).await;
+        let mut b = BridgeClient::new(first_app).unwrap();
+        b.token = None;
+        b.token_file = Some(file.clone());
+        assert_eq!(b.call("ui.inspect", json!({})).await.unwrap(), json!("ui.inspect"));
+        // "restart": another app on another port, the file rewritten
+        let (second_app, seen) = auth_app(SECOND).await;
+        control_token::publish(&file, SECOND).unwrap();
+        b.addr = second_app;
+        b.idle.lock().await.clear();
+        assert_eq!(b.call("ui.elements", json!({})).await.unwrap(), json!("ui.elements"));
+        assert_eq!(seen.lock().await[0]["params"]["token"], SECOND);
     }
 
     /// No token anywhere: the app refuses the request, and the error says where the token is

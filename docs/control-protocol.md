@@ -4,10 +4,11 @@
 `filmcraft --control 9877` (or `FILMCRAFT_CONTROL_PORT`) listens on `127.0.0.1:<port>` (loopback only).
 The examples use port 9877; AutoCut's docs used 9876 before 23 November 2026, which the Blender MCP
 add-on takes by default. Any free port works: the app listens on the one `--control` names.
-Every request must carry the session's token, 64 random hex characters; missing or incorrect
-credentials get an error and close the connection before any request is dispatched. Loopback alone
-does not restrict clients to the desktop owner's OS account; the token does. It comes from one of two
-places:
+Every connection must prove it holds the session's token, 64 random hex characters, before any of
+its requests is dispatched: once, with an `auth` request (upstream FilmCraft's protocol), or on every
+request (AutoCut's own way, unchanged); see [Signing in](#signing-in). Missing or incorrect
+credentials get an error and close the connection. Loopback alone does not restrict clients to the
+desktop owner's OS account; the token does. It comes from one of two places:
 
 - **No setup (AutoCut).** Without `FILMCRAFT_CONTROL_TOKEN`, the app makes a fresh token each time
   its control server starts and, once the port is its own, writes it to `<port>.token` in the
@@ -37,13 +38,66 @@ places:
   ```
 
 A client takes `FILMCRAFT_CONTROL_TOKEN` when it is set, else the file (`filmcraft_automation::control_token`).
-Every raw JSON request includes the token as a top-level `token` string; a script reads it the same
-way (Python):
+A script reads it the same way (Python):
 
 ```python
 import os, pathlib
 token = os.environ.get("FILMCRAFT_CONTROL_TOKEN") or (pathlib.Path.home() / "Library/Application Support/FilmCraft/control/9877.token").read_text().strip()
 ```
+
+### Signing in
+
+A connection's first request decides how it authenticates:
+
+- **`auth` first** (upstream FilmCraft's protocol, the same wire format). The first request is
+  `auth` with the token in its params; its reply echoes its `id` (`0` when it has none). The
+  connection's later requests carry no token:
+
+  ```json
+  {"id": 1, "method": "auth", "params": {"token": "<FILMCRAFT_CONTROL_TOKEN>"}}
+  {"id": 1, "ok": true, "result": {"authenticated": true}}
+  {"id": 2, "method": "engine.execute", "params": {"command": "sequence.addEdit", "params": {"seconds": 3}}}
+  {"id": 2, "ok": true, "result": {"cuts": 2}}
+  ```
+
+  - An `auth` without the right token (missing, not a string, wrong, `params` not an object) gets
+    `{"id": 0, "ok": false, "error": "authentication required"}` and the connection is closed.
+  - Once signed in, another `auth` gets `{"id": <its id>, "ok": false, "error": "already authenticated"}`
+    and the connection goes on. A `token` sent on a later request is ignored.
+  - Once signed in, a line that is not a request (not JSON, not an object, no string `method`) gets
+    an error with the request's `id`, or a null `id` when none can be read, and the connection goes
+    on, as upstream's does. The ninth such line closes the connection, so junk can't keep it busy.
+  - Upstream's challenge handshake (`auth.challenge` and `auth {proof}`, HMAC proofs of the token)
+    is not taken: its exact proof format is not in upstream's documentation, and AutoCut has no
+    agent link that needs it. An `auth.challenge` gets `authentication required` with what to send
+    instead, and the connection is closed.
+- **The token on every request** (AutoCut's own, unchanged: the MCP bridge of 0.16.0 and earlier,
+  scripts and runbooks use it). Every request carries the token as a top-level `token` string; one
+  without it gets `{"ok": false, "error": "control authentication failed; closing the connection"}`
+  before anything runs, and the connection is closed. On such a connection an `auth` request gets
+  `already authenticated`.
+
+  ```json
+  {"id": 1, "token": "<FILMCRAFT_CONTROL_TOKEN>", "method": "engine.execute", "params": {"command": "sequence.addEdit", "params": {"seconds": 3}}}
+  {"id": 1, "ok": true, "result": {"cuts": 2}}
+  ```
+
+Before a connection is signed in, any first line that is not a request (not JSON, an HTTP request
+line, binary) gets one error and closes it, whichever way the client meant to sign in.
+
+**Limits are AutoCut's for both ways.** Request lines may be up to 4 MiB, not counting the line
+ending; upstream's documentation says 1 MiB, so every request a client written for upstream sends
+fits. A longer line is refused and the connection closed. At most 16 connections are served at
+once. A new connection has 30 seconds in all to be admitted (a signed-in `auth`, or a first request
+carrying the token); upstream does not give its deadline's length.
+
+**The CLI and MCP bridge** (`filmcraft_automation::BridgeClient`) sign each new connection in with
+`auth`. An app that predates it (AutoCut 0.16.0 and earlier) answers that `auth` the way it answers
+any request without a token, `control authentication failed`, and closes the connection: the bridge
+then opens a new connection and sends the token on every request, as those apps require, and keeps
+doing so for the rest of its life (newer apps take that too). The two refusals tell the cases apart:
+`authentication required` means a new app refused the token, which is final. Against an old app
+this costs one extra connection the first time, and nothing after.
 
 Socket reads and writes time out after two minutes without progress, releasing the connection slot.
 A new connection has 30 seconds in all to send its first request: blank lines or a line sent a byte
@@ -63,20 +117,17 @@ One JSON request per line → one JSON reply per line. The app opts out of macOS
 background priority, and on a busy machine it would stop answering.
 
 **Only requests are read.** Every line must be a JSON object with a string `method` (`id` and `params`
-are optional; blank lines are skipped). Anything else gets one error reply
+are optional; blank lines are skipped). Until the connection is signed in, and on every line of a
+connection that sends the token on every request, anything else gets one error reply
 (`{"ok": false, "error": "… closing the connection"}`) and the server **closes the connection**, so
 nothing sent after it on that connection runs. That covers text that isn't JSON, a JSON array or number,
 an object without `method`, invalid UTF-8, and a line longer than 4 MiB (its `\n` or `\r\n` does not
 count). An HTTP request (for example a
 web page's cross-origin `fetch` to `127.0.0.1:<port>`) therefore can't smuggle a command in its body:
-its request line is rejected first. At most 16 connections are served at once; further ones get an error
-line and are closed. Clients that get an error reply should reconnect. Transport:
-`apps/filmcraft/src/control_server.rs`.
-
-```json
-{"id": 1, "token": "<FILMCRAFT_CONTROL_TOKEN>", "method": "engine.execute", "params": {"command": "sequence.addEdit", "params": {"seconds": 3}}}
-{"id": 1, "ok": true, "result": {"cuts": 2}}
-```
+its request line is rejected first. A connection signed in with `auth` answers such a line with an
+error and goes on (the ninth such line closes it, and so does a line over 4 MiB), as upstream's does. At most 16
+connections are served at once; further ones get an error line and are closed. Clients that get an
+error reply should reconnect. Transport: `apps/filmcraft/src/control_server.rs`.
 
 Methods (handlers in `crates/ui-egui/src/control.rs`):
 
@@ -84,9 +135,12 @@ Methods (handlers in `crates/ui-egui/src/control.rs`):
 |---|---|---|
 | `engine.execute` / `ui.menu.invoke` | `{command, params}` | any engine or UI command id |
 | `engine.commands` / `ui.menu.list` | – | command registry / menu tree |
-| `ui.inspect` | – | UI state (tool, workspace, dock, timeline view, playback, fps…); `control` reports the control listener `{port, listening, error}` (`null` when neither `--control` nor a non-empty `FILMCRAFT_CONTROL_PORT` was given) |
+| `ui.inspect` | – | UI state (tool, workspace, dock, timeline view, playback, fps…); `control` reports the control listener `{port, listening, error}` (`null` when neither `--control` nor a non-empty `FILMCRAFT_CONTROL_PORT` was given); `dialogs` lists the open dialogs `ui.dialog.*` drives, `{id, kind, command, fields, error, choices}`, the last on top (`kind` is `clipDialog`, `menuDialog`, `quickShort` or `dubPack`) |
 | `ui.elements` | `{prefix?}` | every on-screen interactive element: id, label, rect |
 | `ui.set` | `{tool, workspace, mode, theme, focused, playbackRes, timeline:{pps,scroll,fit}, program:{…}, source:{…}, clipDialog:{param: value}, menuDialog:{param: value}, panels:{scopes, timecode, reference, events, progress}, export:{…}, keyframeSelection:[…], showcase:{…}, generate:{…}}` | `generate` merges into the Generate panel's draft (`ui.inspect` → `ui.generate`): `mode` (`image`, `video`, `sound`, `fill`, `augment`, `restyle`), `prompt`, `provider`, `seconds`, `soundKind`, `useFrame`, `useSelection`, `transparent`, `place`, `track`, `allGaps`, `fillFrom` (`before`, `after`, `both`, `motion`, `prompt`), `animate`, `variations` (1 to 4), `depthMove`, `forClip`, `carryOn`, `restyleHow`, `restyleLook`, `restyleStrength` (0 to 1), `seed`; the buttons are `generate.run` and `generate.stop` (the `generate.*` commands; see [generation.md](generation.md)); `showcase` merges into the Showcase panel's draft (`ui.inspect` → `ui.showcase`): `analyzeOpen`, `subject`, `since`, `prompt`, `album` (a Google Photos album's title: Analyze takes its clips from it), `title`, `voice` (`""`: no narration), `mood`, `intro`, `outro`, `exportPath`, `upload`, `extra` (plan fields the panel does not edit, e.g. `width` / `height`), and `entries` — a list replaces them, `{"<index>": {include, mergePrevious, label, description, line, open}}` patches those entries; the buttons are `showcase.analyze`, `showcase.writeScript`, `showcase.build`, `showcase.buildExport`, `showcase.cancel` (the `autocut.*` jobs; see [crates/autocut](../crates/autocut/README.md#showcases-in-the-app)); `keyframeSelection` replaces the Effect Controls keyframe selection (`[{clip, effect, param, mask?, time}]`, `time` in media ticks; read back as `ui.inspect` → `ui.keyframe_selection`; a click on a lane keyframe selects just that one); `program` / `source` merge fields into the monitor view state (`res`, `paused_res`, `high_quality`, `display`, `zoom`, `pan`, `show_rulers`, `show_guides`, `lock_guides`, `snap`, `guides`, `compare_ref`, …; see [monitors.md](monitors.md)); `clipDialog` sets fields of the open Edit / Clip / File dialog (Paste Attributes, Make Subclip, Frame Hold Options, …); `menuDialog` those of the M3.11 dialogs (Find, Create Search Bin, Project Settings, Scene Edit Detection, Simplify Sequence, Automate to Sequence…; see `panels::menu_dialogs`); `panels` merges into the panel settings (`ui.inspect` → `ui.panels`; see `panels::panel_state`): Lumetri Scopes `{shown: ["vectorscopeYuv"|"vectorscopeHls"|"histogram"|"parade"|"waveform"], waveformType, paradeType, colorSpace, brightness, scale, clamp, targets}`, Timecode `{rows: [{source, mode, display}], showName}`, Reference Monitor `{ganged, time, display: "composite"|"scopes", scopes}`, Events `{level, selected}`, Progress `{showFinished}` `export` deep-merges into Export mode state (`preset` — applied first —, `settings` (ExportSettings JSON), `fileName`, `location`, `range`, `customStart`, `customEnd`, `openSections`, `manager` (Preset Manager: `query`, `favoritesOnly`, `selected`, `saveName`), `quickOpen`, `quickPath`, `quickPreset`); `program` / `source` merge fields into the monitor view state (`res`, `paused_res`, `high_quality`, `display`, `zoom`, `pan`, `show_rulers`, `show_guides`, `lock_guides`, `snap`, `guides`, `compare_ref`, …; see [monitors.md](monitors.md)); `clipDialog` sets fields of the open Edit / Clip / File dialog (Paste Attributes, Make Subclip, Frame Hold Options, …); `menuDialog` those of the M3.11 dialogs (Find, Create Search Bin, Project Settings, Scene Edit Detection, Simplify Sequence, Automate to Sequence…; see `panels::menu_dialogs`); `projectPanel` merges into the Project panel's view state (`bin` shown in place, `tabs` (bins in a tab or window: `{bin, floating, view, iconSize, nav}`), `activeTab`, `selectedBin`, `rename: {item|bin, text}`, `dialog` (`{"metadataDisplay": {columns, filter}}`, `{"savePresetAs": {name}}`, `{"managePresets": {selected, name}}`, `{"freeformOptions": {options}}`, `{"saveArrangement": {name, bin}}`)); `mediaBrowser` into the Media Browser's (`expanded`, `pathEdit`, `editColumns`, `treeWidth`). View settings, columns and presets are engine commands (`project.view.set`, `project.columns.set`, `project.viewPreset.*`, `mediaBrowser.settings`) |
+| `ui.dialog.set` | `{dialog?, field, value}` or `{dialog?, fields: [{field, value}] \| {field: value}}` | Set fields of an open dialog, all or none (at most 256). `dialog` is `"top"` (the default), an id from `ui.inspect` → `dialogs`, its kind or its command. Quick Short and Dub Pack take their draft's fields (the `ui.set {quickShort}` / `{dubPack}` keys; an unknown field is refused); a Clip or menu dialog takes any parameter of its command (as `ui.set {clipDialog}` / `{menuDialog}`). Answers `{dialog, fields, error}` |
+| `ui.dialog.confirm` | `{dialog?, choice?}` | Press the dialog's default button, or `choice`: Quick Short `go` (Make Short); Dub Pack `go` (Make Pack) or `plan` (Plan Only); Clip and menu dialogs `ok`; the unsaved-changes prompts (`closeProject`, `quit`, `newProject`, `openDemoProject`, `openProject`) `save` (the default; `ok` too), `dontSave` or `cancel`. Answers `{dialog, choice, open, error}`: a dialog that could not go on stays `open` with its `error` (no folder chosen, say), as after a click |
+| `ui.dialog.cancel` | `{dialog?}` | Close the dialog with Cancel. Answers `{dialog, open}` |
 | `ui.panel.show` / `ui.panel.close` | `{panel}` | |
 | `ui.click` / `ui.move` | `{id}` or `{x,y}`, `button`, `count`, `modifiers` | synthetic pointer input; click `count` is an integer 0–10 (default 1); `ui.move` ignores it |
 | `ui.drag` | `{from, to, steps, modifiers}` | press–move–release; `steps` is an integer 0–1024 (default 12; 0 or 1 uses 2 steps) |

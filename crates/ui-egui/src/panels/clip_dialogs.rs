@@ -688,29 +688,41 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     if crate::widgets::escape_closes(ctx) {
         action = Some("cancel");
     }
-    if action.is_some() {
-        ctx.data_mut(|d| d.remove::<bool>(egui::Id::new("nest-name-focused")));
-    }
     match action {
-        Some("cancel") => {
-            app.ui.clip_dialog = None;
-            return;
-        }
-        Some("ok") => {
-            let params = finish(&d);
-            match app.session.execute(&d.command, params) {
-                Ok(_) => {
-                    app.ui.clip_dialog = None;
-                    return;
-                }
-                Err(e) => d.error = e.to_string(),
+        Some(action) => act(app, ctx, d, action),
+        None => app.ui.clip_dialog = Some(d),
+    }
+}
+
+/// The automation prefix of `command`'s dialog (`makeSubclip`, `closeProject`…), which is also its
+/// id in `ui.dialog.*` and `ui.inspect` → `dialogs`.
+pub(crate) fn prefix(command: &str) -> Option<&'static str> {
+    meta(command).map(|m| m.1)
+}
+
+/// Whether `command`'s dialog is the Save / Don't Save / Cancel prompt.
+pub(crate) fn is_prompt(command: &str) -> bool {
+    is_save_prompt(command)
+}
+
+/// Press one of dialog `d`'s buttons: `ok` or `cancel`; on the unsaved-changes prompt `save`,
+/// `dontSave` or `cancel` (`ok` there is Save). The buttons, Escape and
+/// `ui.dialog.confirm|cancel` all come here; `d` is the dialog as it is now (edited this frame).
+/// OK that fails keeps the dialog open with the reason in its `error`.
+pub(crate) fn act(app: &mut FilmcraftApp, ctx: &egui::Context, mut d: ClipDialogDraft, action: &str) {
+    ctx.data_mut(|m| m.remove::<bool>(egui::Id::new("nest-name-focused")));
+    let action = if action == "ok" && is_save_prompt(&d.command) { "save" } else { action };
+    match action {
+        "cancel" => app.ui.clip_dialog = None,
+        "ok" => match app.session.execute(&d.command, finish(&d)) {
+            Ok(_) => app.ui.clip_dialog = None,
+            Err(e) => {
+                d.error = e.to_string();
+                app.ui.clip_dialog = Some(d);
             }
-        }
-        Some("dontSave") => {
-            leave(app, ctx, &d);
-            return;
-        }
-        Some("save") => {
+        },
+        "dontSave" => leave(app, ctx, &d),
+        "save" => {
             if app.session.path.is_some() {
                 // the save failed: the prompt stays, with the reason on the status line, so
                 // nothing is closed or replaced over changes that are not on disk
@@ -723,11 +735,9 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 return;
             }
             save_as_then_leave(app, ctx, d);
-            return;
         }
-        _ => {}
+        _ => app.ui.clip_dialog = Some(d),
     }
-    app.ui.clip_dialog = Some(d);
 }
 
 /// Save on a never-saved project: the Save dialog, then go on once it is saved. The host's dialog

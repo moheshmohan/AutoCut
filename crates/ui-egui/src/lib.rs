@@ -34,6 +34,7 @@ pub mod brand;
 pub mod calc;
 mod cjk;
 pub mod control;
+pub mod control_dialogs;
 pub mod crash;
 pub mod credits;
 pub mod dock;

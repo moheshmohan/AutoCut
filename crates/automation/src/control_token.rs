@@ -1,7 +1,7 @@
 //! The desktop app's control-channel token, shared with the owner's local clients.
 //!
-//! The control server refuses every request that does not carry the session's token
-//! (`docs/control-protocol.md`). A token in [`ENV`] (`FILMCRAFT_CONTROL_TOKEN`) is used as given,
+//! The control server refuses every connection that does not show the session's token, once in an
+//! `auth` request or on every request (`docs/control-protocol.md`). A token in [`ENV`] (`FILMCRAFT_CONTROL_TOKEN`) is used as given,
 //! and clients started from the same environment send it. Without one, the app makes a fresh
 //! random token each time its control server starts and writes it to [`path`]`(port)`: a file only
 //! its owner can read (0600 in a 0700 folder on Unix; the per-user profile folder on Windows),

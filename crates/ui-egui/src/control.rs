@@ -35,6 +35,9 @@
 //! - `ui.playback {action: play|stop|toggle, speed?}`
 //! - `ui.screenshot {path?, panel?}`: PNG of the window (or one panel)
 //! - `ui.resize {width, height}` / `ui.focus` / `app.quit`
+//! - `ui.dialog.set {dialog?, field, value | fields}` / `ui.dialog.confirm {dialog?, choice?}` /
+//!   `ui.dialog.cancel {dialog?}`: upstream's dialog methods over the Quick Short, Dub Pack, Clip and
+//!   menu dialog drafts (`control_dialogs`); `ui.inspect` → `dialogs` lists the open ones
 
 use std::sync::mpsc::Sender;
 
@@ -573,7 +576,11 @@ pub fn handle(app: &mut FilmcraftApp, ctx: &egui::Context, req: &ControlRequest)
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             ok(Value::Null)
         }
-        m => err(format!("unknown method `{m}`")),
+        m => match crate::control_dialogs::handle(app, ctx, m, p) {
+            Some(Ok(v)) => ok(v),
+            Some(Err(e)) => err(e),
+            None => err(format!("unknown method `{m}`")),
+        },
     }
 }
 
@@ -621,6 +628,8 @@ pub fn inspect(app: &FilmcraftApp, ctx: &egui::Context) -> Value {
         "selection": app.session.state.selection.iter().map(|c| c.0).collect::<Vec<_>>(),
         "elements": app.auto.previous.len(),
         "dialog": app.dialog.map(|d| format!("{d:?}")),
+        // the dialogs `ui.dialog.set|confirm|cancel` drive, the last on top
+        "dialogs": crate::control_dialogs::list(app),
     })
 }
 

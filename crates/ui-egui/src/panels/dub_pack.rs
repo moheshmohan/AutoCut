@@ -120,6 +120,33 @@ pub fn patch(app: &mut FilmcraftApp, patch: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Press one of the open dialog's buttons: `go` (Make Pack), `plan` (Plan Only) or `cancel`. The
+/// buttons, Escape and `ui.dialog.confirm|cancel` all come here. A pack that cannot start keeps the
+/// dialog open with the reason in its `error`. Other actions, or no open dialog, change nothing.
+pub fn act(app: &mut FilmcraftApp, action: &str) {
+    let Some(mut d) = app.ui.dub_pack.clone() else { return };
+    let plan = match action {
+        "cancel" => {
+            app.ui.dub_pack = None;
+            return;
+        }
+        "go" => false,
+        "plan" => true,
+        _ => return,
+    };
+    let cmd = if plan { "dub.plan" } else { "dub.make" };
+    match params(&d, plan).and_then(|p| app.session.execute(cmd, p).map_err(|e| e.to_string())) {
+        Ok(_) => {
+            app.ui.status = if plan { tl!("Planning a dub pack…").into() } else { tl!("Making a dub pack…").into() };
+            app.ui.dub_pack = None;
+        }
+        Err(e) => {
+            d.error = e;
+            app.ui.dub_pack = Some(d);
+        }
+    }
+}
+
 /// Open the dialog (File ▸ Export ▸ Dub Pack…): the settings' languages ticked.
 pub fn open(app: &mut FilmcraftApp) -> Result<Value, String> {
     filmcraft_engine::find_command("dub.make").map_or(Ok(()), |c| (c.enabled)(&app.session))?;
@@ -264,17 +291,13 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     if crate::widgets::escape_closes(ctx) {
         close = true;
     }
+    app.ui.dub_pack = Some(d);
     if let Some(plan) = run {
-        let cmd = if plan { "dub.plan" } else { "dub.make" };
-        match params(&d, plan).and_then(|p| app.session.execute(cmd, p).map_err(|e| e.to_string())) {
-            Ok(_) => {
-                app.ui.status = if plan { tl!("Planning a dub pack…").into() } else { tl!("Making a dub pack…").into() };
-                close = true;
-            }
-            Err(e) => d.error = e,
-        }
+        act(app, if plan { "plan" } else { "go" });
     }
-    app.ui.dub_pack = if close { None } else { Some(d) };
+    if close {
+        act(app, "cancel");
+    }
     if browse {
         app.pick_ui(FileDialog::Folder { at: None }, |app, paths| {
             if let (Some(p), Some(d)) = (paths.into_iter().next(), app.ui.dub_pack.as_mut()) {

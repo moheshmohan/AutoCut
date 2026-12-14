@@ -1,15 +1,25 @@
 //! Localhost JSON-lines control server (one request per line, one reply per line). Loopback only.
 //!
-//! The server only ever reads requests: a line that is not a JSON object with a string `method`
-//! (an HTTP request line from a browser's cross-origin `fetch`, a stray `nc`, binary junk) gets
-//! one error reply and the connection is closed, so nothing after it is executed. Lines are
-//! bounded ([`MAX_LINE`]) and so is the number of open connections ([`MAX_CONNECTIONS`]); junk
-//! never reaches the UI thread. A peer has [`FIRST_REQUEST_TIMEOUT`] in all to send its first
-//! request, so blank lines can't hold a connection slot. Every request must carry the session
-//! credential: the one in `FILMCRAFT_CONTROL_TOKEN`, or (AutoCut) without one, a fresh token
-//! written to an owner-only file for local clients ([`start`]). A request without it is refused
-//! before it is dispatched.
-//! See `docs/control-protocol.md`.
+//! A connection proves it may drive the app in one of two ways (`docs/control-protocol.md`):
+//! - **`auth` first** (upstream FilmCraft's protocol): the first request is
+//!   `{"method": "auth", "params": {"token": …}}`; after `{"ok": true, "result": {"authenticated": true}}`
+//!   the connection's requests carry no token. A refused `auth` gets `authentication required` and
+//!   the connection is closed. After it, a line that is not a request gets an error (`id` null when
+//!   none can be read) and the connection goes on, up to [`MAX_BAD_LINES`] such lines; a repeated
+//!   `auth` gets `already authenticated`. Upstream's challenge handshake (`auth.challenge`) is not
+//!   taken: it is refused like a bad `auth`.
+//! - **The token on every request** (AutoCut's own, unchanged): every request carries the token as
+//!   a top-level `token`; one without it is refused before it is dispatched.
+//!
+//! Until a connection is signed in, the server only ever reads requests: a line that is not a JSON
+//! object with a string `method` (an HTTP request line from a browser's cross-origin `fetch`, a
+//! stray `nc`, binary junk) gets one error reply and the connection is closed, so nothing after it
+//! is executed. On a connection that sends the token on every request that stays so for every
+//! line. Lines are bounded ([`MAX_LINE`]) and so is the number of open connections
+//! ([`MAX_CONNECTIONS`]); junk never reaches the UI thread. A peer has [`FIRST_REQUEST_TIMEOUT`] in
+//! all to send its first request, so blank lines can't hold a connection slot. The credential is
+//! the one in `FILMCRAFT_CONTROL_TOKEN`, or (AutoCut) without one, a fresh token written to an
+//! owner-only file for local clients ([`start`]).
 
 use std::cell::Cell;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
@@ -241,7 +251,172 @@ impl Read for FirstRequestDeadline<'_> {
     }
 }
 
-/// One parsed line.
+/// The method of upstream's first frame, which signs a connection in.
+pub const AUTH_METHOD: &str = "auth";
+/// Upstream's challenge handshake (HMAC proofs): not taken here, refused like a bad `auth`.
+pub const CHALLENGE_METHOD: &str = "auth.challenge";
+/// The reply to a refused `auth` (upstream's wording), after which the connection is closed.
+pub const AUTH_REQUIRED: &str = "authentication required";
+/// The reply to another `auth` on an authenticated connection, which goes on.
+pub const ALREADY_AUTHENTICATED: &str = "already authenticated";
+/// How the refusal of a request without the per-line token begins. The bridge tells it from
+/// [`AUTH_REQUIRED`] to find an app that predates `auth`.
+pub const AUTH_FAILED: &str = "control authentication failed";
+/// Lines that are not requests a signed-in connection may send before it is closed, so junk
+/// can't keep a connection busy for ever.
+pub const MAX_BAD_LINES: usize = 8;
+const MISSING_METHOD: &str = "not a control request (missing string `method`)";
+
+/// How a connection proved it may drive the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Auth {
+    /// Nothing admitted yet: the first request decides.
+    Pending,
+    /// Signed in with an `auth` first frame; its requests carry no token.
+    Session,
+    /// The token on every request (AutoCut's own way).
+    PerLine,
+}
+
+/// One connection's state.
+struct Conn {
+    auth: Auth,
+    /// Lines that were not requests, on a signed-in connection.
+    bad_lines: usize,
+}
+
+/// What one line asks of the connection.
+#[derive(Debug, PartialEq)]
+enum Step {
+    Skip,
+    /// Answer and go on.
+    Answer(Value),
+    /// Answer and close the connection (before anything was admitted: no answer once the
+    /// first-request deadline has passed).
+    Refuse(Value),
+    /// Dispatch to the window.
+    Run {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+}
+
+/// A refusal in the shape of a per-line-token connection's (no `id`), saying the connection is
+/// closed.
+fn closing(reason: &str) -> Value {
+    json!({"ok": false, "error": format!("{reason}; closing the connection")})
+}
+
+/// The reply to a refused `auth` frame (upstream's shape: id 0).
+fn auth_required() -> Value {
+    json!({"id": 0, "ok": false, "error": AUTH_REQUIRED})
+}
+
+/// The line as a JSON object; `Ok(None)` for a blank line; otherwise why it is not a request.
+fn request_object(bytes: &[u8]) -> Result<Option<serde_json::Map<String, Value>>, String> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Err("not a control request (invalid UTF-8)".into());
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(obj)) => Ok(Some(obj)),
+        Ok(_) => Err("not a control request (expected a JSON object)".into()),
+        Err(e) => Err(format!("bad JSON ({e}); expected one JSON request object per line")),
+    }
+}
+
+/// Whether `supplied` is the session's token (compared in constant time).
+fn token_matches(supplied: Option<&Value>, token: &str) -> bool {
+    supplied.and_then(Value::as_str).is_some_and(|s| bool::from(s.as_bytes().ct_eq(token.as_bytes())))
+}
+
+/// What `bytes`, the connection's next line, asks; and how the connection is admitted when this
+/// line is the first one accepted.
+fn step(conn: &mut Conn, bytes: &[u8], token: &str) -> (Option<Auth>, Step) {
+    match conn.auth {
+        Auth::Pending => first_step(bytes, token),
+        Auth::PerLine => (None, per_line_step(bytes, token)),
+        Auth::Session => (None, session_step(conn, bytes)),
+    }
+}
+
+/// The first request decides how the connection authenticates: `auth` with the token in its
+/// params signs it in; any other request must carry the token itself.
+fn first_step(bytes: &[u8], token: &str) -> (Option<Auth>, Step) {
+    let obj = match request_object(bytes) {
+        Ok(Some(obj)) => obj,
+        Ok(None) => return (None, Step::Skip),
+        Err(reason) => return (None, Step::Refuse(closing(&reason))),
+    };
+    let Some(method) = obj.get("method").and_then(Value::as_str) else {
+        return (None, Step::Refuse(closing(MISSING_METHOD)));
+    };
+    match method {
+        AUTH_METHOD => {
+            if !token_matches(obj.get("params").and_then(|p| p.get("token")), token) {
+                return (None, Step::Refuse(auth_required()));
+            }
+            let id = obj.get("id").filter(|id| !id.is_null()).cloned().unwrap_or(json!(0));
+            (Some(Auth::Session), Step::Answer(json!({"id": id, "ok": true, "result": {"authenticated": true}})))
+        }
+        CHALLENGE_METHOD => (
+            None,
+            Step::Refuse(json!({"id": 0, "ok": false, "error": format!(
+                "{AUTH_REQUIRED}: this app does not take the challenge handshake; send {{\"method\": \"auth\", \"params\": {{\"token\": …}}}} first (docs/control-protocol.md)"
+            )})),
+        ),
+        _ => match per_line_step(bytes, token) {
+            run @ Step::Run { .. } => (Some(Auth::PerLine), run),
+            other => (None, other),
+        },
+    }
+}
+
+/// A request that must carry the token itself (AutoCut's per-line way), unchanged since before
+/// `auth`, except that `auth` itself is answered as already authenticated.
+fn per_line_step(bytes: &[u8], token: &str) -> Step {
+    match parse_line(bytes, token) {
+        Line::Blank => Step::Skip,
+        Line::Reject(e) => Step::Refuse(json!({"ok": false, "error": e})),
+        Line::Request { id, method, .. } if method == AUTH_METHOD || method == CHALLENGE_METHOD => {
+            Step::Answer(json!({"id": id, "ok": false, "error": ALREADY_AUTHENTICATED}))
+        }
+        Line::Request { id, method, params } => Step::Run { id, method, params },
+    }
+}
+
+/// A request on a signed-in connection: no token needed (one sent anyway is ignored). A line that
+/// is not a request is answered with an error and skipped, up to [`MAX_BAD_LINES`] of them.
+fn session_step(conn: &mut Conn, bytes: &[u8]) -> Step {
+    let (id, reason) = match request_object(bytes) {
+        Ok(None) => return Step::Skip,
+        Err(reason) => (Value::Null, reason),
+        Ok(Some(obj)) => {
+            let id = obj.get("id").cloned().unwrap_or(Value::Null);
+            match obj.get("method").and_then(Value::as_str) {
+                Some(AUTH_METHOD | CHALLENGE_METHOD) => return Step::Answer(json!({"id": id, "ok": false, "error": ALREADY_AUTHENTICATED})),
+                Some(method) => {
+                    let params = obj.get("params").cloned().unwrap_or(json!({}));
+                    return Step::Run { id, method: method.to_string(), params };
+                }
+                None => (id, MISSING_METHOD.to_string()),
+            }
+        }
+    };
+    conn.bad_lines = conn.bad_lines.saturating_add(1);
+    if conn.bad_lines > MAX_BAD_LINES {
+        return Step::Refuse(
+            json!({"id": id, "ok": false, "error": format!("{reason}; more than {MAX_BAD_LINES} lines were not requests, closing the connection")}),
+        );
+    }
+    Step::Answer(json!({"id": id, "ok": false, "error": reason}))
+}
+
+/// One parsed line of a connection that sends the token on every request.
 enum Line {
     Request {
         id: Value,
@@ -254,28 +429,18 @@ enum Line {
 }
 
 fn parse_line(bytes: &[u8], token: &str) -> Line {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return Line::Reject("not a control request (invalid UTF-8); closing the connection".into());
-    };
-    let text = text.trim();
-    if text.is_empty() {
-        return Line::Blank;
-    }
-    let msg = match serde_json::from_str::<Value>(text) {
-        Ok(v) => v,
-        Err(e) => return Line::Reject(format!("bad JSON ({e}); expected one JSON request object per line; closing the connection")),
-    };
-    let Some(obj) = msg.as_object() else {
-        return Line::Reject("not a control request (expected a JSON object); closing the connection".into());
+    let obj = match request_object(bytes) {
+        Ok(Some(obj)) => obj,
+        Ok(None) => return Line::Blank,
+        Err(reason) => return Line::Reject(format!("{reason}; closing the connection")),
     };
     let Some(method) = obj.get("method").and_then(Value::as_str) else {
-        return Line::Reject("not a control request (missing string `method`); closing the connection".into());
+        return Line::Reject(format!("{MISSING_METHOD}; closing the connection"));
     };
     // Authenticate every request before constructing or enqueueing a ControlRequest. A valid
     // earlier request must not authorize a later one with a missing or incorrect credential.
-    let authenticated = obj.get("token").and_then(Value::as_str).is_some_and(|supplied| bool::from(supplied.as_bytes().ct_eq(token.as_bytes())));
-    if !authenticated {
-        return Line::Reject("control authentication failed; closing the connection".into());
+    if !token_matches(obj.get("token"), token) {
+        return Line::Reject(format!("{AUTH_FAILED}; closing the connection"));
     }
     Line::Request { id: obj.get("id").cloned().unwrap_or(Value::Null), method: method.to_string(), params: obj.get("params").cloned().unwrap_or(json!({})) }
 }
@@ -323,9 +488,10 @@ fn serve_lines<R: Read, W: Write>(read: R, out: W, token: &str, handle: impl FnM
 }
 
 /// The request loop of [`serve_with_timeouts`] (and the tests' `serve_lines`): `admit` runs once,
-/// on the input, after the first authenticated request and before it is dispatched; an error from
-/// it closes the connection. Before the first request is admitted, a rejection closes the
-/// connection without a reply when `expired` says the first-request deadline has passed.
+/// on the input, when the first request is accepted (an `auth` that signs the connection in, or a
+/// request carrying the token) and before it is answered or dispatched; an error from it closes the
+/// connection. Before anything is admitted, a rejection closes the connection without a reply when
+/// `expired` says the first-request deadline has passed.
 fn serve_requests<R: Read, W: Write>(
     mut reader: BufReader<R>,
     mut out: W,
@@ -335,40 +501,51 @@ fn serve_requests<R: Read, W: Write>(
     mut handle: impl FnMut(String, Value) -> Option<Value>,
 ) {
     let mut buf = Vec::new();
-    let mut admitted = false;
+    let mut conn = Conn { auth: Auth::Pending, bad_lines: 0 };
     loop {
-        let reject = match read_bounded_line(&mut reader, &mut buf, MAX_LINE) {
+        let next = match read_bounded_line(&mut reader, &mut buf, MAX_LINE) {
             Ok(false) => return,
             // Expiration is not a request: a pooled client must see EOF and reconnect, rather
             // than read a stale error reply. A partial line must not be parsed on timeout.
             Err(ReadFailure::Timeout) => return,
-            Err(ReadFailure::Rejected(e)) => e,
-            Ok(true) => match parse_line(&buf, token) {
-                Line::Blank => continue,
-                Line::Reject(e) => e,
-                Line::Request { id, method, params } => {
-                    if !admitted {
-                        if admit(reader.get_mut()).is_err() {
-                            return;
-                        }
-                        admitted = true;
-                    }
-                    let Some(mut r) = handle(method, params) else { return };
-                    if let Some(o) = r.as_object_mut() {
-                        o.insert("id".into(), id);
-                    }
-                    if write_line(&mut out, &r).is_err() {
+            // A signed-in connection's replies always carry an `id` (null when none was read).
+            Err(ReadFailure::Rejected(e)) if conn.auth == Auth::Session => Step::Refuse(json!({"id": null, "ok": false, "error": e})),
+            Err(ReadFailure::Rejected(e)) => Step::Refuse(json!({"ok": false, "error": e})),
+            Ok(true) => {
+                let (admit_as, next) = step(&mut conn, &buf, token);
+                if let Some(auth) = admit_as {
+                    if admit(reader.get_mut()).is_err() {
                         return;
                     }
-                    continue;
+                    conn.auth = auth;
                 }
-            },
+                next
+            }
         };
-        if !admitted && expired(reader.get_ref()) {
-            return;
+        match next {
+            Step::Skip => {}
+            Step::Answer(reply) => {
+                if write_line(&mut out, &reply).is_err() {
+                    return;
+                }
+            }
+            Step::Run { id, method, params } => {
+                let Some(mut r) = handle(method, params) else { return };
+                if let Some(o) = r.as_object_mut() {
+                    o.insert("id".into(), id);
+                }
+                if write_line(&mut out, &r).is_err() {
+                    return;
+                }
+            }
+            Step::Refuse(reply) => {
+                if conn.auth == Auth::Pending && expired(reader.get_ref()) {
+                    return;
+                }
+                let _ = write_line(&mut out, &reply);
+                return;
+            }
         }
-        let _ = write_line(&mut out, &json!({"ok": false, "error": reject}));
-        return;
     }
 }
 
@@ -592,11 +769,25 @@ mod tests {
         input.deadline = None;
         assert!(!input.expired());
         let long = format!("{}\n", "x".repeat(MAX_LINE + 1));
-        for line in [&b"{broken}\n"[..], &b"{\"method\":\"x\",\"token\":\"wrong\"}\n"[..], long.as_bytes()] {
+        let bad_auth = format!("{}\n", auth(json!(1), json!("wrong")));
+        let challenge = format!("{}\n", json!({"method": "auth.challenge", "params": {"clientNonce": "00"}}));
+        for line in [&b"{broken}\n"[..], &b"{\"method\":\"x\",\"token\":\"wrong\"}\n"[..], long.as_bytes(), bad_auth.as_bytes(), challenge.as_bytes()] {
             let mut out = Vec::new();
             serve_requests(BufReader::new(line), &mut out, TOKEN, |_| Ok(()), |_| true, |_, _| panic!("must not dispatch"));
             assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
         }
+        // a good `auth` read after the deadline is not admitted, and gets no answer
+        let good_auth = format!("{}\n{}\n", auth(json!(1), json!(TOKEN)), json!({"method": "x"}));
+        let mut out = Vec::new();
+        serve_requests(
+            BufReader::new(good_auth.as_bytes()),
+            &mut out,
+            TOKEN,
+            |_| Err(std::io::ErrorKind::TimedOut.into()),
+            |_| true,
+            |_, _| panic!("must not dispatch"),
+        );
+        assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
     }
 
     /// After its first authenticated request a peer has the idle time per read, not what was left
@@ -867,6 +1058,215 @@ mod tests {
         c.read_to_string(&mut reply).unwrap();
         server.join().unwrap();
         assert_eq!(serde_json::from_str::<Value>(&reply).unwrap(), json!({"id": 7, "ok": true}));
+    }
+
+    /// An `auth` frame in upstream's form.
+    fn auth(id: Value, token: Value) -> String {
+        json!({"id": id, "method": "auth", "params": {"token": token}}).to_string()
+    }
+
+    /// Upstream's protocol: an `auth` first frame signs the connection in, and its requests then
+    /// carry no token; the reply to `auth` echoes its id (0 when it has none).
+    #[test]
+    fn an_auth_first_frame_signs_the_connection_in() {
+        let input = format!(
+            "{}\n{}\n\n{}\r\n{}\n",
+            auth(json!(1), json!(TOKEN)),
+            json!({"id": 2, "method": "a"}),
+            json!({"method": "b", "params": {}}),
+            json!({"id": "x", "method": "c"})
+        );
+        let (r, calls) = run(input.as_bytes());
+        assert_eq!(calls, ["a", "b", "c"]);
+        assert_eq!(r[0], json!({"id": 1, "ok": true, "result": {"authenticated": true}}));
+        assert_eq!((r[1]["id"].clone(), r[2]["id"].clone(), r[3]["id"].clone()), (json!(2), Value::Null, json!("x")));
+        for id in [None, Some(Value::Null)] {
+            let mut frame = json!({"method": "auth", "params": {"token": TOKEN}});
+            if let Some(id) = id {
+                frame["id"] = id;
+            }
+            let (r, _) = run(format!("{frame}\n").as_bytes());
+            assert_eq!(r, [json!({"id": 0, "ok": true, "result": {"authenticated": true}})]);
+        }
+    }
+
+    /// A refused `auth` gets upstream's `authentication required` (id 0) and the connection is
+    /// closed: nothing after it runs, not even a request carrying the right per-line token.
+    #[test]
+    fn a_refused_auth_frame_closes_the_connection() {
+        let frames = [
+            json!({"id": 1, "method": "auth"}).to_string(),
+            json!({"id": 1, "method": "auth", "params": null}).to_string(),
+            json!({"id": 1, "method": "auth", "params": []}).to_string(),
+            json!({"id": 1, "method": "auth", "params": "token"}).to_string(),
+            json!({"id": 1, "method": "auth", "params": {}}).to_string(),
+            json!({"id": 1, "method": "auth", "token": TOKEN, "params": {}}).to_string(),
+            auth(json!(1), Value::Null),
+            auth(json!(1), json!(42)),
+            auth(json!(1), json!([TOKEN])),
+            auth(json!(1), json!({"token": TOKEN})),
+            auth(json!(1), json!("")),
+            auth(json!(1), json!(&TOKEN[..63])),
+            auth(json!(1), json!(format!("{TOKEN}0"))),
+            auth(json!(1), json!(TOKEN.to_uppercase())),
+            auth(json!(1), json!("f".repeat(64))),
+        ];
+        for frame in frames {
+            let input = format!("{frame}\n{}\n{}\n", json!({"token": TOKEN, "method": "a"}), json!({"method": "b"}));
+            let (r, calls) = run(input.as_bytes());
+            assert!(calls.is_empty(), "{frame}: {calls:?}");
+            assert_eq!(r, [json!({"id": 0, "ok": false, "error": AUTH_REQUIRED})], "{frame}");
+        }
+    }
+
+    /// Upstream's challenge handshake is not taken: the refusal says what to send instead.
+    #[test]
+    fn the_challenge_handshake_is_refused_with_what_to_send() {
+        let input = format!("{}\n{}\n", json!({"id": 0, "method": "auth.challenge", "params": {"clientNonce": "00"}}), json!({"token": TOKEN, "method": "a"}));
+        let (r, calls) = run(input.as_bytes());
+        assert!(calls.is_empty());
+        assert_eq!(r.len(), 1);
+        let e = r[0]["error"].as_str().unwrap();
+        assert!(e.starts_with(AUTH_REQUIRED) && e.contains("\"auth\""), "{e}");
+    }
+
+    /// Once signed in, another `auth` (or the challenge) is answered `already authenticated` and
+    /// the connection goes on; so does a per-line-token connection asked to `auth`.
+    #[test]
+    fn a_second_auth_is_already_authenticated() {
+        let input = format!(
+            "{}\n{}\n{}\n{}\n",
+            auth(json!(1), json!(TOKEN)),
+            auth(json!(2), json!(TOKEN)),
+            json!({"id": 3, "method": "auth.challenge"}),
+            json!({"id": 4, "method": "a"})
+        );
+        let (r, calls) = run(input.as_bytes());
+        assert_eq!(calls, ["a"]);
+        assert_eq!(r[1], json!({"id": 2, "ok": false, "error": ALREADY_AUTHENTICATED}));
+        assert_eq!(r[2], json!({"id": 3, "ok": false, "error": ALREADY_AUTHENTICATED}));
+        assert_eq!(r[3]["id"], 4);
+        let input = format!(
+            "{}\n{}\n{}\n",
+            json!({"token": TOKEN, "method": "a"}),
+            json!({"token": TOKEN, "id": 2, "method": "auth", "params": {"token": TOKEN}}),
+            json!({"token": TOKEN, "method": "b"})
+        );
+        let (r, calls) = run(input.as_bytes());
+        assert_eq!(calls, ["a", "b"]);
+        assert_eq!(r[1], json!({"id": 2, "ok": false, "error": ALREADY_AUTHENTICATED}));
+    }
+
+    /// After `auth`, a line that is not a request gets an error with a null id (or the id it has)
+    /// and the connection goes on, as upstream's does; a token sent anyway is not checked.
+    #[test]
+    fn after_auth_a_line_that_is_not_a_request_is_answered_and_skipped() {
+        let mut input = format!("{}\n", auth(json!(1), json!(TOKEN))).into_bytes();
+        for junk in [&b"not json"[..], b"[1, 2]", b"{\"id\": 5}", b"{\"id\": 6, \"method\": 7}", b"\xff\xfe", b"GET / HTTP/1.1"] {
+            input.extend_from_slice(junk);
+            input.push(b'\n');
+        }
+        input.extend_from_slice(format!("{}\n", json!({"id": 9, "token": "wrong", "method": "a"})).as_bytes());
+        let (r, calls) = run(&input);
+        assert_eq!(calls, ["a"]);
+        assert_eq!(r.len(), 8);
+        let ids: Vec<Value> = r[1..7].iter().map(|x| x["id"].clone()).collect();
+        assert_eq!(ids, [Value::Null, Value::Null, json!(5), json!(6), Value::Null, Value::Null]);
+        assert!(r[1..7].iter().all(|x| x["ok"] == false && x["error"].as_str().is_some_and(|e| !e.contains("closing"))), "{r:?}");
+        assert_eq!(r[7], json!({"id": 9, "ok": true, "result": null}));
+    }
+
+    /// Junk on a signed-in connection is bounded: past [`MAX_BAD_LINES`] lines the connection is
+    /// closed, and an overlong line closes it at once (its reply carries a null id).
+    #[test]
+    fn after_auth_junk_and_overlong_lines_close_the_connection() {
+        let mut input = format!("{}\n", auth(json!(1), json!(TOKEN)));
+        for _ in 0..=MAX_BAD_LINES {
+            input.push_str("junk\n");
+        }
+        input.push_str(&format!("{}\n", json!({"method": "a"})));
+        let (r, calls) = run(input.as_bytes());
+        assert!(calls.is_empty());
+        assert_eq!(r.len(), MAX_BAD_LINES + 2);
+        assert!(r.last().unwrap()["error"].as_str().unwrap().contains("closing the connection"));
+        let mut input = format!("{}\n", auth(json!(1), json!(TOKEN))).into_bytes();
+        input.extend(std::iter::repeat_n(b'x', MAX_LINE + 1));
+        input.extend_from_slice(format!("\n{}\n", json!({"method": "a"})).as_bytes());
+        let (r, calls) = run(&input);
+        assert!(calls.is_empty());
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[1]["id"], Value::Null);
+        assert!(r[1]["error"].as_str().unwrap().contains("longer than"));
+    }
+
+    /// Garbled and hostile first frames never panic and never let a later request run unless the
+    /// frame still signed the connection in: every byte of an `auth` frame and of a per-line
+    /// request cut off or flipped.
+    #[test]
+    fn mangled_first_frames_never_panic_or_admit_junk() {
+        let frames = [auth(json!(1), json!(TOKEN)), json!({"id": 1, "token": TOKEN, "method": "a"}).to_string()];
+        for frame in frames {
+            let bytes = frame.as_bytes();
+            let mut cases: Vec<Vec<u8>> = (0..bytes.len()).map(|n| bytes[..n].to_vec()).collect();
+            for i in 0..bytes.len() {
+                for flip in [0x01u8, 0x20, 0x80, 0xff] {
+                    let mut b = bytes.to_vec();
+                    b[i] ^= flip;
+                    cases.push(b);
+                }
+            }
+            for mut case in cases {
+                case.extend_from_slice(format!("\n{}\n", json!({"id": 99, "method": "after"})).as_bytes());
+                let (r, calls) = std::panic::catch_unwind(|| run(&case)).unwrap_or_else(|_| panic!("panicked on {}", String::from_utf8_lossy(&case)));
+                let signed_in = r.first().is_some_and(|x| x["result"]["authenticated"] == true);
+                assert!(calls.iter().all(|c| c != "after") || signed_in, "{}: {calls:?}", String::from_utf8_lossy(&case));
+                assert!(r.iter().all(|x| x.get("ok").is_some()), "{r:?}");
+            }
+        }
+    }
+
+    /// End to end over a socket: `auth`, then a request without a token reaches the UI queue.
+    #[test]
+    fn tcp_auth_then_a_request_reaches_the_ui_queue() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = channel::<ControlRequest>();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            serve(s, &tx, &egui::Context::default(), TOKEN);
+        });
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut read = BufReader::new(c.try_clone().unwrap());
+        writeln!(c, "{}", auth(json!(1), json!(TOKEN))).unwrap();
+        let mut line = String::new();
+        read.read_line(&mut line).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({"id": 1, "ok": true, "result": {"authenticated": true}}));
+        writeln!(c, "{}", json!({"id": 2, "method": "ui.inspect"})).unwrap();
+        let request = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(request.method, "ui.inspect");
+        request.reply.send(json!({"ok": true})).unwrap();
+        line.clear();
+        read.read_line(&mut line).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({"id": 2, "ok": true}));
+        c.shutdown(std::net::Shutdown::Write).unwrap();
+        server.join().unwrap();
+        // a refused `auth` closes the socket before anything reaches the queue
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = channel::<ControlRequest>();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            serve(s, &tx, &egui::Context::default(), TOKEN);
+        });
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(c, "{}\n{}\n", auth(json!(1), json!("0".repeat(64))), json!({"id": 2, "method": "ui.inspect"})).unwrap();
+        let mut text = String::new();
+        c.read_to_string(&mut text).unwrap();
+        server.join().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(text.trim()).unwrap(), json!({"id": 0, "ok": false, "error": AUTH_REQUIRED}));
+        assert!(matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
     }
 
     /// AutoCut: a token made for the run is written for local clients once the port is the app's;

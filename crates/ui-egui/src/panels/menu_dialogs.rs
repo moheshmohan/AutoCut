@@ -678,12 +678,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let mut elems: Elems = Vec::new();
     let mut action: Option<&'static str> = None;
     let mut browse: Option<String> = None;
-    let info_only = match d.command.as_str() {
-        "file.mediaProperties" | "help.systemCompatibilityReport" => true,
-        // camera raw footage has settings to change; other footage only says why it has none
-        "clip.sourceSettings" => d.info["raw"] != true,
-        _ => false,
-    };
+    let info_only = info_only(&d);
     // the title is translated; the window keeps one id whatever the interface language
     let id = egui::Id::new(("menu-dialog", pre));
     egui::Window::new(title).id(id).collapsible(false).resizable(false).default_width(420.0).centered(ctx).show(ctx, |ui| {
@@ -1114,21 +1109,53 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
         action = Some("cancel");
     }
     match action {
-        Some("cancel") => {
-            app.ui.extras.dialog = None;
-            return;
-        }
-        Some("ok") => match run(app, &d) {
-            Ok(Some(info)) => d.info["result"] = json!(info),
-            Ok(None) => {
-                app.ui.extras.dialog = None;
-                return;
-            }
-            Err(e) => d.error = e,
-        },
-        _ => {}
+        Some(action) => act(app, d, action),
+        None => app.ui.extras.dialog = Some(d),
     }
-    app.ui.extras.dialog = Some(d);
+}
+
+/// The automation prefix of `command`'s dialog (`find`, `projectSettings`…), which is also its id
+/// in `ui.dialog.*` and `ui.inspect` → `dialogs`.
+pub(crate) fn prefix(command: &str) -> Option<&'static str> {
+    meta(command).map(|m| m.1)
+}
+
+/// Whether dialog `d` only shows information (its one button closes it).
+fn info_only(d: &ClipDialogDraft) -> bool {
+    match d.command.as_str() {
+        "file.mediaProperties" | "help.systemCompatibilityReport" => true,
+        // camera raw footage has settings to change; other footage only says why it has none
+        "clip.sourceSettings" => d.info["raw"] != true,
+        _ => false,
+    }
+}
+
+/// Press one of dialog `d`'s buttons: `ok` (the dialog's OK, Find, Analyze…; Close on a dialog that
+/// only shows information) or `cancel`. The buttons, Escape and `ui.dialog.confirm|cancel` all come
+/// here; `d` is the dialog as it is now. OK that fails keeps the dialog open with the reason in its
+/// `error`; Find stays open with its result.
+pub(crate) fn act(app: &mut FilmcraftApp, mut d: ClipDialogDraft, action: &str) {
+    let action = if action == "ok" && info_only(&d) { "cancel" } else { action };
+    match action {
+        "cancel" => app.ui.extras.dialog = None,
+        "ok" => match run(app, &d) {
+            Ok(Some(info)) => {
+                match d.info.as_object_mut() {
+                    Some(o) => {
+                        o.insert("result".into(), json!(info));
+                    }
+                    None => d.info = json!({"result": info}),
+                }
+                app.ui.extras.dialog = Some(d);
+            }
+            Ok(None) => app.ui.extras.dialog = None,
+            Err(e) => {
+                d.error = e;
+                app.ui.extras.dialog = Some(d);
+            }
+        },
+        _ => app.ui.extras.dialog = Some(d),
+    }
 }
 
 /// Run the dialog's command(s). `Ok(Some(text))` keeps the dialog open with a message (Find).
