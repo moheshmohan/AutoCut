@@ -11,8 +11,10 @@ and hands back what the user did. The models use the engine, serde and the inter
 egui, the app or the panels (a unit test scans them), so they can move to another interface as
 they are. Their drafts keep the `UiState` serde names agents use with `ui.set`. Models: the
 Showcase panel; the Templates panel with Save as Template; the Generate Audio panel and its music
-preview; the Program monitor's Comment and Track tools, Aim 360° Camera, the Platform Safe Zones
-and the Object Mask tool.
+preview; Export mode's Destinations and publishing form, its Upload to Google Photos and Upload to
+YouTube, and its EXR bit depth, Video is VR and embedded captions rows (`models/export.rs`, whose
+state is flattened into Export mode's); the Program monitor's Comment and Track tools, Aim 360°
+Camera, the Platform Safe Zones and the Object Mask tool.
 
 ## Lined Script coverage
 

@@ -8,7 +8,9 @@
 //!
 //! Every setting lives in [`ExportUi`] (serde, `ui.inspect` / `ui.set {"export": {…}}`) and every
 //! action runs an engine command (`file.exportMedia`, `export.queue.*`, `export.presets.*`,
-//! `export.quick`, `photos.upload`, `youtube.upload`, `youtube.connect`).
+//! `export.quick`, `photos.upload`, `youtube.upload`, `youtube.connect`). AutoCut's parts (the
+//! destinations and publishing, the uploads after an export, and the EXR bit depth, Video is VR
+//! and embedded captions rows) keep their state and logic in [`crate::models::export`].
 //!
 //! Automation ids: `export.fileName`, `export.location`, `export.preset`, `export.preset.more`,
 //! `export.format`, `export.section.<video|audio|multiplexer|captions|effects|metadata>`,
@@ -32,8 +34,8 @@
 use egui::{Align2, Color32, Rect, Sense, pos2, vec2};
 use filmcraft_engine::export::presets::{DEFAULT_PRESET, preset_key};
 use filmcraft_engine::export::{
-    AudioCodec, BitrateMode, ExportSettings, ExrCompression, ExrDepth, FieldOrder, Format, GpuRendering, H264Profile, HardwareEncoding, Multiplexer,
-    MxfVideoCodec, Placement, SampleFormat, Scaling, TextOverlay, builtin_presets, format_bytes,
+    AudioCodec, BitrateMode, ExportSettings, ExrCompression, FieldOrder, Format, GpuRendering, H264Profile, HardwareEncoding, Multiplexer, MxfVideoCodec,
+    Placement, SampleFormat, Scaling, TextOverlay, builtin_presets, format_bytes,
 };
 use filmcraft_engine::time::{FrameRate, Tick};
 use serde::{Deserialize, Serialize};
@@ -41,6 +43,7 @@ use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
 use crate::frames::{FrameKey, Target};
+use crate::models::export as autocut;
 use crate::native_dialogs::FileDialog;
 use crate::theme::Tokens;
 
@@ -68,21 +71,11 @@ pub struct ExportUi {
     pub quick_open: bool,
     pub quick_path: String,
     pub quick_preset: String,
-    /// The Google Photos upload started here (`photos.upload` job) and the export it sends.
-    pub upload_job: Option<u64>,
-    pub upload_path: String,
-    /// The YouTube upload started here (`youtube.upload` job) and the export it sends.
-    pub youtube_job: Option<u64>,
-    pub youtube_path: String,
-    /// The channel picked for it (id; empty: the default channel) and its label.
-    pub youtube_channel: String,
-    pub youtube_channel_label: String,
-    /// The `youtube.connect` job started here.
-    pub youtube_connect_job: Option<u64>,
-    /// The destination picked in the Destinations column (`mediaFile`, `youtube`,
-    /// `youtubeShort`, `instagramReel`) and the platform form's state.
-    pub destination: String,
-    pub publish: super::destinations::PublishForm,
+    /// AutoCut's part: the destination picked and the platform form (`destination`, `publish`),
+    /// and the Google Photos and YouTube uploads after an export (`uploadJob`, `youtubeChannel`,
+    /// …), at this level in the serde form.
+    #[serde(flatten)]
+    pub publishing: crate::models::export::Publishing,
 }
 
 impl Default for ExportUi {
@@ -102,15 +95,7 @@ impl Default for ExportUi {
             quick_open: false,
             quick_path: String::new(),
             quick_preset: String::new(),
-            upload_job: None,
-            upload_path: String::new(),
-            youtube_job: None,
-            youtube_path: String::new(),
-            youtube_channel: String::new(),
-            youtube_channel_label: String::new(),
-            youtube_connect_job: None,
-            destination: "mediaFile".into(),
-            publish: Default::default(),
+            publishing: Default::default(),
         }
     }
 }
@@ -202,7 +187,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     for r in [left, mid, right] {
         ui.painter().rect_filled(r, t.radius, t.panel_bg);
     }
-    let platform = super::destinations::current(app) != filmcraft_engine::publish::Destination::MediaFile;
+    let platform = app.ui.export.publishing.platform();
     let Some(seq_id) = app.session.state.active_sequence else {
         if platform {
             // publishing a file needs no sequence
@@ -665,27 +650,14 @@ fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             if !has_captions {
                 ui.label(egui::RichText::new(tl!("The sequence has no caption track.")).color(t.text_dim).size(11.5));
             }
-            // embedded CEA-608/708 captions: H.264 and H.265 only
-            let can_embed = s.format.is_h26x();
-            if !can_embed {
-                s.embed_captions = false;
-            }
+            // embedded CEA-608/708 captions: H.264 and H.265 only (AutoCut's model)
+            autocut::keep_embedding_possible(s);
             row(ui, &t, tl!("Export Options"), |ui| {
-                let all = [tl!("None"), tl!("Burn Captions Into Video"), tl!("Create Sidecar File"), tl!("Embed in Output File")];
-                let modes = if can_embed { &all[..] } else { &all[..3] };
-                let cur = if s.burn_captions {
-                    all[1]
-                } else if s.caption_sidecar.is_some() {
-                    all[2]
-                } else if s.embed_captions {
-                    all[3]
-                } else {
-                    all[0]
-                };
+                let all = autocut::caption_mode_names();
+                let modes = all.get(..autocut::caption_modes_offered(s.format)).unwrap_or(&all);
+                let cur = all.get(autocut::caption_mode(s)).copied().unwrap_or(all[0]);
                 if let Some(i) = combo(ui, &mut reg, "export.captions.mode", cur, &opts(modes), 220.0) {
-                    s.burn_captions = i == 1;
-                    s.caption_sidecar = (i == 2).then(|| s.caption_sidecar.clone().unwrap_or_else(|| "srt".into()));
-                    s.embed_captions = i == 3;
+                    autocut::set_caption_mode(s, i);
                 }
             });
             if s.embed_captions {
@@ -942,16 +914,11 @@ fn video_section(ui: &mut egui::Ui, reg: &mut Reg, s: &mut ExportSettings, t: &T
             });
         }
         Format::ExrSequence => {
+            // AutoCut's EXR bit depth (its model)
             row(ui, t, tl!("Bit depth"), |ui| {
-                let label = |d: ExrDepth| match d {
-                    ExrDepth::Half => tl!("16-bit half float"),
-                    ExrDepth::Float => tl!("32-bit float"),
-                };
-                let labels: Vec<&str> = ExrDepth::ALL.iter().map(|&d| label(d)).collect();
-                if let Some(i) = combo(ui, reg, "export.video.exrDepth", label(s.exr_depth), &opts(&labels), 220.0)
-                    && let Some(&d) = ExrDepth::ALL.get(i)
-                {
-                    s.exr_depth = d;
+                let labels = autocut::exr_depth_names();
+                if let Some(i) = combo(ui, reg, "export.video.exrDepth", autocut::exr_depth_name(s.exr_depth), &opts(&labels), 220.0) {
+                    autocut::set_exr_depth(s, i);
                 }
             });
             row(ui, t, tl!("Compression"), |ui| {
@@ -990,13 +957,13 @@ fn video_section(ui: &mut egui::Ui, reg: &mut Reg, s: &mut ExportSettings, t: &T
     });
     row(ui, t, "", |ui| check(ui, reg, "export.video.maxDepth", &mut s.render_at_max_depth, tl!("Render at Maximum Depth")));
     row(ui, t, "", |ui| check(ui, reg, "export.video.maxQuality", &mut s.max_render_quality, tl!("Use Maximum Render Quality")));
-    // Video is VR: a 2:1 whole-sphere picture, marked as 360° video in the movie (unset: as the
-    // sequence is)
-    if matches!(s.format, Format::H264 | Format::Hevc | Format::Av1 | Format::ProRes | Format::DnxHr | Format::Apv | Format::Mjpeg) {
+    // AutoCut's Video is VR: a 2:1 whole-sphere picture, marked as 360° video in the movie
+    // (unset: as the sequence is; its model)
+    if autocut::vr_offered(s.format) {
         row(ui, t, "", |ui| {
-            let mut on = s.vr.unwrap_or(seq_vr);
+            let mut on = autocut::vr_on(s, seq_vr);
             if check(ui, reg, "export.video.vr", &mut on, tl!("Video is VR")) {
-                s.vr = (on != seq_vr).then_some(on);
+                autocut::set_vr(s, on, seq_vr);
             }
         });
     }
@@ -1452,201 +1419,122 @@ fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, seq_id:
     }
 }
 
-/// After an export: "Upload to Google Photos" for the file it wrote (`photos.upload`, a job with
-/// progress in the status bar), and a status line for that upload: its progress, the link to the
-/// new item, or the error. Disabled, with the reason as the status line, while Google Photos is
-/// not connected (or not allowed to upload) or Google Photos does not take the file's type.
+/// AutoCut, after an export: "Upload to Google Photos" for the file it wrote (`photos.upload`, a
+/// job with progress in the status bar), and a status line for that upload: its progress, the link
+/// to the new item, or the error. Disabled, with the reason as the status line, while Google Photos
+/// is not connected (or not allowed to upload) or Google Photos does not take the file's type. The
+/// state, the command and the job are its model's ([`autocut::photos_upload`]).
 fn upload_section(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
-    use std::sync::atomic::Ordering;
     let t = app.tokens;
-    let Some(path) = filmcraft_engine::photos::last_export(&app.session) else { return };
-    let file = std::path::Path::new(&path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
-    // the upload of this export, if one was started here
-    let job = app.ui.export.upload_job.filter(|_| app.ui.export.upload_path == path).and_then(|id| app.session.jobs.iter().find(|j| j.id == id)).cloned();
-    let busy = job.as_ref().is_some_and(|j| !j.progress.finished.load(Ordering::Relaxed));
-    let why_not = filmcraft_engine::photos::can_upload(&app.session).err().or_else(|| app.session.photos.as_ref().and_then(|p| p.accepts(&path).err()));
+    let Some(up) = autocut::photos_upload(&app.session, &app.ui.export.publishing) else { return };
     ui.add_space(10.0);
-    ui.label(egui::RichText::new(tlf!("Last export: {file}", file)).color(t.text_dim).size(11.5));
-    let btn = ui.add_enabled(why_not.is_none() && !busy, egui::Button::new(tl!("Upload to Google Photos")));
-    let btn = match &why_not {
+    ui.label(egui::RichText::new(tlf!("Last export: {file}", file = up.file)).color(t.text_dim).size(11.5));
+    let btn = ui.add_enabled(up.enabled(), egui::Button::new(tl!("Upload to Google Photos")));
+    let btn = match &up.why_not {
         Some(w) => btn.on_disabled_hover_text(w.as_str()),
         None => btn,
     };
     // with the response: agents see whether it is enabled, and the label says why not
-    app.auto.add_response("export.uploadGooglePhotos", &btn, why_not.as_deref().unwrap_or("Upload to Google Photos"));
+    app.auto.add_response("export.uploadGooglePhotos", &btn, up.label());
     if btn.clicked() {
-        match app.session.execute("photos.upload", json!({"path": path})) {
-            Ok(v) => {
-                app.ui.export.upload_job = v["job"].as_u64();
-                app.ui.export.upload_path = path.clone();
-                app.ui.status = tlf!("Uploading {file} to Google Photos", file);
-            }
-            Err(e) => app.ui.status = e.to_string(),
-        }
+        app.ui.status = autocut::upload_to_photos(&mut app.session, &mut app.ui.export.publishing, &up);
     }
     // the status line: this export's upload, else why uploading is not possible
-    let (text, color, link) = match &job {
-        Some(j) if busy => {
-            let f = j.progress.fraction().clamp(0.0, 1.0);
-            let pct = format!("{:.0}", f * 100.0);
-            let left = j.progress.eta().map(super::left_text).unwrap_or_default();
-            ui.add(egui::ProgressBar::new(f).desired_height(6.0));
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-            (tlf!("Uploading… {pct}%", pct) + &left, t.accent, None)
-        }
-        Some(j) => match j.progress.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
-            Some(e) => (tlf!("Upload failed: {e}", e), t.danger, None),
-            None => {
-                let item = filmcraft_engine::photos::upload_json(&app.session, j.id);
-                let url = item["productUrl"].as_str().filter(|u| u.starts_with("https://photos.google.com/")).map(str::to_string);
-                (tl!("Uploaded to Google Photos").to_string(), t.render_green, url)
-            }
-        },
-        None => match &why_not {
-            Some(w) => (w.clone(), t.text_faint, None),
-            None => (String::new(), t.text_dim, None),
-        },
-    };
-    if !text.is_empty() {
-        let r = ui.add(egui::Label::new(egui::RichText::new(&text).size(11.0).color(color)).wrap_mode(egui::TextWrapMode::Wrap));
-        app.auto.add("export.upload.status", r.rect, &text);
-    }
-    if let Some(url) = link {
-        let r = ui.link(tl!("Open in Google Photos"));
-        app.auto.add_response("export.upload.open", &r, &url);
-        if r.clicked() {
-            let ctx = ui.ctx().clone();
-            crate::links::open(app, &ctx, &url);
-        }
+    if let Some(line) = &up.line {
+        status_line(app, ui, line, "export.upload.status", "export.upload.open", tl!("Open in Google Photos"));
     }
 }
 
-/// After an export: "Upload to YouTube" for the file it wrote (`youtube.upload`: private, titled
-/// like the file, its chapters and thumbnail from beside it), to the channel picked here (the
-/// connected ones; the default when none is picked), and "Connect a channel" (`youtube.connect`:
-/// the browser, where Google's account chooser picks the channel). A status line follows the
-/// sign-in or the upload. The full destinations form (metadata, privacy, playlists) is roadmap B5.
+/// AutoCut, after an export: "Upload to YouTube" for the file it wrote (`youtube.upload`: private,
+/// titled like the file, its chapters and thumbnail from beside it), to the channel picked here
+/// (the connected ones; the default when none is picked), and "Connect a channel"
+/// (`youtube.connect`: the browser, where Google's account chooser picks the channel). A status
+/// line follows the sign-in or the upload. The full destinations form (metadata, privacy,
+/// playlists) is roadmap B5. The state, the commands and the jobs are its model's
+/// ([`autocut::youtube_upload`]).
 fn youtube_section(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
-    use std::sync::atomic::Ordering;
-    let t = app.tokens;
-    let Some(path) = filmcraft_engine::photos::last_export(&app.session) else { return };
-    let Some(publisher) = app.session.youtube.publisher.clone() else { return };
-    let find = |id: Option<u64>| id.and_then(|id| app.session.jobs.iter().find(|j| j.id == id)).cloned();
-    let job = find(app.ui.export.youtube_job.filter(|_| app.ui.export.youtube_path == path));
-    let connecting = find(app.ui.export.youtube_connect_job);
-    let running = |j: &Option<filmcraft_engine::Job>| j.as_ref().is_some_and(|j| !j.progress.finished.load(Ordering::Relaxed));
-    let (busy, connect_busy) = (running(&job), running(&connecting));
-    let why_not = filmcraft_engine::youtube::can_upload(&app.session).err();
-    let file = std::path::Path::new(&path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
-    let title: String = std::path::Path::new(&path).file_stem().map(|f| f.to_string_lossy().to_string()).unwrap_or_default().chars().take(100).collect();
+    let Some(up) = autocut::youtube_upload(&app.session, &app.ui.export.publishing) else { return };
     ui.add_space(6.0);
     let mut picked: Option<(String, String)> = None;
     let mut connect = false;
     let mut upload = false;
     ui.horizontal(|ui| {
-        let selected = if app.ui.export.youtube_channel.is_empty() { tl!("Default channel").to_string() } else { app.ui.export.youtube_channel_label.clone() };
+        let selected = app.ui.export.publishing.youtube_channel_shown();
+        let current = app.ui.export.publishing.youtube_channel.clone();
+        let session = &app.session;
+        let auto = &mut app.auto;
         let r = egui::ComboBox::from_id_salt("export.youtube.channel").selected_text(selected.clone()).width(150.0).show_ui(ui, |ui| {
-            if ui.selectable_label(app.ui.export.youtube_channel.is_empty(), tl!("Default channel")).clicked() {
+            if ui.selectable_label(current.is_empty(), tl!("Default channel")).clicked() {
                 picked = Some((String::new(), String::new()));
             }
             // read from disk only while the list is open
-            let list = publisher.channels().unwrap_or(Value::Null);
-            for (i, c) in list["channels"].as_array().into_iter().flatten().enumerate() {
-                let id = c["id"].as_str().unwrap_or_default().to_string();
-                let label = match c["handle"].as_str().filter(|h| !h.is_empty()) {
-                    Some(h) => format!("{} ({h})", c["title"].as_str().unwrap_or_default()),
-                    None => c["title"].as_str().unwrap_or_default().to_string(),
-                };
-                let resp = ui.selectable_label(app.ui.export.youtube_channel == id, &label);
-                app.auto.add(&format!("export.youtube.channel.option.{i}"), resp.rect, &label);
+            for (i, c) in autocut::channels(session).into_iter().enumerate() {
+                let label = c.label_with_handle();
+                let resp = ui.selectable_label(current == c.id, &label);
+                auto.add(&format!("export.youtube.channel.option.{i}"), resp.rect, &label);
                 if resp.clicked() {
-                    picked = Some((id, label));
+                    picked = Some((c.id, label));
                 }
             }
         });
-        app.auto.add("export.youtube.channel", r.response.rect, &selected);
-        let can_connect = publisher.connect_ready();
-        let b = ui.add_enabled(can_connect.is_ok() && !connect_busy, egui::Button::new(tl!("Connect a channel")));
-        let b = match &can_connect {
-            Err(w) => b.on_disabled_hover_text(w.as_str()),
-            Ok(()) => b,
-        };
-        app.auto.add_response("export.youtube.connect", &b, can_connect.as_ref().err().map_or("Connect a channel", String::as_str));
-        connect = b.clicked();
-        let b = ui.add_enabled(why_not.is_none() && !busy, egui::Button::new(tl!("Upload to YouTube")));
-        let b = match &why_not {
+        auto.add("export.youtube.channel", r.response.rect, &selected);
+        let b = ui.add_enabled(up.can_connect(), egui::Button::new(tl!("Connect a channel")));
+        let b = match &up.connect_why {
             Some(w) => b.on_disabled_hover_text(w.as_str()),
             None => b,
         };
-        app.auto.add_response("export.uploadYouTube", &b, why_not.as_deref().unwrap_or("Upload to YouTube"));
+        auto.add_response("export.youtube.connect", &b, up.connect_label());
+        connect = b.clicked();
+        let b = ui.add_enabled(up.can_upload(), egui::Button::new(tl!("Upload to YouTube")));
+        let b = match &up.why_not {
+            Some(w) => b.on_disabled_hover_text(w.as_str()),
+            None => b,
+        };
+        auto.add_response("export.uploadYouTube", &b, up.upload_label());
         upload = b.clicked();
     });
     if let Some((id, label)) = picked {
-        app.ui.export.youtube_channel = id;
-        app.ui.export.youtube_channel_label = label;
+        app.ui.export.publishing.pick_youtube_channel(id, label);
     }
     if connect {
-        match app.session.execute("youtube.connect", json!({})) {
-            Ok(v) => {
-                app.ui.export.youtube_connect_job = v["job"].as_u64();
-                app.ui.status = tl!("Pick the channel in Google's account chooser in your browser").into();
-            }
-            Err(e) => app.ui.status = e.to_string(),
-        }
+        app.ui.status = autocut::connect_youtube(&mut app.session, &mut app.ui.export.publishing);
     }
     if upload {
-        let mut p = json!({"path": path, "title": if title.trim().is_empty() { "FilmCraft export".to_string() } else { title }});
-        if !app.ui.export.youtube_channel.is_empty() {
-            p["channel"] = json!(app.ui.export.youtube_channel);
-        }
-        match app.session.execute("youtube.upload", p) {
-            Ok(v) => {
-                app.ui.export.youtube_job = v["job"].as_u64();
-                app.ui.export.youtube_path = path.clone();
-                app.ui.status = tlf!("Uploading {file} to YouTube", file);
-            }
-            Err(e) => app.ui.status = e.to_string(),
-        }
+        app.ui.status = autocut::upload_to_youtube(&mut app.session, &mut app.ui.export.publishing, &up);
     }
     // the status line: the sign-in while it runs, else this export's upload, else why not
-    let status_of = |j: &filmcraft_engine::Job| j.progress.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    let (text, color, link) = match (&connecting, &job) {
-        (Some(c), _) if connect_busy => {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-            (status_of(c), t.accent, None)
-        }
-        (_, Some(j)) if busy => {
-            let f = j.progress.fraction().clamp(0.0, 1.0);
-            let pct = format!("{:.0}", f * 100.0);
-            let left = j.progress.eta().map(super::left_text).unwrap_or_default();
-            ui.add(egui::ProgressBar::new(f).desired_height(6.0));
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-            (tlf!("Uploading… {pct}%", pct) + &left, t.accent, None)
-        }
-        (_, Some(j)) => match j.progress.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
-            Some(e) => (tlf!("Upload failed: {e}", e), t.danger, None),
-            None => {
-                let video = filmcraft_engine::youtube::outcome_json(&app.session, j.id);
-                let url = video["url"].as_str().filter(|u| u.starts_with("https://www.youtube.com/")).map(str::to_string);
-                (tl!("Uploaded to YouTube").to_string(), t.render_green, url)
-            }
-        },
-        (Some(c), None) => match c.progress.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
-            Some(e) => (e, t.danger, None),
-            None => (status_of(c), t.render_green, None),
-        },
-        (None, None) => (why_not.clone().unwrap_or_default(), t.text_faint, None),
-    };
-    if !text.is_empty() {
-        let r = ui.add(egui::Label::new(egui::RichText::new(&text).size(11.0).color(color)).wrap_mode(egui::TextWrapMode::Wrap));
-        app.auto.add("export.youtube.status", r.rect, &text);
+    if up.connect_busy {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
     }
-    if let Some(url) = link {
-        let r = ui.link(tl!("Open on YouTube"));
-        app.auto.add_response("export.youtube.open", &r, &url);
+    if let Some(line) = &up.line {
+        status_line(app, ui, line, "export.youtube.status", "export.youtube.open", tl!("Open on YouTube"));
+    }
+}
+
+/// An upload's status line (`id`), its progress bar while it runs, and the link to what it made
+/// (`open`).
+fn status_line(app: &mut FilmcraftApp, ui: &mut egui::Ui, line: &autocut::StatusLine, id: &str, open: &str, open_text: &str) {
+    let t = app.tokens;
+    if let Some(f) = line.progress {
+        ui.add(egui::ProgressBar::new(f).desired_height(6.0));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+    }
+    if !line.text.is_empty() {
+        let color = match line.tone {
+            autocut::Tone::Busy => t.accent,
+            autocut::Tone::Failed => t.danger,
+            autocut::Tone::Done => t.render_green,
+            autocut::Tone::Faint => t.text_faint,
+        };
+        let r = ui.add(egui::Label::new(egui::RichText::new(&line.text).size(11.0).color(color)).wrap_mode(egui::TextWrapMode::Wrap));
+        app.auto.add(id, r.rect, &line.text);
+    }
+    if let Some(url) = &line.link {
+        let r = ui.link(open_text);
+        app.auto.add_response(open, &r, url);
         if r.clicked() {
             let ctx = ui.ctx().clone();
-            crate::links::open(app, &ctx, &url);
+            crate::links::open(app, &ctx, url);
         }
     }
 }

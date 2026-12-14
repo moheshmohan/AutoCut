@@ -11,6 +11,8 @@
 //! - [`showcase`]: the Showcase panel (review an AutoCut showcase, then build it).
 //! - [`templates`]: the Templates panel and Save as Template.
 //! - [`generate_audio`]: the Generate Audio panel and its music preview.
+//! - [`export`]: Export mode's Destinations and publishing, its uploads after an export, and the
+//!   rows AutoCut added to its Media File settings.
 //! - [`review`]: the Program monitor's Comment tool.
 //! - [`motion_track`]: the Program monitor's Track tool (Track Object).
 //! - [`aim360`]: aiming a 360° clip's camera by hand on the Program monitor.
@@ -18,6 +20,7 @@
 //! - [`object_mask`]: the Object Mask tool on the Program monitor.
 
 pub mod aim360;
+pub mod export;
 pub mod generate_audio;
 pub mod motion_track;
 pub mod object_mask;

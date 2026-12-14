@@ -627,8 +627,8 @@ fn upload_to_google_photos_after_an_export() {
     let button = element(&mut d, "export.uploadGooglePhotos").unwrap();
     assert_eq!((button["enabled"].as_bool(), button["label"].as_str()), (Some(true), Some("Upload to Google Photos")), "{button}");
     d.click("export.uploadGooglePhotos");
-    let job = d.app().ui.export.upload_job.expect("the upload job");
-    assert_eq!(d.app().ui.export.upload_path, out);
+    let job = d.app().ui.export.publishing.upload_job.expect("the upload job");
+    assert_eq!(d.app().ui.export.publishing.upload_path, out);
     d.wait_until("the upload", |d| d.app().session.jobs.iter().any(|j| j.id == job && j.progress.finished.load(Ordering::Relaxed)));
     d.frames(3);
     assert_eq!(*fake.uploads.lock().unwrap(), [out.as_str()]);
