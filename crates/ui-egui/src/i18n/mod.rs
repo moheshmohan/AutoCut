@@ -1111,6 +1111,39 @@ mod tests {
         }
     }
 
+    /// AutoCut's Program monitor tools (Comment, Track Object, Aim 360° Camera, Platform Safe
+    /// Zones, Object Mask) are in all twelve catalogs: every string their panels and models draw,
+    /// their buttons and menu entries, and the platforms' names.
+    #[test]
+    fn autocut_program_tools_are_translated_everywhere() {
+        let mut strings = Vec::new();
+        for text in [
+            include_str!("../panels/review.rs"),
+            include_str!("../models/review.rs"),
+            include_str!("../panels/motion_track.rs"),
+            include_str!("../models/motion_track.rs"),
+            include_str!("../panels/aim360.rs"),
+            include_str!("../models/aim360.rs"),
+            include_str!("../models/safe_zones.rs"),
+            include_str!("../models/object_mask.rs"),
+        ] {
+            tl_literals(text).iter().for_each(|s| push(&mut strings, s));
+        }
+        for s in
+            ["Comment on Frame", "Track Object", "Aim 360° Camera", "Platform Safe Zones", "Object Mask", "Object Mask: click the thing in the Program monitor"]
+        {
+            push(&mut strings, s);
+        }
+        for p in filmcraft_engine::safe_zones::Platform::ALL {
+            push(&mut strings, crate::models::safe_zones::platform_label(p));
+        }
+        assert!(strings.len() >= 45, "{} strings", strings.len());
+        for lang in Language::ALL.into_iter().filter(|l| *l != Language::En) {
+            let missing: Vec<&String> = strings.iter().filter(|s| !lang.has(s)).collect();
+            assert!(missing.is_empty(), "{}: {} missing: {missing:?}", lang.code(), missing.len());
+        }
+    }
+
     #[test]
     fn room_echo_and_speakers_are_translated_everywhere() {
         let panel = tl_literals(include_str!("../panels/essential_sound.rs"));

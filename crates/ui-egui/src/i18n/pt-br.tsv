@@ -4447,3 +4447,36 @@ music genre	Pop	Pop
 	Ambient	Ambient
 	Lo-fi	Lo-fi
 	Piano	Piano
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	Comentar quadro
+	Open a sequence to comment on	Abra uma sequência para comentar
+	Save the project first: review comments are kept in its build folder	Salve o projeto primeiro: os comentários de revisão ficam na pasta build dele
+	Click or drag a box on the picture to comment on it	Clique ou arraste um retângulo na imagem para comentá-la
+	What the comment points at	O que o comentário indica
+	Previous comment	Comentário anterior
+	Next comment	Próximo comentário
+	Comment on this frame…	Comentar este quadro…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	Clique em um ponto ou arraste um retângulo na imagem; ou apenas digite para comentar o quadro inteiro
+	no clip	nenhum clipe
+	A point on {name}	Um ponto em {name}
+	A {w} × {h} box on {name}	Um retângulo de {w} × {h} em {name}
+	{n} open	{n} abertos
+	Comment {id} saved to the review inbox	Comentário {id} salvo na caixa de entrada de revisão
+	Track Object	Rastrear objeto
+	Select a video clip to track	Selecione um clipe de vídeo para rastrear
+	Tracking… {n}%	Rastreando… {n}%
+	Draw a box around the object to track	Desenhe um retângulo ao redor do objeto a rastrear
+	Box to track	Retângulo a rastrear
+	Object lost here	Objeto perdido aqui
+	Tracked object	Objeto rastreado
+	Track backward	Rastrear para trás
+	Track both ways	Rastrear nos dois sentidos
+	Track forward	Rastrear para frente
+	Motion track	Rastreamento de movimento
+	Move the playhead over the clip to track	Mova o cursor de reprodução sobre o clipe a rastrear
+	Attach	Anexar
+	Text callout	Legenda de texto
+	Selected clip (sticker)	Clipe selecionado (adesivo)
+	Object Mask: click the thing in the Program monitor	Máscara de objeto: clique no objeto no monitor do programa
+	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Clique no objeto no monitor do programa; Shift+clique para adicionar, Option+clique para remover; depois rastreie a máscara com os botões de rastreamento dela
+	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Mascarando o objeto (veja Progresso); Shift+clique para adicionar, Option+clique para remover

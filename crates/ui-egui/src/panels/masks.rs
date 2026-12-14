@@ -888,7 +888,7 @@ fn object_overlay(app: &mut FilmcraftApp, ui: &mut egui::Ui, pic: Rect, frame: (
     let view = crate::panels::graphics::frame_to_screen(pic, frame);
     let Some(pl) = object_mask::placement(&app.session, &it, ph, &view, frame) else { return };
     let resp = ui.interact(pic, egui::Id::new("object-mask"), Sense::click());
-    app.auto.add("program.objectMask", pic, "Object Mask");
+    app.auto.add("program.objectMask", pic, tl!("Object Mask"));
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     }

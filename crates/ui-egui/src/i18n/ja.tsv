@@ -4984,3 +4984,18 @@ music genre	Pop	ポップ
 	Ambient	アンビエント
 	Lo-fi	ローファイ
 	Piano	ピアノ
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	フレームにコメント
+	Open a sequence to comment on	コメントするシーケンスを開いてください
+	Save the project first: review comments are kept in its build folder	先にプロジェクトを保存してください。レビューコメントはプロジェクトの build フォルダーに保存されます
+	Click or drag a box on the picture to comment on it	画像をクリックするか枠をドラッグしてコメントします
+	What the comment points at	コメントの対象
+	Previous comment	前のコメント
+	Next comment	次のコメント
+	Comment on this frame…	このフレームにコメント…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	画像の一点をクリックするか枠をドラッグします。フレーム全体へのコメントはそのまま入力します
+	no clip	クリップなし
+	A point on {name}	{name} 上の点
+	A {w} × {h} box on {name}	{name} 上の {w} × {h} の枠
+	{n} open	未解決 {n} 件
+	Comment {id} saved to the review inbox	コメント {id} をレビューの受信箱に保存しました

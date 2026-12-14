@@ -4441,3 +4441,40 @@ music genre	Pop	Pop
 	Ambient	Ambient
 	Lo-fi	Lo-fi
 	Piano	Pianoforte
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	Commenta fotogramma
+	Open a sequence to comment on	Apri una sequenza per commentarla
+	Save the project first: review comments are kept in its build folder	Prima salva il progetto: i commenti di revisione sono conservati nella sua cartella build
+	Click or drag a box on the picture to comment on it	Fai clic o trascina un riquadro sull'immagine per commentarla
+	What the comment points at	A cosa si riferisce il commento
+	Previous comment	Commento precedente
+	Next comment	Commento successivo
+	Comment on this frame…	Commenta questo fotogramma…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	Fai clic su un punto o trascina un riquadro sull'immagine, oppure scrivi e basta per commentare tutto il fotogramma
+	no clip	nessuna clip
+	A point on {name}	Un punto su {name}
+	A {w} × {h} box on {name}	Un riquadro di {w} × {h} su {name}
+	{n} open	{n} aperti
+	Comment {id} saved to the review inbox	Commento {id} salvato nella casella delle revisioni
+	Track Object	Traccia oggetto
+	Select a video clip to track	Seleziona una clip video da tracciare
+	Tracking… {n}%	Tracciamento… {n}%
+	Draw a box around the object to track	Disegna un riquadro attorno all'oggetto da tracciare
+	Box to track	Riquadro da tracciare
+	Object lost here	Oggetto perso qui
+	Tracked object	Oggetto tracciato
+	Track backward	Traccia all'indietro
+	Track both ways	Traccia in entrambe le direzioni
+	Track forward	Traccia in avanti
+	Motion track	Tracciamento del movimento
+	Move the playhead over the clip to track	Sposta l'indicatore di riproduzione sulla clip da tracciare
+	Attach	Collega
+	Text callout	Didascalia di testo
+	Selected clip (sticker)	Clip selezionata (sticker)
+	Aim 360° Camera	Orienta la videocamera 360°
+	Drag to aim the 360° camera	Trascina per orientare la videocamera 360°
+	No 360° clip under the playhead	Nessuna clip 360° sotto l'indicatore di riproduzione
+	Object Mask	Maschera oggetto
+	Object Mask: click the thing in the Program monitor	Maschera oggetto: fai clic sull'oggetto nel monitor programma
+	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Fai clic sull'oggetto nel monitor programma; Shift+clic per aggiungere, Opzione+clic per togliere; poi traccia la maschera con i suoi pulsanti di tracciamento
+	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Mascheratura dell'oggetto (vedi Avanzamento); Shift+clic per aggiungere, Opzione+clic per togliere

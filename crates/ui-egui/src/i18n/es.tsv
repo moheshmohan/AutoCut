@@ -4985,3 +4985,18 @@ music genre	Pop	Pop
 	Ambient	Ambient
 	Lo-fi	Lo-fi
 	Piano	Piano
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	Comentar fotograma
+	Open a sequence to comment on	Abre una secuencia para comentarla
+	Save the project first: review comments are kept in its build folder	Guarda primero el proyecto: los comentarios de revisión se guardan en su carpeta build
+	Click or drag a box on the picture to comment on it	Haz clic o arrastra un recuadro en la imagen para comentarla
+	What the comment points at	A qué apunta el comentario
+	Previous comment	Comentario anterior
+	Next comment	Comentario siguiente
+	Comment on this frame…	Comenta este fotograma…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	Haz clic en un punto o arrastra un recuadro en la imagen; o simplemente escribe para comentar todo el fotograma
+	no clip	ningún clip
+	A point on {name}	Un punto en {name}
+	A {w} × {h} box on {name}	Un recuadro de {w} × {h} en {name}
+	{n} open	{n} abiertos
+	Comment {id} saved to the review inbox	Comentario {id} guardado en la bandeja de revisión

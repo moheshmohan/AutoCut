@@ -4402,3 +4402,45 @@ music genre	Pop	Pop
 	Ambient	Ambijentalna
 	Lo-fi	Lo-fi
 	Piano	Klavir
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	Komentariši kadar
+	Open a sequence to comment on	Otvori sekvencu da je komentarišeš
+	Save the project first: review comments are kept in its build folder	Prvo sačuvaj projekat: komentari pregleda čuvaju se u njegovom build folderu
+	Click or drag a box on the picture to comment on it	Klikni ili povuci okvir na slici da je komentarišeš
+	What the comment points at	Na šta komentar pokazuje
+	Previous comment	Prethodni komentar
+	Next comment	Sljedeći komentar
+	Comment on this frame…	Komentariši ovaj kadar…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	Klikni tačku ili povuci okvir na slici; ili samo piši da komentarišeš cijeli kadar
+	no clip	nema klipa
+	A point on {name}	Tačka na {name}
+	A {w} × {h} box on {name}	Okvir {w} × {h} na {name}
+	{n} open	otvoreno: {n}
+	Comment {id} saved to the review inbox	Komentar {id} sačuvan u sanduče pregleda
+	Track Object	Prati objekat
+	Select a video clip to track	Odaberi video klip za praćenje
+	Tracking… {n}%	Praćenje… {n}%
+	Draw a box around the object to track	Nacrtaj okvir oko objekta koji pratiš
+	Box to track	Okvir za praćenje
+	Object lost here	Objekat ovdje izgubljen
+	Tracked object	Praćeni objekat
+	Track backward	Prati unazad
+	Track both ways	Prati u oba smjera
+	Track forward	Prati unaprijed
+	Motion track	Praćenje pokreta
+	Move the playhead over the clip to track	Pomjeri glavu za reprodukciju preko klipa za praćenje
+	Attach	Pričvrsti
+	Text callout	Tekstualni natpis
+	Selected clip (sticker)	Odabrani klip (naljepnica)
+	Aim 360° Camera	Usmjeri 360° kameru
+	Drag to aim the 360° camera	Povuci da usmjeriš 360° kameru
+	No 360° clip under the playhead	Nema 360° klipa ispod glave za reprodukciju
+	Platform Safe Zones	Sigurne zone platformi
+	All Vertical Platforms	Sve vertikalne platforme
+	YouTube Shorts	YouTube Shorts
+	Instagram Reels	Instagram Reels
+	TikTok	TikTok
+	Object Mask	Maska objekta
+	Object Mask: click the thing in the Program monitor	Maska objekta: klikni predmet u programskom monitoru
+	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Klikni predmet u programskom monitoru; Shift+klik dodaje, Option+klik oduzima; zatim prati masku njenim dugmadima za praćenje
+	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Maskiranje objekta (vidi Napredak); Shift+klik dodaje, Option+klik oduzima

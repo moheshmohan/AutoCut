@@ -4626,3 +4626,18 @@ music genre	Pop	流行
 	Ambient	氛围
 	Lo-fi	低保真
 	Piano	钢琴
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	为帧添加注释
+	Open a sequence to comment on	打开一个序列以添加注释
+	Save the project first: review comments are kept in its build folder	请先保存项目：审阅注释保存在项目的 build 文件夹中
+	Click or drag a box on the picture to comment on it	在画面上点击或拖出一个框以添加注释
+	What the comment points at	注释所指的位置
+	Previous comment	上一条注释
+	Next comment	下一条注释
+	Comment on this frame…	为此帧添加注释…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	在画面上点击一个点或拖出一个框；或直接输入，为整帧添加注释
+	no clip	无剪辑
+	A point on {name}	{name} 上的一个点
+	A {w} × {h} box on {name}	{name} 上 {w} × {h} 的框
+	{n} open	{n} 条未处理
+	Comment {id} saved to the review inbox	注释 {id} 已保存到审阅收件箱

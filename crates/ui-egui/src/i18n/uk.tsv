@@ -1130,3 +1130,50 @@ music genre	Pop	Поп
 	Ambient	Ембієнт
 	Lo-fi	Лоу-фай
 	Piano	Фортепіано
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	Коментар до кадру
+	Open a sequence to comment on	Відкрийте секвенцію, щоб залишити коментар
+	Save the project first: review comments are kept in its build folder	Спершу збережіть проєкт: коментарі рецензії зберігаються в його теці build
+	Click or drag a box on the picture to comment on it	Клацніть або обведіть рамкою ділянку зображення, щоб прокоментувати її
+	What the comment points at	На що вказує коментар
+	Previous comment	Попередній коментар
+	Next comment	Наступний коментар
+	Comment on this frame…	Коментар до цього кадру…
+	Comment	Коментар
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	Клацніть точку або обведіть рамкою ділянку зображення — або просто введіть текст, щоб прокоментувати весь кадр
+	no clip	немає кліпу
+	A point on {name}	Точка на «{name}»
+	A {w} × {h} box on {name}	Рамка {w} × {h} на «{name}»
+	{n} open	відкрито: {n}
+	Comment {id} saved to the review inbox	Коментар {id} збережено у вхідних рецензії
+	Track Object	Відстежувати об’єкт
+	Select a video clip to track	Виберіть відеокліп для відстеження
+	Tracking… {n}%	Відстеження… {n}%
+	Draw a box around the object to track	Обведіть рамкою об’єкт для відстеження
+	Box to track	Рамка відстеження
+	Object lost here	Тут об’єкт втрачено
+	Tracked object	Відстежуваний об’єкт
+	Points	Точки
+	Track backward	Відстежувати назад
+	Track both ways	Відстежувати в обидва боки
+	Track forward	Відстежувати вперед
+	Motion track	Трек руху
+	Move the playhead over the clip to track	Перемістіть курсор відтворення на кліп для відстеження
+	Attach	Прикріпити
+	Text callout	Текстова виноска
+	Selected clip (sticker)	Вибраний кліп (стікер)
+	Blur	Розмиття
+	Mosaic	Мозаїка
+	Spotlight	Прожектор
+	Aim 360° Camera	Спрямувати камеру 360°
+	Drag to aim the 360° camera	Перетягніть, щоб спрямувати камеру 360°
+	No 360° clip under the playhead	Під курсором відтворення немає кліпу 360°
+	Platform Safe Zones	Безпечні зони платформ
+	All Vertical Platforms	Усі вертикальні платформи
+	YouTube Shorts	YouTube Shorts
+	Instagram Reels	Instagram Reels
+	TikTok	TikTok
+	Object Mask	Маска об’єкта
+	Object Mask: click the thing in the Program monitor	Маска об’єкта: клацніть об’єкт у моніторі програми
+	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Клацніть об’єкт у моніторі програми; Shift+клацання — додати, Option+клацання — прибрати; потім відстежуйте маску її кнопками відстеження
+	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Створюється маска об’єкта (див. «Перебіг»); Shift+клацання — додати, Option+клацання — прибрати

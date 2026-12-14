@@ -4415,3 +4415,40 @@ music genre	Pop	Pop
 	Ambient	Ambient
 	Lo-fi	Lo-fi
 	Piano	Piano
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	Komentari Bingkai
+	Open a sequence to comment on	Buka sekuens untuk mengomentarinya
+	Save the project first: review comments are kept in its build folder	Simpan proyek dulu: komentar tinjauan disimpan di folder build-nya
+	Click or drag a box on the picture to comment on it	Klik atau seret kotak pada gambar untuk mengomentarinya
+	What the comment points at	Yang ditunjuk komentar
+	Previous comment	Komentar sebelumnya
+	Next comment	Komentar berikutnya
+	Comment on this frame…	Komentari bingkai ini…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	Klik satu titik atau seret kotak pada gambar; atau ketik saja untuk mengomentari seluruh bingkai
+	no clip	tanpa klip
+	A point on {name}	Satu titik pada {name}
+	A {w} × {h} box on {name}	Kotak {w} × {h} pada {name}
+	{n} open	{n} terbuka
+	Comment {id} saved to the review inbox	Komentar {id} disimpan ke kotak masuk tinjauan
+	Track Object	Lacak Objek
+	Select a video clip to track	Pilih klip video untuk dilacak
+	Tracking… {n}%	Melacak… {n}%
+	Draw a box around the object to track	Gambar kotak di sekitar objek yang akan dilacak
+	Box to track	Kotak untuk dilacak
+	Object lost here	Objek hilang di sini
+	Tracked object	Objek yang dilacak
+	Track backward	Lacak mundur
+	Track both ways	Lacak dua arah
+	Track forward	Lacak maju
+	Motion track	Lacak gerakan
+	Move the playhead over the clip to track	Pindahkan kepala putar ke atas klip untuk melacak
+	Attach	Lampirkan
+	Text callout	Keterangan teks
+	Selected clip (sticker)	Klip terpilih (stiker)
+	Aim 360° Camera	Arahkan Kamera 360°
+	Drag to aim the 360° camera	Seret untuk mengarahkan kamera 360°
+	No 360° clip under the playhead	Tidak ada klip 360° di bawah kepala putar
+	Object Mask	Masker Objek
+	Object Mask: click the thing in the Program monitor	Masker Objek: klik bendanya di monitor Program
+	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Klik bendanya di monitor Program; Shift+klik untuk menambah, Option+klik untuk mengurangi; lalu lacak masker dengan tombol pelacaknya
+	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Membuat masker objek (lihat Kemajuan); Shift+klik untuk menambah, Option+klik untuk mengurangi

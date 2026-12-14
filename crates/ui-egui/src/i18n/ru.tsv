@@ -4397,3 +4397,45 @@ music genre	Pop	Поп
 	Ambient	Эмбиент
 	Lo-fi	Лоу-фай
 	Piano	Фортепиано
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	Комментарий к кадру
+	Open a sequence to comment on	Откройте последовательность, чтобы оставить комментарий
+	Save the project first: review comments are kept in its build folder	Сначала сохраните проект: комментарии рецензии хранятся в его папке build
+	Click or drag a box on the picture to comment on it	Щёлкните или обведите рамкой область изображения, чтобы прокомментировать её
+	What the comment points at	На что указывает комментарий
+	Previous comment	Предыдущий комментарий
+	Next comment	Следующий комментарий
+	Comment on this frame…	Комментарий к этому кадру…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	Щёлкните точку или обведите рамкой область изображения — или просто введите текст, чтобы прокомментировать весь кадр
+	no clip	нет клипа
+	A point on {name}	Точка на «{name}»
+	A {w} × {h} box on {name}	Рамка {w} × {h} на «{name}»
+	{n} open	открыто: {n}
+	Comment {id} saved to the review inbox	Комментарий {id} сохранён во входящих рецензии
+	Track Object	Отслеживать объект
+	Select a video clip to track	Выберите видеоклип для отслеживания
+	Tracking… {n}%	Отслеживание… {n}%
+	Draw a box around the object to track	Обведите рамкой объект для отслеживания
+	Box to track	Рамка отслеживания
+	Object lost here	Здесь объект потерян
+	Tracked object	Отслеживаемый объект
+	Track backward	Отслеживать назад
+	Track both ways	Отслеживать в обе стороны
+	Track forward	Отслеживать вперёд
+	Motion track	Трек движения
+	Move the playhead over the clip to track	Переместите курсор воспроизведения на клип для отслеживания
+	Attach	Прикрепить
+	Text callout	Текстовая выноска
+	Selected clip (sticker)	Выбранный клип (стикер)
+	Aim 360° Camera	Направить камеру 360°
+	Drag to aim the 360° camera	Перетащите, чтобы направить камеру 360°
+	No 360° clip under the playhead	Под курсором воспроизведения нет клипа 360°
+	Platform Safe Zones	Безопасные зоны платформ
+	All Vertical Platforms	Все вертикальные платформы
+	YouTube Shorts	YouTube Shorts
+	Instagram Reels	Instagram Reels
+	TikTok	TikTok
+	Object Mask	Маска объекта
+	Object Mask: click the thing in the Program monitor	Маска объекта: щёлкните объект в мониторе программы
+	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Щёлкните объект в мониторе программы; Shift+щелчок — добавить, Option+щелчок — убрать; затем отслеживайте маску её кнопками отслеживания
+	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Создаётся маска объекта (см. «Прогресс»); Shift+щелчок — добавить, Option+щелчок — убрать

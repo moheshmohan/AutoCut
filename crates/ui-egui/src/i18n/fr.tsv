@@ -4439,3 +4439,39 @@ music genre	Pop	Pop
 	Ambient	Ambient
 	Lo-fi	Lo-fi
 	Piano	Piano
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	Commenter l'image
+	Open a sequence to comment on	Ouvrez une séquence pour la commenter
+	Save the project first: review comments are kept in its build folder	Enregistrez d'abord le projet : les commentaires de révision sont conservés dans son dossier build
+	Click or drag a box on the picture to comment on it	Cliquez ou tracez un cadre sur l'image pour la commenter
+	What the comment points at	Ce que vise le commentaire
+	Previous comment	Commentaire précédent
+	Next comment	Commentaire suivant
+	Comment on this frame…	Commenter cette image…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	Cliquez sur un point ou tracez un cadre sur l'image ; ou tapez simplement pour commenter toute l'image
+	no clip	aucun clip
+	A point on {name}	Un point sur {name}
+	A {w} × {h} box on {name}	Un cadre de {w} × {h} sur {name}
+	{n} open	{n} ouvert(s)
+	Comment {id} saved to the review inbox	Commentaire {id} enregistré dans la boîte de réception de révision
+	Track Object	Suivre l'objet
+	Select a video clip to track	Sélectionnez un clip vidéo à suivre
+	Tracking… {n}%	Suivi… {n} %
+	Draw a box around the object to track	Tracez un cadre autour de l'objet à suivre
+	Box to track	Cadre à suivre
+	Object lost here	Objet perdu ici
+	Tracked object	Objet suivi
+	Track backward	Suivre vers l'arrière
+	Track both ways	Suivre dans les deux sens
+	Track forward	Suivre vers l'avant
+	Motion track	Suivi de mouvement
+	Move the playhead over the clip to track	Placez la tête de lecture sur le clip à suivre
+	Attach	Attacher
+	Text callout	Légende de texte
+	Selected clip (sticker)	Clip sélectionné (sticker)
+	Aim 360° Camera	Orienter la caméra 360°
+	Drag to aim the 360° camera	Faites glisser pour orienter la caméra 360°
+	No 360° clip under the playhead	Aucun clip 360° sous la tête de lecture
+	Object Mask: click the thing in the Program monitor	Masque d'objet : cliquez sur l'objet dans le moniteur programme
+	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	Cliquez sur l'objet dans le moniteur programme ; Maj+clic pour l'étendre, Option+clic pour en retirer ; puis suivez le masque avec ses boutons de suivi
+	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	Masquage de l'objet (voir Progression) ; Maj+clic pour l'étendre, Option+clic pour en retirer

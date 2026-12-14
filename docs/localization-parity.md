@@ -1,6 +1,6 @@
 # Localization parity
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-12-14 · **Change:** minor (AutoCut's own panels in every catalog; previously minor: Russian catalog from upstream) · **Target:** Adobe Premiere Pro 2026 (26.5.2)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-12-14 · **Change:** minor (AutoCut's Program monitor tools in every catalog; previously minor: AutoCut's own panels in every catalog) · **Target:** Adobe Premiere Pro 2026 (26.5.2)
 
 Per-language status of FilmCraft's interface. Premiere 26.5.2 ships 10 interface languages (the
 installed bundle's `.lproj` folders): German, English, Spanish, French, Italian, Japanese, Korean,
@@ -77,6 +77,7 @@ Every language needs native-speaker review (human).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-14 | minor | AutoCut's Program monitor tools (Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask) are in all twelve catalogs, the Object Mask tool's automation label too (a test keeps them there); AI-assisted, not native-reviewed |
 | 2026-12-14 | minor | AutoCut's Showcase, Templates (with Save as Template), Generate, Generate Audio and Recipes panels draw every string through the catalogs, and all twelve catalogs have them (a test keeps them there); "Pop", "Bass" and the depth move "Still" have their own contexts there; AI-assisted, not native-reviewed |
 | 2026-11-24 | minor | Russian (ru) from upstream: its full catalog (3,738 entries at `009b72ca`) replaces the fork's menus-level one (368); the 9 AutoCut strings upstream lacks are kept, and for the 76 entries both had with different wording upstream's translation is taken; AI-assisted, not native-reviewed |
 | 2026-11-19 | minor | Bosnian (bs, Latin, Ijekavian) from upstream (`293d4e90`, `01a36c1c`): 3,749 entries, Edit ▸ Language ▸ Bosanski, every `bs-*` locale; AI-assisted, not native-reviewed; strings only AutoCut has show in English |

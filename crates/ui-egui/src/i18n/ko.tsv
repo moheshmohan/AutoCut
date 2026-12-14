@@ -4436,3 +4436,40 @@ music genre	Pop	팝
 	Ambient	앰비언트
 	Lo-fi	로파이
 	Piano	피아노
+# AutoCut's Program monitor tools: Comment, Track Object, Aim 360° Camera, Platform Safe Zones, Object Mask
+	Comment on Frame	프레임에 주석 달기
+	Open a sequence to comment on	주석을 달 시퀀스를 여세요
+	Save the project first: review comments are kept in its build folder	먼저 프로젝트를 저장하세요. 검토 주석은 프로젝트의 build 폴더에 보관됩니다
+	Click or drag a box on the picture to comment on it	그림을 클릭하거나 상자를 드래그해 주석을 다세요
+	What the comment points at	주석이 가리키는 곳
+	Previous comment	이전 주석
+	Next comment	다음 주석
+	Comment on this frame…	이 프레임에 주석 달기…
+	Click a spot or drag a box on the picture; or just type to comment on the whole frame	그림에서 한 지점을 클릭하거나 상자를 드래그하세요. 프레임 전체에 주석을 달려면 그냥 입력하세요
+	no clip	클립 없음
+	A point on {name}	{name}의 한 지점
+	A {w} × {h} box on {name}	{name}의 {w} × {h} 상자
+	{n} open	{n}개 열림
+	Comment {id} saved to the review inbox	주석 {id}을(를) 검토 수신함에 저장했습니다
+	Track Object	객체 추적
+	Select a video clip to track	추적할 영상 클립을 선택하세요
+	Tracking… {n}%	추적 중… {n}%
+	Draw a box around the object to track	추적할 객체 주위에 상자를 그리세요
+	Box to track	추적할 상자
+	Object lost here	여기서 객체를 놓침
+	Tracked object	추적된 객체
+	Track backward	뒤로 추적
+	Track both ways	양방향 추적
+	Track forward	앞으로 추적
+	Motion track	모션 트랙
+	Move the playhead over the clip to track	추적할 클립 위로 재생 헤드를 옮기세요
+	Attach	연결
+	Text callout	텍스트 말풍선
+	Selected clip (sticker)	선택한 클립(스티커)
+	Aim 360° Camera	360° 카메라 방향 조정
+	Drag to aim the 360° camera	드래그해 360° 카메라 방향 조정
+	No 360° clip under the playhead	재생 헤드 아래에 360° 클립 없음
+	Object Mask	객체 마스크
+	Object Mask: click the thing in the Program monitor	객체 마스크: 프로그램 모니터에서 대상을 클릭하세요
+	Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons	프로그램 모니터에서 대상을 클릭하세요. Shift+클릭으로 추가하고 Option+클릭으로 제외한 다음, 마스크의 추적 버튼으로 마스크를 추적하세요
+	Masking the object (see Progress); Shift-click to add to it, Option-click to take away	객체 마스크를 만드는 중(진행 상황 참조). Shift+클릭으로 추가, Option+클릭으로 제외
