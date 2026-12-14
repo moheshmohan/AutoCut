@@ -9,8 +9,10 @@
 //! with `ui.set`, under the same serde names as before the split.
 //!
 //! - [`showcase`]: the Showcase panel (review an AutoCut showcase, then build it).
+//! - [`templates`]: the Templates panel and Save as Template.
 
 pub mod showcase;
+pub mod templates;
 
 use serde_json::Value;
 
@@ -64,7 +66,7 @@ mod tests {
                 assert!(!text.contains(word.as_str()), "{} mentions `{word}`", path.display());
             }
         }
-        assert!(files >= 2, "the models' files: {files}");
+        assert!(files >= 3, "the models' files: {files}");
     }
 
     #[test]

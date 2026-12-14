@@ -524,7 +524,7 @@ pub struct UiState {
     pub showcase: crate::models::showcase::ShowcaseDraft,
     /// Templates panel: the browser's filters and the template being filled.
     #[serde(default)]
-    pub templates: crate::panels::templates::TemplatesDraft,
+    pub templates: crate::models::templates::TemplatesDraft,
     /// Recipes panel: the recipe open, its parameter values, the recording's name, the steps editor.
     #[serde(default)]
     pub recipes: crate::panels::recipes::RecipesDraft,
