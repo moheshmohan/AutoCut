@@ -522,7 +522,7 @@ pub(crate) fn outline_job(
         e.masks.push(m);
         Ok((ei, e.masks.len() - 1))
     })?;
-    let id = s.jobs.iter().map(|j| j.id).max().unwrap_or(0) + 1;
+    let id = s.next_job_id();
     let job = crate::Job { id, label: format!("Outline {} ({} frames)", o.what, times.len()), progress: Default::default(), result: Default::default() };
     job.progress.total.store(times.len() as u64, std::sync::atomic::Ordering::Relaxed);
     let keys: Arc<Mutex<Vec<(Tick, MaskPath)>>> = Arc::default();

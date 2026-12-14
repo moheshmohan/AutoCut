@@ -1544,3 +1544,21 @@ fn negative_place_and_marker_times_are_refused() {
     s.execute("markers.add", json!({"frame": 0, "name": "start"})).unwrap();
     assert!(s.active_sequence().unwrap().markers.iter().any(|m| m.start == Tick::ZERO && m.name == "start"));
 }
+
+/// Job ids grow as jobs start: one past the highest. A job holding `u64::MAX` (as a test or a
+/// stand-in job can) made `max + 1` overflow, a panic in debug builds; the next id is then the
+/// smallest one no job has.
+#[test]
+fn a_new_job_takes_the_next_free_id() {
+    let job = |id| Job { id, label: "job".into(), progress: Default::default(), result: Default::default() };
+    let mut s = Session::default();
+    assert_eq!(s.next_job_id(), 1);
+    s.jobs.push(job(3));
+    assert_eq!(s.next_job_id(), 4, "one past the highest, not the count");
+    assert_eq!(crate::narration::new_job(&mut s, "next".into()).id, 4);
+    s.jobs.push(job(u64::MAX));
+    assert_eq!(s.next_job_id(), 1, "the last id taken: the smallest free one");
+    s.jobs.push(job(1));
+    s.jobs.push(job(2));
+    assert_eq!(crate::narration::new_job(&mut s, "after the last id".into()).id, 4);
+}
