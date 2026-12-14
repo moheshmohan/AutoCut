@@ -12,8 +12,10 @@
 //! - [`templates`]: the Templates panel and Save as Template.
 //! - [`generate_audio`]: the Generate Audio panel and its music preview.
 //! - [`review`]: the Program monitor's Comment tool.
+//! - [`motion_track`]: the Program monitor's Track tool (Track Object).
 
 pub mod generate_audio;
+pub mod motion_track;
 pub mod review;
 pub mod showcase;
 pub mod templates;
