@@ -141,8 +141,11 @@ fn subclip_words_survive_save_and_reopen() {
     cut_into_new_sequence(&mut x);
     let before = inspect_words(&mut x.s);
     assert!(!before.is_empty());
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("subclip-transcript.fcproj").to_string_lossy().to_string();
+    // (the engine has no tempfile dependency: a folder of the process's own, removed at the end)
+    let dir = std::env::temp_dir().join(format!("fc-subclip-transcript-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("subclip-transcript.fcproj").to_string_lossy().to_string();
     x.s.execute("file.saveAs", json!({"path": path})).unwrap();
 
     let mut t = Session::default();
@@ -153,6 +156,7 @@ fn subclip_words_survive_save_and_reopen() {
     assert_eq!((*parent, *range), (x.media, x.range));
     assert!(!t.project.transcripts.contains_key(&x.sub), "the reopened project still keeps one transcript, on the media");
     assert_eq!(inspect_words(&mut t), before, "the reopened sequence shows the same words at the same times");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
