@@ -520,6 +520,13 @@ pub fn families() -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// [`families`] for a font picker: scans the system fonts first (once), so the list taken on the
+/// first opening already holds the installed families.
+pub fn picker_families() -> Vec<(String, Vec<String>)> {
+    scan_system();
+    families()
+}
+
 /// The face chosen for a family/style request, plus synthetic emboldening / slant when the family
 /// lacks a real bold / italic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -777,6 +784,17 @@ mod tests {
         // Inter Bold Italic: nearest is Italic (400) → synth bold
         let bi = resolve("Inter", "Bold Italic");
         assert!(face(bi.face).info.italic && bi.synth_bold && !bi.synth_italic);
+    }
+
+    /// A picker's list is taken after the system scan, so it holds every family [`families`] has
+    /// then, the bundled ones included.
+    #[test]
+    fn picker_families_scan_the_system_first() {
+        let picked = picker_families();
+        assert!(system_scanned() || cfg!(target_arch = "wasm32"));
+        assert!(picked.iter().any(|(f, _)| f == "Inter"));
+        let all = families();
+        assert!(picked.iter().all(|(f, _)| all.iter().any(|(a, _)| a == f)), "a family the picker shows is in the database");
     }
 
     #[test]

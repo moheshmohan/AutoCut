@@ -382,6 +382,25 @@ impl Param {
         self.value_at(t).as_f64().unwrap_or(0.0)
     }
 
+    /// Borrowing text evaluation for read-only observers (a monitor's text input, a panel that
+    /// redraws every frame). Text never interpolates, so the result is the static or keyframed
+    /// [`ParamValue::Text`] [`Param::value_at`] gives; an interpolating non-text value yields
+    /// `None`. Unlike [`Param::value_at`] it does not clone a document-sized string.
+    pub fn text_ref_at(&self, t: Tick) -> Option<&str> {
+        fn text(v: &ParamValue) -> Option<&str> {
+            match v {
+                ParamValue::Text(s) => Some(s.as_str()),
+                _ => None,
+            }
+        }
+        match self.locate(t) {
+            At::Held(v) => text(v),
+            // as in `value_at`: a value that doesn't interpolate holds until the next keyframe
+            At::Between { a, .. } if a.interp == Interpolation::Hold || !a.value.interpolates() => text(&a.value),
+            At::Between { .. } => None,
+        }
+    }
+
     /// Allocation-free [`Param::f64_at`] for scalar parameters (Float / Choice / Bool), for
     /// per-sample evaluation in the audio mixer. Non-scalar values evaluate to 0. Every mode
     /// evaluates as in [`Param::value_at`].
@@ -511,6 +530,34 @@ mod tests {
         assert_eq!(p.f64_at(Tick(500)), 10.0);
         p.keyframes[0].interp = Interpolation::Hold;
         assert_eq!(p.f64_at(Tick(99)), 0.0);
+    }
+
+    #[test]
+    fn text_ref_at_borrows_without_cloning_and_holds_non_interpolating_values() {
+        let p = Param::new(ParamValue::Text("abc".into()));
+        assert_eq!(p.text_ref_at(Tick(0)), Some("abc"));
+        let f = Param::new(ParamValue::Float(1.0));
+        assert_eq!(f.text_ref_at(Tick(0)), None);
+        let mut p = Param::new(ParamValue::Text("a".into()));
+        p.toggle_animation(Tick(0));
+        p.set_at(Tick(100), ParamValue::Text("b".into()));
+        assert_eq!(p.text_ref_at(Tick(50)), Some("a"), "text does not interpolate");
+        assert_eq!(p.text_ref_at(Tick(100)), Some("b"));
+        assert_eq!(p.text_ref_at(Tick(i64::MIN)), Some("a"));
+        assert_eq!(p.text_ref_at(Tick(i64::MAX)), Some("b"));
+        // it reads what `value_at` gives, everywhere
+        for t in [-1, 0, 1, 50, 99, 100, 101] {
+            let want = match p.value_at(Tick(t)) {
+                ParamValue::Text(s) => Some(s),
+                _ => None,
+            };
+            assert_eq!(p.text_ref_at(Tick(t)), want.as_deref(), "{t}");
+        }
+        // a keyframed number between keyframes interpolates, so it has no text
+        let mut f = Param::new(ParamValue::Float(0.0));
+        f.toggle_animation(Tick(0));
+        f.set_at(Tick(100), ParamValue::Float(10.0));
+        assert_eq!(f.text_ref_at(Tick(50)), None);
     }
 
     #[test]
