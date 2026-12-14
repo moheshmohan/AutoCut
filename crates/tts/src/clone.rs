@@ -2880,7 +2880,7 @@ pub(crate) mod tests {
 
     #[test]
     fn slugs_are_file_safe() {
-        assert_eq!(slug("Mohesh's Voice!"), "mohesh-s-voice");
+        assert_eq!(slug("Avery's Voice!"), "avery-s-voice");
         assert_eq!(slug("  ../../etc/passwd "), "etc-passwd");
         assert_eq!(slug("日本語"), "");
         assert!(slug(&"a".repeat(500)).len() <= 40);
@@ -2924,18 +2924,18 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let colour = |v: f32| serde_json::to_string(&vec![v; COLOUR]).unwrap();
         let json = format!(
-            r#"{{"version":1,"id":"clone:mohesh","name":"Mohesh","baseVoice":"kokoro-michael","sourceColour":{},"targetColour":{},"baseSimilarity":0.5,"referenceSeconds":104.0,"source":"IMG_3337.MOV [0.0–120.0 s]","created":1760597880,"consent":true}}"#,
+            r#"{{"version":1,"id":"clone:author","name":"Author","baseVoice":"kokoro-michael","sourceColour":{},"targetColour":{},"baseSimilarity":0.5,"referenceSeconds":104.0,"source":"IMG_3337.MOV [0.0–120.0 s]","created":1760597880,"consent":true}}"#,
             colour(0.1),
             colour(0.2)
         );
-        std::fs::write(d.join("mohesh.json"), json).unwrap();
-        let p = load_profile(&d, "clone:mohesh").unwrap();
+        std::fs::write(d.join("author.json"), json).unwrap();
+        let p = load_profile(&d, "clone:author").unwrap();
         assert_eq!(p.engine, Engine::Openvoice);
         assert_eq!(p.natural, None);
         assert_eq!(p.base_voice, "kokoro-michael");
         // and saving it again keeps it a valid version 1 profile
         save(&d, &p).unwrap();
-        assert_eq!(load_profile(&d, "clone:mohesh").unwrap(), p);
+        assert_eq!(load_profile(&d, "clone:author").unwrap(), p);
     }
 
     #[test]

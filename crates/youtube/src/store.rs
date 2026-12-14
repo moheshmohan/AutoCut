@@ -211,20 +211,20 @@ mod tests {
             default: Some("UCh4".into()),
             channels: vec![
                 ch("UCh4", "H4hacks", "@H4hacks"),
-                ch("UCmm", "Mohesh Mohan", "@MoheshMohan"),
-                ch("UCs4", "S4Saranya", ""),
-                ch("UCs5", "s4saranya", ""),
+                ch("UCmm", "Avery Author", "@AveryAuthor"),
+                ch("UCs4", "S4Sample", ""),
+                ch("UCs5", "s4sample", ""),
             ],
         };
         assert_eq!(book.find(None).unwrap().id, "UCh4");
         assert_eq!(book.find(Some("  ")).unwrap().id, "UCh4");
         assert_eq!(book.find(Some("UCmm")).unwrap().id, "UCmm");
-        assert_eq!(book.find(Some("@moheshmohan")).unwrap().id, "UCmm");
+        assert_eq!(book.find(Some("@averyauthor")).unwrap().id, "UCmm");
         assert_eq!(book.find(Some("h4hacks")).unwrap().id, "UCh4");
-        assert_eq!(book.find(Some("mohesh mohan")).unwrap().id, "UCmm");
-        let e = book.find(Some("S4Saranya")).unwrap_err().to_string();
+        assert_eq!(book.find(Some("avery author")).unwrap().id, "UCmm");
+        let e = book.find(Some("S4Sample")).unwrap_err().to_string();
         assert!(e.contains("2 connected channels") && e.contains("UCs4"), "{e}");
-        let e = book.find(Some("Life Of 'S'")).unwrap_err().to_string();
+        let e = book.find(Some("Another Life")).unwrap_err().to_string();
         assert!(e.contains("no connected YouTube channel") && e.contains("H4hacks (@H4hacks) [UCh4]"), "{e}");
         // no default: the only channel, else an error naming the command
         let one = Book { default: None, channels: vec![ch("UCh4", "H4hacks", "")] };

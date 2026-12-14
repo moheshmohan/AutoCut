@@ -239,7 +239,7 @@ capture (screencapture -R)  →  ground (Qwen2.5-VL via Ollama)  →  act (osasc
     separate question (`ESTIMATED_ASK`) — is there a circled i after the place? — answered it
     right (Home ⓘ: yes; Elackad: no), and the circled i is taken to mean estimated;
   - long file names wrap ("…_HSR_120.mp" / "4") and are joined again; a place the model makes
-    up from Google's notes ("Shared by saranya mohesh", "Storage saver.") is refused.
+    up from Google's notes ("Shared by sam example", "Storage saver.") is refused.
   Live, on the album "Every Robot I've Met" (99 items) against the main session's hand reading:
   12 items read (8, then 4 more with `--resume` after the last), 11 places and the one item
   without a place as read by hand; the twelfth's invented place is refused by the parser since

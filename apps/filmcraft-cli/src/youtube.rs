@@ -383,7 +383,7 @@ mod tests {
             assert!(e.contains(want), "{bad:?}: {e}");
         }
         let s = showcase_request(
-            &args(&["showcase", "--youtube-channel", "Mohesh Mohan", "--description", "D"]),
+            &args(&["showcase", "--youtube-channel", "Avery Author", "--description", "D"]),
             "/o/show.mp4",
             "Every Robot",
             Some("/o/show.thumbnail.jpg"),
@@ -391,7 +391,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             (s.channel.as_deref(), s.meta.description.as_deref(), s.thumbnail.as_deref()),
-            (Some("Mohesh Mohan"), Some("D"), Some("/o/show.thumbnail.jpg"))
+            (Some("Avery Author"), Some("D"), Some("/o/show.thumbnail.jpg"))
         );
     }
 }

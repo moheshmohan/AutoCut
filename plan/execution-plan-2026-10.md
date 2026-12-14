@@ -91,18 +91,18 @@ AutoCut.app with all of it for real videos.
    the uploader is proven. The adapter must handle **Brand Accounts**: connect several channels
    (each sign-in grants one channel, picked in Google's account chooser), list them, and choose
    the channel per upload; tokens per channel. **Default channel: H4hacks (@H4hacks)**; the
-   user's others are Mohesh Mohan (@MoheshMohan), S4Saranya, Life Of 'S'. Done 2026-10-17: the
+   user has three other channels. Done 2026-10-17: the
    YouTube Data API v3 is enabled on `autocut-photos`; no consent-screen scopes are listed (the app
    asks at sign-in, as Google Photos does). If Google refuses a Brand Account at sign-in (Testing
    mode), add its address as a test user — the user has agreed to that.
 2. **Instagram**: the **Instagram API with Instagram Login** (no Facebook Page needed; a
    professional — Creator or Business — account, the user's own). A Meta developer app of the
    user's, the user's Instagram account as its tester; set up from the main session in Chrome.
-   **Done 2026-10-17**: @moheshmohan is a Creator account ("Digital creator"); Meta app
+   **Done 2026-10-17**: the user's account is a Creator account ("Digital creator"); Meta app
    **AutoCut** (app ID 948613107902184, development mode, no business portfolio, use case "Manage
    messaging & content on Instagram"); its Instagram app **AutoCut-IG** (Instagram app ID
    2133883020551415; the secret stays in the dashboard — the user pastes it into AutoCut, never a
-   session); @moheshmohan is its Instagram Tester (invite accepted 2026-10-17 in Instagram ▸ Apps and
+   session); the user's account is its Instagram Tester (invite accepted 2026-10-17 in Instagram ▸ Apps and
    websites ▸ Tester invites). Still to do in lane I: the OAuth redirect URI under "Set up
    Instagram business login", the permissions `instagram_business_basic` +
    `instagram_business_content_publish`, and the token path — Instagram Login code exchange with

@@ -478,7 +478,7 @@ sample leaves near the 1e-5 floor: there the reference's single-precision FFT ro
 large share of the value (this port's FFT is f64). Fed the reference's own mel, the network
 matches as above.
 
-**Quality.** The author's natural clone (`clone:mohesh-natural`, made from a phone video in
+**Quality.** The author's natural clone (`clone:author-natural`, made from a phone video in
 Indian English), the two test lines through `tts.preview` (Apple M3 Max; the GPU shared with
 other sessions and a local LLM, so times are high). Similarity is the cosine against held-out
 speech of the speaker (the recording minus the voice sample): ECAPA is SpeechBrain's
@@ -543,7 +543,7 @@ The author, a native speaker, heard gibberish in the v5 Malayalam narration, mos
 sentence begins. Measured with the strict check as the oracle (`examples/ml_lab.rs`; the
 recogniser is `whisper-medium-ml`, chosen in `crates/speech/README.md`), on ten test lines (the
 three sample lines and seven lines of the v5 robot script, 21 sentences), in the author's cloned
-voice and reference (`clone:mohesh-natural`, the 9.3 s clip ending "…ഇല്ല."), two takes each
+voice and reference (`clone:author-natural`, the 9.3 s clip ending "…ഇല്ല."), two takes each
 (their own seeds), Apple M3 Max GPU. *First starts*: the first six syllables of each line (where
 a generation begins after the reference); *later starts*: the other sentences of a line (inside
 the same generation); a start is garbled above 0.3.
@@ -632,7 +632,7 @@ stricter one per narration, and caches its readings under a key that names it.
 
 ## Better references: the author's library (measured 2026-10-21)
 
-`filmcraft-cli voice refs --voice clone:mohesh-natural <Google Photos cache> ~/Movies/AutoCut/*.fcproj`
+`filmcraft-cli voice refs --voice clone:author-natural <Google Photos cache> ~/Movies/AutoCut/*.fcproj`
 (Apple M3 Max): 765 files, 729 clips with sound read (569 minutes of audio) in 16 minutes; 499
 of FilmCraft's own sounds and one copy of a render (a review build cached back from Google
 Photos) skipped. 2711 speech chunks checked against the voice's reference: the author's own

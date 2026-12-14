@@ -47,7 +47,7 @@ transparent image sequence before AutoCut's review, privacy, and export passes.
 | Instagram | `instagram setup --app-id <Instagram app ID>` (you paste the app secret), then `instagram auth` (§9) |
 | Shared machine | `filmcraft-cli locks` before driving Chrome or the GPU by hand; `locks hold chrome --minutes 30 --note "…"` while you do |
 
-The example used: voice `clone:mohesh-natural` (VoxCPM2 for English, IndicF5 for Malayalam),
+The example used: voice `clone:author-natural` (VoxCPM2 for English, IndicF5 for Malayalam),
 a Google Cloud project of the owner's, the H4hacks YouTube channel and its Instagram account.
 
 ## 1. Seed: the album
@@ -64,7 +64,7 @@ builds, checks and exports:
 
 ```sh
 filmcraft-cli showcase --album "Robot showcase" --prompt "a video of every robot I've met since 2013" \
-    --voice clone:mohesh-natural --redact faces,plates --style tech --timeline --loudness social \
+    --voice clone:author-natural --redact faces,plates --style tech --timeline --loudness social \
     --export ~/Movies/AutoCut/robots-v1.mp4 --project ~/Movies/AutoCut/robots.fcproj --save
 ```
 
@@ -145,10 +145,10 @@ by the Malayalam speech model and read again until clear (the strict check). To 
 reference in the speaker's own clips and compare by ear:
 
 ```sh
-filmcraft-cli voice refs --voice clone:mohesh-natural ~/Library/Application\ Support/FilmCraft/google-photos/cache
-filmcraft-cli voice audition --voice clone:mohesh-natural --report refs.json --top 3
-filmcraft-cli voice promote --voice clone:mohesh-natural --report audition.json voxcpm-1   # the one chosen
-filmcraft-cli voice versions --voice clone:mohesh-natural                                   # rollback r0 if needed
+filmcraft-cli voice refs --voice clone:author-natural ~/Library/Application\ Support/FilmCraft/google-photos/cache
+filmcraft-cli voice audition --voice clone:author-natural --report refs.json --top 3
+filmcraft-cli voice promote --voice clone:author-natural --report audition.json voxcpm-1   # the one chosen
+filmcraft-cli voice versions --voice clone:author-natural                                   # rollback r0 if needed
 ```
 
 The example's English reference is r1 (a clip the author confirmed by ear); the best way to a
@@ -158,7 +158,7 @@ better clone is a purpose-made recording: [voice-recording.md](voice-recording.m
 
 ```sh
 filmcraft-cli --project "$P" showcase --report "$R/report-robots.json" --script-in "$R/plan-v5-ml.json" \
-    --title "Every Robot I've Met" --subtitle "2013 – 2025" --voice clone:mohesh-natural --language ml \
+    --title "Every Robot I've Met" --subtitle "2013 – 2025" --voice clone:author-natural --language ml \
     --strict-script --mood uplifting --style tech --timeline --loudness social \
     --soundfont generaluser-gs --redact faces,plates --export "$R/preview-ml.mp4" --save > "$R/build.json"
 ```
@@ -203,7 +203,7 @@ YouTube 2160p preset). The example's final, Malayalam only:
 ```sh
 filmcraft-cli showcase --report "$R/report-robots.json" --script-in "$R/plan-v5-ml.json" --project "$P" --save \
     --resolution 4k --mix speech --title "Every Robot I've Met" --subtitle "2013 – 2025" \
-    --voice clone:mohesh-natural --language ml --strict-script --mood uplifting --style tech --timeline \
+    --voice clone:author-natural --language ml --strict-script --mood uplifting --style tech --timeline \
     --loudness social --soundfont generaluser-gs --redact faces,plates \
     --export "$R/Every Robot I've Met - Final (Malayalam, 4K, clear mix).mp4" > "$R/build-final.json"
 ```
@@ -333,7 +333,7 @@ them from item numbers, [showcase-runbook.md](showcase-runbook.md)). The Akku Te
 ```sh
 echo '{"subject": "toy car", "clips": []}' > "$D/report-empty.json"
 filmcraft-cli --project "$P" --save showcase --report "$D/report-empty.json" --script-in "$D/plan-v1-ml.json" \
-    --title "AKKU TESLA" --subtitle "ESP32 · LEDs · Wi-Fi" --voice clone:mohesh-natural --language ml \
+    --title "AKKU TESLA" --subtitle "ESP32 · LEDs · Wi-Fi" --voice clone:author-natural --language ml \
     --strict-script --mood uplifting --style tech --mix speech --loudness social --soundfont generaluser-gs \
     --enhance-voice --stabilize --match-color --export "$D/Akku Tesla - review 1 (1080p).mp4" --qa > "$D/build1.json"
 ```

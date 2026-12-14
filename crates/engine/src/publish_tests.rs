@@ -244,7 +244,7 @@ impl InstagramPublisher for FakeIg {
         Ok(json!({}))
     }
     fn check(&self, _: &ReelRequest) -> std::result::Result<Value, String> {
-        Ok(json!({"account": {"username": "moheshmohan"}}))
+        Ok(json!({"account": {"username": "averyauthor"}}))
     }
     fn publish(&self, req: &ReelRequest, _: &filmcraft_export::Progress) -> std::result::Result<Value, String> {
         self.reels.lock().unwrap().push(req.clone());

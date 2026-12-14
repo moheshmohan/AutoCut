@@ -96,7 +96,7 @@ impl InstagramPublisher for FakeIg {
         Ok(())
     }
     fn account(&self) -> Result<Value, String> {
-        Ok(json!({"account": {"username": "moheshmohan"}}))
+        Ok(json!({"account": {"username": "averyauthor"}}))
     }
     fn connect(&self, _: &filmcraft_engine::export::Progress) -> Result<Value, String> {
         Ok(json!({}))
@@ -108,7 +108,7 @@ impl InstagramPublisher for FakeIg {
         Ok(json!({}))
     }
     fn check(&self, _: &ReelRequest) -> Result<Value, String> {
-        Ok(json!({"account": {"username": "moheshmohan"}}))
+        Ok(json!({"account": {"username": "averyauthor"}}))
     }
     fn publish(&self, req: &ReelRequest, p: &filmcraft_engine::export::Progress) -> Result<Value, String> {
         self.reels.lock().unwrap().push(req.clone());

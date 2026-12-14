@@ -26,7 +26,7 @@ pub struct Ctx<'a> {
     pub http: &'a dyn Transport,
     pub endpoints: &'a Endpoints,
     pub token: &'a str,
-    /// "@moheshmohan".
+    /// "@averyauthor".
     pub account: String,
     /// The first wait before a retry (doubled each time).
     pub backoff: Duration,
@@ -416,7 +416,7 @@ mod tests {
     }
 
     fn ctx<'a>(http: &'a dyn Transport, e: &'a Endpoints) -> Ctx<'a> {
-        Ctx { http, endpoints: e, token: "t", account: "@moheshmohan".into(), backoff: Duration::from_millis(1) }
+        Ctx { http, endpoints: e, token: "t", account: "@averyauthor".into(), backoff: Duration::from_millis(1) }
     }
 
     struct Nothing;

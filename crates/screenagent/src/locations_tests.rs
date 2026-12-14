@@ -107,7 +107,7 @@ Tue, 10:37 PM GMT+04:00
 VID_20200908_223605_HSR_120.mp
 4
 0.9MP 1280 × 720
-Shared by saranya mohesh
+Shared by sam example
 Saved to your photos
 Home";
 
@@ -115,8 +115,8 @@ Home";
 fn wrapped_names_and_sharing_notes() {
     let l = parse_panel(SHARED_WRAPPED).unwrap();
     assert_eq!((l.file_name.as_str(), l.place.as_deref()), ("VID_20200908_223605_HSR_120.mp4", Some("Home")));
-    // the model's own wrong place ("Location: saranya mohesh", taken from the note) is refused
-    let model = "Sep 8, 2020\nTue, 10:37 PM GMT+04:00\nVID_20200908_223605_HSR_120.mp\n4\n0.9MP 1280 x 720\nShared by saranya mohesh\nLocation: saranya mohesh";
+    // the model's own wrong place ("Location: sam example", taken from the note) is refused
+    let model = "Sep 8, 2020\nTue, 10:37 PM GMT+04:00\nVID_20200908_223605_HSR_120.mp\n4\n0.9MP 1280 x 720\nShared by sam example\nLocation: sam example";
     let l = parse_panel(model).unwrap();
     assert_eq!((l.file_name.as_str(), l.place()), ("VID_20200908_223605_HSR_120.mp4", None));
     // nor one it made up from them, where the panel shows no place (live)

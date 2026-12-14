@@ -465,7 +465,7 @@ pub fn parse_panel(text: &str) -> Option<Location> {
         return None;
     }
     out.file_name = file;
-    // a place the model took from Google's notes ("Shared by saranya mohesh", "Storage saver.",
+    // a place the model took from Google's notes ("Shared by sam example", "Storage saver.",
     // live) is none
     let explicit = explicit.filter(|p| {
         let lower = p.to_lowercase();

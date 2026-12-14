@@ -19,7 +19,7 @@ use mock::{Fault, Mock, error_body};
 use serde_json::{Value, json};
 
 const H4: &str = "UCh4hacks000000000000001";
-const MM: &str = "UCmohesh0000000000000002";
+const MM: &str = "UCauthor0000000000000002";
 
 fn temp_root(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("filmcraft-yt-flow-{tag}-{}", std::process::id()));
@@ -94,7 +94,7 @@ fn channels_are_connected_one_sign_in_each_and_kept_apart() {
     let consent = r.mock.seen("POST", "/token")[0].clone();
     assert_eq!(consent.form("grant_type").as_deref(), Some("authorization_code"));
     assert!(consent.form("code_verifier").is_some_and(|v| v.len() >= 43), "PKCE");
-    let c2 = connect(&r, "mohesh", ConnectOptions::default()).unwrap();
+    let c2 = connect(&r, "author", ConnectOptions::default()).unwrap();
     assert!(!c2.is_default && c2.channel.id == MM);
     // each channel its own secret-store account, holding its own refresh token
     assert_eq!(r.store.len(), 2);
@@ -102,8 +102,8 @@ fn channels_are_connected_one_sign_in_each_and_kept_apart() {
         let v = r.yt.store().vault(id).unwrap();
         r.store.get(&v.account()).unwrap().map(|b| String::from_utf8(b).unwrap()).unwrap()
     };
-    assert!(t(H4).contains("rt-h4hacks") && !t(H4).contains("rt-mohesh"));
-    assert!(t(MM).contains("rt-mohesh") && !t(MM).contains("rt-h4hacks"));
+    assert!(t(H4).contains("rt-h4hacks") && !t(H4).contains("rt-author"));
+    assert!(t(MM).contains("rt-author") && !t(MM).contains("rt-h4hacks"));
     // the listing: no secret in it
     let l = r.yt.listing().unwrap();
     assert_eq!(l["channels"].as_array().unwrap().len(), 2, "{l}");
@@ -111,11 +111,11 @@ fn channels_are_connected_one_sign_in_each_and_kept_apart() {
     assert!(!l.to_string().contains("rt-") && !l.to_string().contains("at-"), "{l}");
     assert_eq!(l["quota"]["calls"]["channels.list"], 2, "{l}");
     // connecting a channel again replaces its sign-in; --default makes it the default
-    let again = connect(&r, "mohesh", ConnectOptions { make_default: true, playlists: false }).unwrap();
+    let again = connect(&r, "author", ConnectOptions { make_default: true, playlists: false }).unwrap();
     assert!(again.replaced && again.is_default);
     assert_eq!(r.yt.listing().unwrap()["channels"].as_array().unwrap().len(), 2);
     assert_eq!(r.yt.set_default("@H4HACKS").unwrap().id, H4);
-    assert!(r.yt.set_default("Life Of 'S'").unwrap_err().to_string().contains("no connected YouTube channel"));
+    assert!(r.yt.set_default("Another Life").unwrap_err().to_string().contains("no connected YouTube channel"));
     // disconnecting revokes that channel's grant only, and the default moves on
     let d = r.yt.disconnect("H4hacks").unwrap();
     assert!(d.revoked.is_ok() && d.default.as_ref().map(|c| c.id.as_str()) == Some(MM), "{d:?}");
@@ -149,7 +149,7 @@ fn a_sign_in_without_a_channel_or_a_permission_keeps_nothing() {
 fn an_upload_resumes_after_dropped_chunks_and_server_errors() {
     let r = rig("resume");
     connect(&r, "h4hacks", ConnectOptions::default()).unwrap();
-    connect(&r, "mohesh", ConnectOptions::default()).unwrap();
+    connect(&r, "author", ConnectOptions::default()).unwrap();
     let n = 4 * GRANULE as usize + 1000;
     let path = video(&r.root, "show.mp4", n);
     // what `showcase --export` leaves beside the video
@@ -160,7 +160,7 @@ fn an_upload_resumes_after_dropped_chunks_and_server_errors() {
         s.chunk_faults.insert(3, Fault::Status(503, error_body(503, "backendError", "Backend Error")));
     });
     let mut req = request(&path, "Every Robot");
-    req.channel = Some("@moheshmohan".into());
+    req.channel = Some("@averyauthor".into());
     req.meta.description = Some("Robots, 2020-2026".into());
     req.meta.tags = vec!["robots".into(), "expo 2020".into()];
     req.meta.notify_subscribers = false;
@@ -182,7 +182,7 @@ fn an_upload_resumes_after_dropped_chunks_and_server_errors() {
     assert!(statuses.iter().any(|s| s.starts_with("Retrying")), "{statuses:?}");
     // the upload went to the channel asked for, with its own token, and the metadata
     let insert = r.mock.seen("POST", "/upload/youtube/v3/videos")[0].clone();
-    assert!(insert.auth.starts_with("Bearer at-mohesh-"), "{}", insert.auth);
+    assert!(insert.auth.starts_with("Bearer at-author-"), "{}", insert.auth);
     assert!(insert.path.contains("uploadType=resumable") && insert.path.contains("notifySubscribers=false"), "{}", insert.path);
     assert_eq!(insert.header("x-upload-content-length"), Some(n.to_string().as_str()));
     assert_eq!(insert.header("x-upload-content-type"), Some("video/mp4"));
@@ -374,7 +374,7 @@ fn hostile_answers_are_errors_never_panics() {
     // an odd channel answer at sign-in
     for answer in [(200, r#"{"items":[{"id":"bad id!"}]}"#), (200, "<html>"), (500, "oops"), (403, "{}")] {
         r.mock.with(|s| s.channels_answer = Some((answer.0, answer.1.into())));
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| connect(&r, "mohesh", ConnectOptions::default())));
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| connect(&r, "author", ConnectOptions::default())));
         assert!(out.expect("no panic").is_err(), "{answer:?}");
     }
     let _ = std::fs::remove_dir_all(&r.root);
@@ -392,7 +392,7 @@ fn files_are_checked_before_anything_is_sent() {
     req.thumbnail = Some(r.root.join("nope.jpg").to_string_lossy().into_owned());
     assert!(r.yt.upload(&req, &mut |_, _, _| true).unwrap_err().to_string().contains("thumbnail"));
     req.thumbnail = None;
-    req.channel = Some("S4Saranya".into());
+    req.channel = Some("S4Sample".into());
     assert!(matches!(r.yt.upload(&req, &mut |_, _, _| true), Err(YtError::Channel(_))));
     assert!(r.mock.seen("POST", "/upload/youtube/v3/videos").is_empty());
     // a broken chapters file or thumbnail beside the video is a note, not a failure
@@ -429,7 +429,7 @@ fn the_engine_runs_it_as_commands() {
     assert!(e.contains("no connected YouTube channel"), "{e}");
     assert_eq!(mock.seen("POST", "/upload/youtube/v3/videos").len(), 1);
     // connect as a job, then disconnect
-    mock.with(|st| st.picked = "mohesh".into());
+    mock.with(|st| st.picked = "author".into());
     let c = s.execute("youtube.connect", json!({"wait": true})).unwrap();
     assert_eq!(c["youtube"]["channel"]["id"], MM, "{c}");
     let d = s.execute("youtube.disconnect", json!({"channel": "@h4hacks"})).unwrap();

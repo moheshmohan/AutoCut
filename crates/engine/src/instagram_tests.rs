@@ -35,11 +35,11 @@ impl InstagramPublisher for Fake {
         self.not_ready.clone().map_or(Ok(()), Err)
     }
     fn account(&self) -> std::result::Result<Value, String> {
-        Ok(json!({"account": {"username": "moheshmohan"}}))
+        Ok(json!({"account": {"username": "averyauthor"}}))
     }
     fn connect(&self, progress: &filmcraft_export::Progress) -> std::result::Result<Value, String> {
         *progress.status.lock().unwrap() = "Log in to Instagram".into();
-        Ok(json!({"account": {"username": "moheshmohan"}}))
+        Ok(json!({"account": {"username": "averyauthor"}}))
     }
     fn disconnect(&self) -> std::result::Result<Value, String> {
         Ok(json!({"disconnected": true}))
@@ -48,7 +48,7 @@ impl InstagramPublisher for Fake {
         Ok(json!({"posts": 1, "postQuota": 100}))
     }
     fn check(&self, _req: &ReelRequest) -> std::result::Result<Value, String> {
-        Ok(json!({"account": {"username": "moheshmohan"}}))
+        Ok(json!({"account": {"username": "averyauthor"}}))
     }
     fn publish(&self, req: &ReelRequest, progress: &filmcraft_export::Progress) -> std::result::Result<Value, String> {
         self.published.lock().unwrap().push(req.clone());
@@ -126,7 +126,7 @@ fn publish_runs_as_a_job_with_its_answer() {
     let v = s.execute("instagram.publish", json!({"videoUrl": "https://cdn.example.com/a.mp4", "wait": true})).unwrap();
     assert_eq!(v["instagram"]["permalink"], "https://www.instagram.com/reel/Cx/");
     let v = s.execute("instagram.connect", json!({"wait": true})).unwrap();
-    assert_eq!(v["instagram"]["account"]["username"], "moheshmohan");
+    assert_eq!(v["instagram"]["account"]["username"], "averyauthor");
 }
 
 #[test]

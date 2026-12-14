@@ -104,7 +104,7 @@ fn setup_and_the_browser_sign_in_over_loopback() {
 
     let mut said = Vec::new();
     let c = ig.connect(None, &mut |m| said.push(m.to_string())).unwrap();
-    assert_eq!((c.account.username.as_str(), c.account.user_id.as_str()), ("moheshmohan", USER_ID));
+    assert_eq!((c.account.username.as_str(), c.account.user_id.as_str()), ("averyauthor", USER_ID));
     assert!(c.account.grants("instagram_business_content_publish"));
     assert!(c.account.expires_at >= now() + 59 * 86_400, "a 60-day token");
     // the code exchange: form fields with the secret and the registered redirect
@@ -122,7 +122,7 @@ fn setup_and_the_browser_sign_in_over_loopback() {
     assert!(!w.store.is_empty());
     assert!(ig.publish_readiness().is_ok());
     let l = ig.listing().unwrap();
-    assert_eq!(l["account"]["username"], "moheshmohan");
+    assert_eq!(l["account"]["username"], "averyauthor");
     assert_eq!(l["signedIn"], true);
     assert!(said.iter().all(|m| !m.contains("IGAA")), "no token in progress lines: {said:?}");
 }
@@ -139,7 +139,7 @@ fn a_web_page_redirect_is_pasted_back() {
         Some(format!("https://example.com/instagram?code=AQDcode123&state={state}#_"))
     };
     let c = ig.connect(Some(&mut paste), &mut |_| {}).unwrap();
-    assert_eq!(c.account.username, "moheshmohan");
+    assert_eq!(c.account.username, "averyauthor");
     // a stale address (another state) connects nothing
     let mut stale = |_: &str| Some("https://example.com/instagram?code=AQDcode123&state=old#_".to_string());
     assert!(ig.connect(Some(&mut stale), &mut |_| {}).unwrap_err().to_string().contains("state does not match"));
@@ -430,7 +430,7 @@ fn the_engine_runs_the_real_publisher() {
     let mut s = filmcraft_engine::Session::default();
     s.instagram.publisher = Some(publisher.clone());
     let v = s.execute("instagram.account", json!({})).unwrap();
-    assert_eq!(v["account"]["username"], "moheshmohan");
+    assert_eq!(v["account"]["username"], "averyauthor");
     let v = s.execute("instagram.publish", json!({"path": file.to_string_lossy(), "caption": "engine #test", "wait": true})).unwrap();
     assert!(v["instagram"]["mediaId"].as_str().is_some(), "{v}");
     let jobs = s.execute("jobs.list", json!({})).unwrap();

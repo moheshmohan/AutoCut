@@ -47,7 +47,7 @@ pub struct Account {
 }
 
 impl Account {
-    /// "@moheshmohan".
+    /// "@averyauthor".
     pub fn label(&self) -> String {
         if self.username.is_empty() { format!("account {}", self.user_id) } else { format!("@{}", self.username) }
     }

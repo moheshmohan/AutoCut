@@ -114,7 +114,7 @@ impl Mock {
         let state = Arc::new(Mutex::new(State {
             channels: vec![
                 Chan { key: "h4hacks".into(), id: "UCh4hacks000000000000001".into(), title: "H4hacks".into(), handle: "@h4hacks".into() },
-                Chan { key: "mohesh".into(), id: "UCmohesh0000000000000002".into(), title: "Mohesh Mohan".into(), handle: "@moheshmohan".into() },
+                Chan { key: "author".into(), id: "UCauthor0000000000000002".into(), title: "Avery Author".into(), handle: "@averyauthor".into() },
                 Chan { key: "nochannel".into(), id: String::new(), title: String::new(), handle: String::new() },
             ],
             picked: "h4hacks".into(),

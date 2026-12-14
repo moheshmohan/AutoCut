@@ -306,7 +306,7 @@ fn graph(stream: &TcpStream, s: &mut State, method: &str, rest: &str, seen: &See
                 stream,
                 200,
                 &[],
-                &json!({"id": "999", "user_id": USER_ID, "username": "moheshmohan", "name": "Mohesh", "account_type": "MEDIA_CREATOR"}).to_string(),
+                &json!({"id": "999", "user_id": USER_ID, "username": "averyauthor", "name": "Author", "account_type": "MEDIA_CREATOR"}).to_string(),
             ),
         },
         ("POST", r) if r == format!("{USER_ID}/media") => {
