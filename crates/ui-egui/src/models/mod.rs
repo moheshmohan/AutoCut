@@ -11,8 +11,10 @@
 //! - [`showcase`]: the Showcase panel (review an AutoCut showcase, then build it).
 //! - [`templates`]: the Templates panel and Save as Template.
 //! - [`generate_audio`]: the Generate Audio panel and its music preview.
+//! - [`review`]: the Program monitor's Comment tool.
 
 pub mod generate_audio;
+pub mod review;
 pub mod showcase;
 pub mod templates;
 
