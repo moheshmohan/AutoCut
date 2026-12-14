@@ -266,9 +266,12 @@ fn an_import_of_300_files_is_one_undo_step_with_its_records() {
     };
     let paths: Vec<String> = (0..300)
         .map(|i| {
-            // every file its own content: `reuse` finds a file by its content too
+            // every file its own content (`reuse` finds a file by its content too): a tone of its
+            // own pitch (a constant sample can read as another format: 0x2147 repeated puts
+            // MPEG-TS sync bytes 188 bytes apart)
             let f = dir.join(format!("pick{i:03}.wav"));
-            std::fs::write(&f, filmcraft_media::wav::write_wav16(&[(i + 1) as f32 / 1000.0; 4800], 1, 48_000)).unwrap();
+            let tone: Vec<f32> = (0..4800).map(|k| (k as f32 * 0.01 * (i + 1) as f32).sin() * 0.25).collect();
+            std::fs::write(&f, filmcraft_media::wav::write_wav16(&tone, 1, 48_000)).unwrap();
             let f = f.to_string_lossy().into_owned();
             if i % 3 == 0 {
                 side(&f, i);
