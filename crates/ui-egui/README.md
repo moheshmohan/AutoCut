@@ -11,8 +11,8 @@ and hands back what the user did. The models use the engine, serde and the inter
 egui, the app or the panels (a unit test scans them), so they can move to another interface as
 they are. Their drafts keep the `UiState` serde names agents use with `ui.set`. Models: the
 Showcase panel; the Templates panel with Save as Template; the Generate Audio panel and its music
-preview; the Program monitor's Comment and Track tools, Aim 360° Camera and the Platform Safe
-Zones.
+preview; the Program monitor's Comment and Track tools, Aim 360° Camera, the Platform Safe Zones
+and the Object Mask tool.
 
 ## Lined Script coverage
 

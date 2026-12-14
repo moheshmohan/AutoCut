@@ -15,10 +15,12 @@
 //! - [`motion_track`]: the Program monitor's Track tool (Track Object).
 //! - [`aim360`]: aiming a 360° clip's camera by hand on the Program monitor.
 //! - [`safe_zones`]: the monitors' Platform Safe Zones.
+//! - [`object_mask`]: the Object Mask tool on the Program monitor.
 
 pub mod aim360;
 pub mod generate_audio;
 pub mod motion_track;
+pub mod object_mask;
 pub mod review;
 pub mod safe_zones;
 pub mod showcase;
@@ -76,7 +78,7 @@ mod tests {
                 assert!(!text.contains(word.as_str()), "{} mentions `{word}`", path.display());
             }
         }
-        assert!(files >= 4, "the models' files: {files}");
+        assert!(files >= 9, "the models' files: {files}");
     }
 
     #[test]

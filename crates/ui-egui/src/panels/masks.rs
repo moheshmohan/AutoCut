@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
 use crate::icons::{self, Icon};
+use crate::models::object_mask::{self, ObjectMaskDraft};
 use crate::theme::Tokens;
 
 const ROW_H: f32 = 22.0;
@@ -85,7 +86,7 @@ fn object_button(app: &mut FilmcraftApp, ui: &mut egui::Ui, br: Rect, clip: Clip
     if resp.hovered() {
         ui.painter().rect_filled(br, 3.0, t.hover);
     }
-    let on = app.ui.object_mask.as_ref().is_some_and(|d| d.clip == clip.0 && d.effect == idx);
+    let on = app.ui.object_mask.as_ref().is_some_and(|d| d.is_on(clip, idx));
     icons::paint(ui.painter(), br.shrink(3.0), Icon::Sparkle, if on { t.accent } else { t.icon });
     app.auto.add(&format!("effectControls.{}.mask.object", e.effect), br, tip);
     if !resp.clicked() {
@@ -94,12 +95,10 @@ fn object_button(app: &mut FilmcraftApp, ui: &mut egui::Ui, br: Rect, clip: Clip
     if on {
         app.ui.object_mask = None;
         app.ui.status.clear();
-    } else if !crate::panels::menu_dialogs::ask_for_model(app, filmcraft_engine::object_mask::CMD) {
+    } else if !crate::panels::menu_dialogs::ask_for_model(app, object_mask::CMD) {
         app.ui.mask_pen = None;
-        app.ui.object_mask = Some(crate::state::ObjectMaskDraft { clip: clip.0, effect: idx, ..Default::default() });
-        app.ui.status =
-            tl!("Click the thing in the Program monitor; Shift-click to add to it, Option-click to take away; then track the mask with its track buttons")
-                .into();
+        app.ui.object_mask = Some(ObjectMaskDraft::new(clip, idx));
+        app.ui.status = object_mask::start_hint().into();
     }
 }
 
@@ -872,69 +871,49 @@ fn pen_overlay(app: &mut FilmcraftApp, ui: &mut egui::Ui, pic: Rect, frame: (u32
 
 /// The Object Mask tool on the Program monitor: a click masks the thing under it on this frame
 /// (a new mask), Shift-click adds to it and Option-click takes away (the same mask cut again);
-/// the clicks are marked and the mask's outline drawn; Escape ends the tool.
+/// the clicks are marked and the mask's outline drawn; Escape ends the tool. What a click does is
+/// the tool's model's (`models::object_mask`).
 fn object_overlay(app: &mut FilmcraftApp, ui: &mut egui::Ui, pic: Rect, frame: (u32, u32)) {
-    let Some(mut d) = app.ui.object_mask.clone() else { return };
+    let Some(d) = app.ui.object_mask.clone() else { return };
     let ph = app.session.playhead();
-    let clip = ClipId(d.clip);
-    let Some(it) = app.session.active_sequence().and_then(|q| q.find_item(clip)).map(|(_, i)| i.clone()) else {
+    let Some(it) = object_mask::clip(&app.session, &d) else {
         app.ui.object_mask = None;
         return;
     };
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || it.duration <= Tick::ZERO {
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || object_mask::empty(&it) {
         app.ui.object_mask = None;
         app.ui.status.clear();
         return;
     }
-    let mt = it.source_time_at(ph.clamp(it.start, it.end() - Tick(1)));
-    let Some(to_screen) = clip_to_screen(app, &it, mt, pic, frame) else { return };
-    let Some(to_clip) = to_screen.inverse() else { return };
-    let size = filmcraft_render::source_size(&app.session.project, it.item).unwrap_or(frame);
-    let (w, h) = (f64::from(size.0.max(1)), f64::from(size.1.max(1)));
+    let view = crate::panels::graphics::frame_to_screen(pic, frame);
+    let Some(pl) = object_mask::placement(&app.session, &it, ph, &view, frame) else { return };
     let resp = ui.interact(pic, egui::Id::new("object-mask"), Sense::click());
     app.auto.add("program.objectMask", pic, "Object Mask");
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     }
     let painter = ui.painter().with_clip_rect(pic);
+    let to_pos = |v: Vec2| pos2(v.x as f32, v.y as f32);
     // the mask so far
     let col = Color32::from_rgb(0xff, 0xd2, 0x3c);
-    if let Some(m) = d.mask.and_then(|k| it.effects.get(d.effect)?.masks.get(k)) {
-        let mut pts: Vec<Pos2> = m.path_at(mt).flatten(0.5).into_iter().map(|v| sp(&to_screen, v)).collect();
-        if let Some(f) = pts.first().copied() {
-            pts.push(f);
-        }
-        painter.add(egui::Shape::line(pts, Stroke::new(2.0, col)));
+    let outline: Vec<Pos2> = object_mask::outline(&it, &d, &pl).into_iter().map(to_pos).collect();
+    if !outline.is_empty() {
+        painter.add(egui::Shape::line(outline, Stroke::new(2.0, col)));
     }
-    for (list, on) in [(&d.inside, true), (&d.outside, false)] {
-        for q in list {
-            let p = sp(&to_screen, Vec2::new(q[0] * w, q[1] * h));
-            painter.circle_filled(p, 5.0, if on { Color32::from_rgb(0x3c, 0xc8, 0x64) } else { Color32::from_rgb(0xe0, 0x50, 0x50) });
-            painter.circle_stroke(p, 5.0, Stroke::new(1.0, Color32::WHITE));
-        }
+    for (v, on) in object_mask::clicks(&d, &pl) {
+        let p = to_pos(v);
+        painter.circle_filled(p, 5.0, if on { Color32::from_rgb(0x3c, 0xc8, 0x64) } else { Color32::from_rgb(0xe0, 0x50, 0x50) });
+        painter.circle_stroke(p, 5.0, Stroke::new(1.0, Color32::WHITE));
     }
     let (Some(p), true) = (resp.interact_pointer_pos(), resp.clicked()) else { return };
-    let c = to_clip.apply(Vec2::new(f64::from(p.x), f64::from(p.y)));
-    let q = [(c.x / w).clamp(0.0, 1.0), (c.y / h).clamp(0.0, 1.0)];
     let (add, take) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
-    if d.mask.is_some() && (add || take) {
-        if take { d.outside.push(q) } else { d.inside.push(q) }
-    } else {
-        (d.mask, d.inside, d.outside) = (None, vec![q], Vec::new());
-    }
-    let at = (ph.clamp(it.start, it.end() - Tick(1)) - it.start).seconds();
-    let mut params = json!({"clip": d.clip, "effect": d.effect, "inside": d.inside, "outside": d.outside, "at": at, "track": "none"});
-    if let Some(m) = d.mask {
-        params["mask"] = json!(m);
-    }
     // (a click refused — the clip's masks being tracked — leaves the tool as it was)
-    match app.session.execute(filmcraft_engine::object_mask::CMD, params) {
-        Ok(r) => {
-            d.mask = r["mask"].as_u64().map(|m| m as usize);
-            app.ui.status = tl!("Masking the object (see Progress); Shift-click to add to it, Option-click to take away").into();
-            app.ui.object_mask = Some(d);
+    match object_mask::click(&mut app.session, &d, &it, ph, &pl, Vec2::new(f64::from(p.x), f64::from(p.y)), add, take) {
+        Ok((next, status)) => {
+            app.ui.status = status.into();
+            app.ui.object_mask = Some(next);
         }
-        Err(e) => app.ui.status = e.to_string(),
+        Err(e) => app.ui.status = e,
     }
 }
 
