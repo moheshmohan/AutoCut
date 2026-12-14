@@ -48,7 +48,10 @@ fn gcd(mut a: i128, mut b: i128) -> i128 {
     a.max(1)
 }
 
-/// Parse an FCPXML time value (`"1001/24000s"`, `"5s"`, `"0s"`, `"3.5s"`) into ticks.
+/// Parse an FCPXML time value (`"1001/24000s"`, `"5s"`, `"0s"`, `"3.5s"`) into ticks. `None`
+/// when it is not a time, or when it is too large for a tick count: the numbers come from the
+/// file, so every step is checked (`"40000000s"` overflowed an `i64` of ticks, and a numerator or
+/// denominator near the `i128` bounds overflowed the rational arithmetic).
 pub(crate) fn parse_time(s: &str) -> Option<Tick> {
     let s = s.trim().strip_suffix('s').unwrap_or(s.trim());
     if s.is_empty() {
@@ -60,17 +63,22 @@ pub(crate) fn parse_time(s: &str) -> Option<Tick> {
         if b == 0 {
             return None;
         }
-        let n = a * TICKS_PER_SECOND as i128;
-        // Exact for every broadcast rate; round to the nearest tick otherwise.
-        let q = n.div_euclid(b);
-        let r = n.rem_euclid(b);
-        return Some(Tick((if 2 * r >= b.abs() { q + 1 } else { q }) as i64));
+        let n = a.checked_mul(i128::from(TICKS_PER_SECOND))?;
+        // Exact for every broadcast rate; round to the nearest tick otherwise (half up:
+        // `2r >= |b|`, written so that it cannot overflow).
+        let q = n.checked_div_euclid(b)?;
+        let r = n.checked_rem_euclid(b)?;
+        let q = if r >= b.checked_abs()? - r { q.checked_add(1)? } else { q };
+        return i64::try_from(q).ok().map(Tick);
     }
     if let Ok(i) = s.parse::<i64>() {
-        return Some(Tick(i * TICKS_PER_SECOND));
+        return i.checked_mul(TICKS_PER_SECOND).map(Tick);
     }
     s.parse::<f64>().ok().map(Tick::from_seconds_f64)
 }
+
+/// The timing attributes [`attr_time`] reads where a missing value means 0.
+const TIME_ATTRIBUTES: [&str; 4] = ["offset", "start", "duration", "tcStart"];
 
 /// Format ticks as an FCPXML rational time, frame-based at `rate` when the value is on a frame.
 pub(crate) fn fmt_time(t: Tick, rate: FrameRate) -> String {
@@ -325,6 +333,12 @@ pub(crate) fn import(text: &str, opts: &ImportOptions, report: &mut Report) -> R
         effects: HashMap::new(),
         depth: 0,
     };
+    // A timing that is not a time (malformed, or too large for the timeline) is read as if it
+    // were absent: say so once, with how many there were.
+    let unreadable = doc.descendants().flat_map(|n| n.attributes()).filter(|a| TIME_ATTRIBUTES.contains(&a.name()) && parse_time(a.value()).is_none()).count();
+    if unreadable > 0 {
+        imp.report.warn(format!("{unreadable} time value(s) could not be read (malformed, or too large) and were ignored"));
+    }
     if let Some(res) = child(root, "resources") {
         for r in elements(res) {
             let Some(id) = r.attribute("id") else { continue };
@@ -1971,6 +1985,33 @@ mod tests {
         assert!(actual.link.is_some());
         assert_eq!(actual.link, seq.video_tracks[0].items[0].link);
         assert!(imp.audio_replay.get(&parent).unwrap().unplaced.is_empty());
+    }
+
+    /// A time too large for a tick count, or with a numerator or denominator near the `i128`
+    /// bounds, is not a time: each of these overflowed the arithmetic (a panic in debug builds,
+    /// a wrapped time in release builds). A value that rounds near the bounds still reads.
+    #[test]
+    fn hostile_times_do_not_overflow() {
+        let max = i128::MAX;
+        let min = i128::MIN;
+        for bad in [
+            "40000000s".to_string(),
+            format!("{}s", i64::MAX),
+            format!("-{}s", i64::MAX),
+            format!("{max}/1s"),
+            format!("{min}/1s"),
+            format!("1/{min}s"),
+            format!("{}/1s", i64::MAX),
+        ] {
+            assert_eq!(parse_time(&bad), None, "{bad}");
+        }
+        // 2r beside a denominator near i128::MAX overflowed; this is 0.9988 ticks, which rounds to 1
+        assert_eq!(parse_time(&format!("669000000000000000000000000/{max}s")), Some(Tick(1)));
+        assert_eq!(parse_time(&format!("1/{max}s")), Some(Tick::ZERO));
+        // the largest whole-second value that fits still reads
+        let fits = i64::MAX / TICKS_PER_SECOND;
+        assert_eq!(parse_time(&format!("{fits}s")), Some(Tick(fits * TICKS_PER_SECOND)));
+        assert_eq!(parse_time(&format!("{}s", fits + 1)), None);
     }
 
     #[test]

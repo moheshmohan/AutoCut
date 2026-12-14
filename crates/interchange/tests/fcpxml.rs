@@ -552,6 +552,24 @@ fn relative_media_urls_are_percent_decoded() {
     assert_eq!(media_key(p, boats.item), "/proj/media/boats b.mov");
 }
 
+/// An offset too large for a tick count (`40000000s` is past `i64::MAX` ticks) overflowed the time
+/// arithmetic, a panic in debug builds. It is not a time: the import goes on without it, and the
+/// report says how many such values were ignored. A clip at an offset that does fit but is past
+/// the supported range is left out (below).
+#[test]
+fn a_time_too_large_for_the_timeline_is_ignored_with_a_warning() {
+    let t72 = ft(86_400 + 72);
+    let d = doc().replacen(&format!("offset=\"{t72}\""), "offset=\"40000000s\"", 1);
+    assert_ne!(d, doc(), "the clip offset was replaced");
+    let (imp, rep) = import(d.as_bytes(), Format::Fcpxml, Some("/proj")).unwrap();
+    assert!(rep.mentions("1 time value(s) could not be read"), "{rep}");
+    let s = imp.project.sequence(only_seq(&imp)).unwrap();
+    assert_eq!(s.check_bounds(), Ok(()));
+    // and a document with only readable times says nothing of it
+    let (_, rep) = import(doc().as_bytes(), Format::Fcpxml, Some("/proj")).unwrap();
+    assert!(!rep.mentions("could not be read"), "{rep}");
+}
+
 /// Upstream #2786: a clip placed past the supported time range (about 105 days) was imported as
 /// is, and the project saved after the import failed its load-time bounds check: it no longer
 /// opened. The clip (with the clip connected to it and the dissolve into it) is left out, with a
