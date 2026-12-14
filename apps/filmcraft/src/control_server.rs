@@ -1261,11 +1261,21 @@ mod tests {
         });
         let mut c = TcpStream::connect(addr).unwrap();
         c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        write!(c, "{}\n{}\n", auth(json!(1), json!("0".repeat(64))), json!({"id": 2, "method": "ui.inspect"})).unwrap();
-        let mut text = String::new();
-        c.read_to_string(&mut text).unwrap();
+        // Both frames in one write: the refusal closes the socket, and a later piece of a split
+        // write would meet that close as a reset.
+        let frames = format!("{}\n{}\n", auth(json!(1), json!("0".repeat(64))), json!({"id": 2, "method": "ui.inspect"}));
+        c.write_all(frames.as_bytes()).unwrap();
+        let mut read = BufReader::new(c);
+        let mut line = String::new();
+        read.read_line(&mut line).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(line.trim()).unwrap(), json!({"id": 0, "ok": false, "error": AUTH_REQUIRED}));
+        // then the connection ends with nothing more (a reset is an end too)
+        let mut rest = String::new();
+        match read.read_to_string(&mut rest) {
+            Ok(_) => assert!(rest.is_empty(), "{rest}"),
+            Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset, "{e}"),
+        }
         server.join().unwrap();
-        assert_eq!(serde_json::from_str::<Value>(text.trim()).unwrap(), json!({"id": 0, "ok": false, "error": AUTH_REQUIRED}));
         assert!(matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
     }
 
