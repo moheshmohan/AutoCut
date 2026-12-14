@@ -282,6 +282,9 @@ Notes:
   an audio track given as `track` places the sound alone, on that track.
   The clip lands on the frame grid: its start and its end (`time + duration`) each snap to the
   nearest frame.
+  With `"matchSequence": true` (also on `source.insert` and `source.overwrite`), a first clip put
+  in an empty sequence gives it the clip's frame size, frame rate and pixel aspect, in the same
+  undo step; a sequence that already holds clips keeps its settings. Off by default.
 - `sequence.inspect` reports `durationFrames` as the number of frames export renders: a sequence
   that ends partway through a frame counts that frame. Captions that run past the last clip are
   not exported, so they count in `duration` (the timeline's length) but not in `durationFrames`.
