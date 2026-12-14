@@ -243,6 +243,82 @@ fn a_reused_pick_gains_its_google_photos_item_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A Google Photos pick of hundreds of files (`file.import` of 300 paths with `reuse`, as photos
+/// pick does) is one undo step with every file's record, even with the history full: undone once,
+/// every item and its record go and only the oldest step made room; redone, all of it comes back.
+/// Picked again after more sidecars appeared, the records the reuse adds are one step too
+/// (upstream #5794 with the fork's provenance).
+#[test]
+fn an_import_of_300_files_is_one_undo_step_with_its_records() {
+    let dir = tmp_dir("prov-300");
+    let mut s = Session::default();
+    let limit = s.history.limit;
+    for n in 0..limit {
+        s.edit("Rename", |p, _| {
+            p.root.name = format!("R{n}");
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(s.history.undo.len(), limit, "the history is full");
+    let side = |f: &str, i: usize| {
+        std::fs::write(format!("{f}.json"), json!({"googlePhotosId": format!("made-up-item-{i}"), "mimeType": "video/mp4"}).to_string()).unwrap()
+    };
+    let paths: Vec<String> = (0..300)
+        .map(|i| {
+            // every file its own content: `reuse` finds a file by its content too
+            let f = dir.join(format!("pick{i:03}.wav"));
+            std::fs::write(&f, filmcraft_media::wav::write_wav16(&[(i + 1) as f32 / 1000.0; 4800], 1, 48_000)).unwrap();
+            let f = f.to_string_lossy().into_owned();
+            if i % 3 == 0 {
+                side(&f, i);
+            }
+            f
+        })
+        .collect();
+    let before = s.project.clone();
+    let second_oldest = s.history.undo[1].1.clone();
+    let r = s.execute("file.import", json!({"paths": paths, "reuse": true})).unwrap();
+    let items: Vec<ItemId> = r["items"].as_array().unwrap().iter().map(|i| ItemId(i.as_u64().unwrap())).collect();
+    assert_eq!(items.len(), 300, "{}", r["errors"]);
+    assert_eq!(r["reused"], json!([]));
+    assert_eq!(s.history.undo.len(), limit, "one step in, one out");
+    assert_eq!(s.history.undo.last().map(|h| h.0.as_str()), Some("Import"));
+    assert!(std::sync::Arc::ptr_eq(&s.history.undo[0].1, &second_oldest), "only the oldest step made room");
+    let pick = |s: &Session, item: ItemId| record_of(s, item).google_photos.and_then(|g| g.media_item_id);
+    for (i, item) in items.iter().enumerate() {
+        let rec = record_of(&s, *item);
+        assert_eq!(rec.local.and_then(|l| l.imported_from).as_deref(), Some(paths[i].as_str()), "{i}");
+        assert_eq!(pick(&s, *item), (i % 3 == 0).then(|| format!("made-up-item-{i}")), "{i}");
+    }
+    let imported = s.project.clone();
+
+    // undone once: every item and its record go; the edits before it stay
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(*s.project, *before);
+    assert!(items.iter().all(|i| s.project.item(*i).is_none()));
+    assert_eq!(s.project.root.name, format!("R{}", limit - 1));
+    // redone: all of it comes back, records included
+    s.execute("edit.redo", json!({})).unwrap();
+    assert_eq!(*s.project, *imported);
+    assert_eq!(pick(&s, items[3]).as_deref(), Some("made-up-item-3"));
+
+    // picked again once the other sidecars appeared: every item reused, the records they gain one step
+    for (i, f) in paths.iter().enumerate().filter(|(i, _)| i % 3 != 0) {
+        side(f, i);
+    }
+    let steps = s.history.undo.len();
+    let r = s.execute("file.import", json!({"paths": paths, "reuse": true})).unwrap();
+    assert_eq!(r["reused"].as_array().map(Vec::len), Some(300), "{}", r["errors"]);
+    assert_eq!(s.history.undo.len(), steps, "a full history: one step in, one out");
+    assert_eq!(s.history.undo.last().map(|h| h.0.as_str()), Some("Import"));
+    assert!(items.iter().enumerate().all(|(i, item)| pick(&s, *item) == Some(format!("made-up-item-{i}"))));
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(*s.project, *imported, "one undo takes every added record back");
+    assert_eq!(pick(&s, items[1]), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The record of `item`, read.
 fn record_of(s: &Session, item: ItemId) -> Provenance {
     pv::of_item(s.project.item(item).unwrap()).unwrap().unwrap().record

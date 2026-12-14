@@ -433,6 +433,9 @@ pub struct History {
     /// When undo steps were made, undone and redone, oldest first (the last
     /// [`History::LOG_MAX`]; `history.list` `log`, the feedback bundle).
     pub log: Vec<HistoryEvent>,
+    /// Set while [`Session::one_undo_step`] runs: how many undo steps there were before it. The
+    /// first edit after them adds a step, and every later one folds into it.
+    one_step_from: Option<usize>,
 }
 
 /// One entry of [`History::log`].
@@ -1395,11 +1398,14 @@ impl Session {
         let r = f(&mut p, &mut st)?;
         self.refuse_self_nesting(&p)?;
         let old = std::mem::replace(&mut self.project, Arc::new(p));
-        self.history.undo.push((label.to_string(), old));
-        self.trim_history_outside_commands();
+        // in `one_undo_step`, only the project from before its first edit is kept
+        if self.history.one_step_from.is_none_or(|n| self.history.undo.len() <= n) {
+            self.history.undo.push((label.to_string(), old));
+            self.trim_history_outside_commands();
+            self.history.record("edit", label);
+        }
         self.history.redo.clear();
         self.history.merge_key = None;
-        self.history.record("edit", label);
         self.state = st;
         self.drop_stale_gap();
         self.bump();
@@ -1482,6 +1488,32 @@ impl Session {
                 self.history.undo.drain(..excess);
             }
         }
+    }
+
+    /// Run any number of undoable edits as one undo step labelled `label`, for work that can make
+    /// thousands of them (an import of hundreds of files, with their provenance records). Unlike
+    /// [`Session::edit_group`] it keeps one copy of the project, not one per edit, and takes
+    /// nothing back when part of `f` fails. `f` must not undo or revert its own edits: the steps
+    /// between them don't exist.
+    pub(crate) fn one_undo_step<R>(&mut self, label: &str, f: impl FnOnce(&mut Session) -> R) -> R {
+        let (undo, limit, outer) = (self.history.undo.len(), self.history.limit, self.history.one_step_from);
+        // a full history must not drop a step, and so move the new one, while `f` runs
+        self.history.limit = usize::MAX;
+        self.history.one_step_from = outer.or(Some(undo));
+        // a panic must not leave the history in this mode: restore, then let it go on
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        self.history.limit = limit;
+        self.history.one_step_from = outer;
+        // (an outer `one_undo_step` names the step it holds itself)
+        if outer.is_none()
+            && let Some(step) = self.history.undo.get_mut(undo)
+        {
+            step.0 = label.to_string();
+            self.history.record("group", label);
+        }
+        // past the limit, the oldest steps go when the outermost command ends
+        self.trim_history_outside_commands();
+        r.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
 
     /// Where the undo history stands now, for [`Session::revert_to`].

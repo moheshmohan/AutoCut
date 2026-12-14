@@ -1009,6 +1009,169 @@ fn import_source(
     Ok(id)
 }
 
+/// The undo step of an import of `paths`.
+pub(crate) fn import_label(paths: &[String]) -> String {
+    match paths {
+        [path] => format!("Import {}", std::path::Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy())),
+        _ => "Import".into(),
+    }
+}
+
+/// `file.import`'s work on `paths` (`reuse`: see [`already_imported`]), with the provenance
+/// records, proxies, ingest and transcription they start. Runs inside the import's one undo step.
+fn import_paths(
+    s: &mut Session,
+    paths: Vec<String>,
+    bin: Option<filmcraft_project::BinId>,
+    as_sequence: bool,
+    image_rate: Option<FrameRate>,
+    reuse: bool,
+) -> Result<Value> {
+    let mut ids = Vec::new();
+    let mut errors = Vec::new();
+    let mut sequences = Vec::new();
+    let mut reports = Vec::new();
+    let mut image_sequences = Vec::new();
+    // Image Sequence: each path is the first frame of a numbered still sequence. With
+    // Settings ▸ Media ▸ Import image sequences on, a single numbered still is detected.
+    let detect = !as_sequence && s.prefs.media.import_image_sequences && paths.len() == 1;
+    let mut reused: Vec<u64> = Vec::new();
+    for path in paths {
+        // A project file merges into this one (its bins, items and sequences), even when
+        // image sequences or reuse are asked for (upstream #4281).
+        if crate::project_import::is_project_file(&path) {
+            match crate::project_import::import(s, &path, bin) {
+                Ok(r) => {
+                    sequences.extend(r["sequences"].as_array().cloned().unwrap_or_default());
+                    reports.push(r);
+                }
+                Err(e) => errors.push(e.to_string()),
+            }
+            continue;
+        }
+        if reuse
+            && !as_sequence
+            && let Some(id) = already_imported(s, &path)
+        {
+            // a Google Photos pick imported before this was recorded gains its media
+            // item now (a step of its own only when the record changes)
+            if let Some(g) = crate::provenance::picker_sidecar(&path) {
+                let mut rec = filmcraft_project::provenance::Provenance::new(filmcraft_project::provenance::Origin::GooglePhotos);
+                rec.google_photos = Some(g);
+                let name = std::path::Path::new(&path).file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                crate::provenance::record_step(s, &format!("Import {name}"), id, rec);
+            }
+            // (a path given twice in one call is one item)
+            if !ids.contains(&id.0) {
+                ids.push(id.0);
+                reused.push(id.0);
+            }
+            continue;
+        }
+        if as_sequence || (detect && detect_image_sequence(s, &path)) {
+            let imported = match image_rate {
+                Some(rate) => import_image_sequence_at_rate(s, &path, bin, rate),
+                None => import_image_sequence(s, &path, bin),
+            };
+            match imported {
+                Ok((id, frames, missing)) => {
+                    ids.push(id.0);
+                    image_sequences.push(json!({"item": id.0, "frames": frames, "missing": missing}));
+                }
+                Err(e) => errors.push(format!("{path}: {e}")),
+            }
+            continue;
+        }
+        // Media files through the host's reader (no whole-file read) when it has one.
+        let streamed = filmcraft_media::is_importable(std::path::Path::new(&path)) && s.services.reader(&path).is_some();
+        let read = if streamed { Ok(Vec::new()) } else { s.services.read_file(&path) };
+        match read {
+            Ok(_) if streamed => match import_streamed(s, &path, bin) {
+                Ok(id) => ids.push(id.0),
+                Err(e) => errors.push(format!("{path}: {e}")),
+            },
+            Ok(b) => {
+                if let Some(fmt) = crate::captions::detect(&path, &b) {
+                    match crate::captions::import(s, &path, &b, fmt, None, None) {
+                        Ok(r) => reports.push(r),
+                        Err(e) => errors.push(format!("{path}: {e}")),
+                    }
+                } else if let Some(fmt) = crate::interchange::detect(&path, &b) {
+                    match crate::interchange::import(s, &path, &b, fmt) {
+                        Ok(r) => {
+                            sequences.extend(r["sequences"].as_array().cloned().unwrap_or_default());
+                            reports.push(r);
+                        }
+                        Err(e) => errors.push(format!("{path}: {e}")),
+                    }
+                } else {
+                    match import_bytes(s, &path, b.into(), bin) {
+                        Ok(id) => ids.push(id.0),
+                        Err(e) => errors.push(format!("{path}: {e}")),
+                    }
+                }
+            }
+            Err(e) => errors.push(format!("{path}: {e}")),
+        }
+    }
+    if ids.is_empty() && sequences.is_empty() && reports.is_empty() && !errors.is_empty() {
+        return Err(EngineError::Other(errors.join("; ")));
+    }
+    // Project Settings ▸ Ingest: copy / transcode / create proxies
+    // (image sequences are many files: ingest copies and transcodes single files only)
+    // (items reused rather than imported were ingested and transcribed when they came in)
+    let fresh: Vec<u64> = ids.iter().copied().filter(|i| !reused.contains(i)).collect();
+    let item_ids: Vec<ItemId> = fresh.iter().filter(|i| !image_sequences.iter().any(|q| q["item"].as_u64() == Some(**i))).map(|i| ItemId(*i)).collect();
+    // Settings ▸ Media Analysis & Transcription ▸ Automatically transcribe clips
+    let ma = &s.prefs.media_analysis;
+    if ma.auto_transcribe && ma.auto_transcribe_scope == "allImported" && !fresh.is_empty() {
+        let audio: Vec<u64> = fresh.iter().copied().filter(|i| s.project.item(ItemId(*i)).is_some_and(|it| it.has_audio())).collect();
+        if !audio.is_empty() {
+            // without speech-to-text the setting can't act: say so instead of importing
+            // silently untranscribed (#89)
+            let r = crate::transcript::can_transcribe(s).map_err(EngineError::Other).and_then(|()| s.execute("transcript.generate", json!({"items": audio})));
+            if let Err(e) = r {
+                errors.push(format!("transcription: {e}"));
+            }
+        }
+    }
+    // an Insta360 recording's own low-resolution copy (`.lrv`) beside it: its proxy, which
+    // the 360° analyses read instead of the full-size lenses
+    let camera_proxies = crate::insta360::attach_camera_proxies(s, &item_ids);
+    let ingest = match crate::proxies::ingest(s, &item_ids) {
+        Ok(v) => v,
+        Err(e) => {
+            errors.push(format!("ingest: {e}"));
+            Value::Null
+        }
+    };
+    let mut out = if !ingest.is_null() {
+        json!({"items": ids, "sequences": sequences, "documents": reports, "errors": errors, "ingest": ingest})
+    } else if reports.is_empty() {
+        json!({"items": ids, "errors": errors})
+    } else {
+        json!({"items": ids, "sequences": sequences, "documents": reports, "errors": errors})
+    };
+    if !image_sequences.is_empty() {
+        out["imageSequences"] = json!(image_sequences);
+    }
+    if reuse {
+        out["reused"] = json!(reused);
+    }
+    if !camera_proxies.is_empty() {
+        out["proxies"] = json!(camera_proxies);
+    }
+    // Newly imported files may resolve paths the project already listed as offline
+    // (issue #110): rebuild s.offline.missing so the "Media missing" badge clears, and drop
+    // the cached slate of every item that came back so the monitors show the file again.
+    let was_missing = s.offline.missing.clone();
+    crate::relink::refresh(s);
+    for item in was_missing.iter().filter(|i| !s.offline.missing.contains(i)) {
+        s.media.remove(*item);
+    }
+    Ok(out)
+}
+
 fn new_generator(s: &mut Session, g: Generator, name: &str, label: Label, p: &Value) -> Result<Value> {
     let st = s.active_sequence().map(|q| q.settings.clone()).unwrap_or_default();
     let w = u64_p(p, "width").map(|v| v as u32).unwrap_or(st.width);
@@ -1686,151 +1849,10 @@ fn build() -> Vec<CommandSpec> {
                 let name = s.project.name.clone();
                 s.execute("file.newProject", json!({ "name": name }))?;
             }
-            let mut ids = Vec::new();
-            let mut errors = Vec::new();
-            let mut sequences = Vec::new();
-            let mut reports = Vec::new();
-            let mut image_sequences = Vec::new();
-            // Image Sequence: each path is the first frame of a numbered still sequence. With
-            // Settings ▸ Media ▸ Import image sequences on, a single numbered still is detected.
-            let detect = !as_sequence && s.prefs.media.import_image_sequences && paths.len() == 1;
-            let mut reused: Vec<u64> = Vec::new();
-            for path in paths {
-                // A project file merges into this one (its bins, items and sequences), even when
-                // image sequences or reuse are asked for (upstream #4281).
-                if crate::project_import::is_project_file(&path) {
-                    match crate::project_import::import(s, &path, bin) {
-                        Ok(r) => {
-                            sequences.extend(r["sequences"].as_array().cloned().unwrap_or_default());
-                            reports.push(r);
-                        }
-                        Err(e) => errors.push(e.to_string()),
-                    }
-                    continue;
-                }
-                if reuse
-                    && !as_sequence
-                    && let Some(id) = already_imported(s, &path)
-                {
-                    // a Google Photos pick imported before this was recorded gains its media
-                    // item now (a step of its own only when the record changes)
-                    if let Some(g) = crate::provenance::picker_sidecar(&path) {
-                        let mut rec = filmcraft_project::provenance::Provenance::new(filmcraft_project::provenance::Origin::GooglePhotos);
-                        rec.google_photos = Some(g);
-                        let name = std::path::Path::new(&path).file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
-                        crate::provenance::record_step(s, &format!("Import {name}"), id, rec);
-                    }
-                    // (a path given twice in one call is one item)
-                    if !ids.contains(&id.0) {
-                        ids.push(id.0);
-                        reused.push(id.0);
-                    }
-                    continue;
-                }
-                if as_sequence || (detect && detect_image_sequence(s, &path)) {
-                    let imported = match image_rate {
-                        Some(rate) => import_image_sequence_at_rate(s, &path, bin, rate),
-                        None => import_image_sequence(s, &path, bin),
-                    };
-                    match imported {
-                        Ok((id, frames, missing)) => {
-                            ids.push(id.0);
-                            image_sequences.push(json!({"item": id.0, "frames": frames, "missing": missing}));
-                        }
-                        Err(e) => errors.push(format!("{path}: {e}")),
-                    }
-                    continue;
-                }
-                // Media files through the host's reader (no whole-file read) when it has one.
-                let streamed = filmcraft_media::is_importable(std::path::Path::new(&path)) && s.services.reader(&path).is_some();
-                let read = if streamed { Ok(Vec::new()) } else { s.services.read_file(&path) };
-                match read {
-                    Ok(_) if streamed => match import_streamed(s, &path, bin) {
-                        Ok(id) => ids.push(id.0),
-                        Err(e) => errors.push(format!("{path}: {e}")),
-                    },
-                    Ok(b) => {
-                        if let Some(fmt) = crate::captions::detect(&path, &b) {
-                            match crate::captions::import(s, &path, &b, fmt, None, None) {
-                                Ok(r) => reports.push(r),
-                                Err(e) => errors.push(format!("{path}: {e}")),
-                            }
-                        } else if let Some(fmt) = crate::interchange::detect(&path, &b) {
-                            match crate::interchange::import(s, &path, &b, fmt) {
-                                Ok(r) => {
-                                    sequences.extend(r["sequences"].as_array().cloned().unwrap_or_default());
-                                    reports.push(r);
-                                }
-                                Err(e) => errors.push(format!("{path}: {e}")),
-                            }
-                        } else {
-                            match import_bytes(s, &path, b.into(), bin) {
-                                Ok(id) => ids.push(id.0),
-                                Err(e) => errors.push(format!("{path}: {e}")),
-                            }
-                        }
-                    }
-                    Err(e) => errors.push(format!("{path}: {e}")),
-                }
-            }
-            if ids.is_empty() && sequences.is_empty() && reports.is_empty() && !errors.is_empty() {
-                return Err(EngineError::Other(errors.join("; ")));
-            }
-            // Project Settings ▸ Ingest: copy / transcode / create proxies
-            // (image sequences are many files: ingest copies and transcodes single files only)
-            // (items reused rather than imported were ingested and transcribed when they came in)
-            let fresh: Vec<u64> = ids.iter().copied().filter(|i| !reused.contains(i)).collect();
-            let item_ids: Vec<ItemId> = fresh.iter().filter(|i| !image_sequences.iter().any(|q| q["item"].as_u64() == Some(**i))).map(|i| ItemId(*i)).collect();
-            // Settings ▸ Media Analysis & Transcription ▸ Automatically transcribe clips
-            let ma = &s.prefs.media_analysis;
-            if ma.auto_transcribe && ma.auto_transcribe_scope == "allImported" && !fresh.is_empty() {
-                let audio: Vec<u64> = fresh.iter().copied().filter(|i| s.project.item(ItemId(*i)).is_some_and(|it| it.has_audio())).collect();
-                if !audio.is_empty() {
-                    // without speech-to-text the setting can't act: say so instead of importing
-                    // silently untranscribed (#89)
-                    let r = crate::transcript::can_transcribe(s)
-                        .map_err(EngineError::Other)
-                        .and_then(|()| s.execute("transcript.generate", json!({"items": audio})));
-                    if let Err(e) = r {
-                        errors.push(format!("transcription: {e}"));
-                    }
-                }
-            }
-            // an Insta360 recording's own low-resolution copy (`.lrv`) beside it: its proxy, which
-            // the 360° analyses read instead of the full-size lenses
-            let camera_proxies = crate::insta360::attach_camera_proxies(s, &item_ids);
-            let ingest = match crate::proxies::ingest(s, &item_ids) {
-                Ok(v) => v,
-                Err(e) => {
-                    errors.push(format!("ingest: {e}"));
-                    Value::Null
-                }
-            };
-            let mut out = if !ingest.is_null() {
-                json!({"items": ids, "sequences": sequences, "documents": reports, "errors": errors, "ingest": ingest})
-            } else if reports.is_empty() {
-                json!({"items": ids, "errors": errors})
-            } else {
-                json!({"items": ids, "sequences": sequences, "documents": reports, "errors": errors})
-            };
-            if !image_sequences.is_empty() {
-                out["imageSequences"] = json!(image_sequences);
-            }
-            if reuse {
-                out["reused"] = json!(reused);
-            }
-            if !camera_proxies.is_empty() {
-                out["proxies"] = json!(camera_proxies);
-            }
-            // Newly imported files may resolve paths the project already listed as offline
-            // (issue #110): rebuild s.offline.missing so the "Media missing" badge clears, and drop
-            // the cached slate of every item that came back so the monitors show the file again.
-            let was_missing = s.offline.missing.clone();
-            crate::relink::refresh(s);
-            for item in was_missing.iter().filter(|i| !s.offline.missing.contains(i)) {
-                s.media.remove(*item);
-            }
-            Ok(out)
+            // one undo step for all of it, however many files (a Google Photos pick of hundreds
+            // would otherwise fill the history), with their records, proxies and documents
+            let label = import_label(&paths);
+            s.one_undo_step(&label, |s| import_paths(s, paths, bin, as_sequence, image_rate, reuse))
         }),
         cmd!(
             "file.exportInterchange",

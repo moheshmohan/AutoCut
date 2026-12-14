@@ -284,6 +284,11 @@ with `{path, bin?, fps?}`. The MCP shortcut is `media_import` with
 `{paths, bin?, image_sequence: true, fps?}`. Use a numeric `fps` from 1 to 240 for a known
 render rate. Omit it to use the Media preference.
 
+One `file.import` (or `media_import`, `mediaBrowser.import`) is one undo step however many
+files or folders it takes, with their provenance records, proxies and documents: a pick of
+hundreds of Google Photos items no longer fills the history, and one `edit.undo` takes all of it
+back. A file that fails is listed in `errors`; the others stay imported in that step.
+
 **Feedback bundles.** `app.feedbackBundle {path?, qaReport?}` (MCP `feedback_bundle`,
 `filmcraft-cli feedback [folder]`, Help ▸ Save Feedback Bundle…) writes one folder to diagnose a
 problem from: `README.txt`, `manifest.json` (app version, build, OS, every file, what was cut or
