@@ -247,6 +247,30 @@ fn media_import_params(p: MediaImportParams) -> Value {
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct SequenceInspectParams {
+    /// Start of the window to read (optional): ticks, or a time object such as `{"seconds": n}`,
+    /// `{"frame": n}` or `{"timecode": "…"}`. Only the clips, transitions and markers touching the
+    /// window are listed; every track still is. Without `from` and `to`, the whole sequence.
+    #[serde(default)]
+    pub from: Option<Value>,
+    /// End of the window (optional, exclusive), in the same forms as `from`; an open end reaches
+    /// the end of the sequence.
+    #[serde(default)]
+    pub to: Option<Value>,
+}
+
+/// `sequence.inspect` params for a `sequence_inspect` call: the window, when one is given.
+fn sequence_inspect_params(p: SequenceInspectParams) -> Value {
+    let mut params = json!({});
+    for (key, v) in [("from", p.from), ("to", p.to)] {
+        if let Some(v) = v.filter(|v| !v.is_null()) {
+            params[key] = v;
+        }
+    }
+    params
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ElementsParams {
     /// Only element ids starting with this prefix (e.g. `timeline.clip.`).
     #[serde(default)]
@@ -2288,11 +2312,11 @@ impl FilmcraftMcp {
 
     #[tool(
         title = "Inspect the active sequence",
-        description = "The active sequence as JSON: settings, tracks, clips (ids, start/duration in ticks and frames, effects), transitions, markers, in/out, playhead, selection. 254016000000 ticks = 1 second.",
+        description = "The active sequence as JSON: settings, tracks, clips (ids, start/duration in ticks and frames, effects), transitions, markers, in/out, playhead, selection. 254016000000 ticks = 1 second. On a long sequence pass `from` / `to` (ticks or {\"seconds\": n}, {\"frame\": n}, {\"timecode\": \"…\"}) to read one stretch at a time: only the clips, transitions and markers touching that window are listed.",
         annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
-    async fn sequence_inspect(&self) -> Result<CallToolResult, McpError> {
-        wrap(self.run("sequence.inspect", json!({})).await)
+    async fn sequence_inspect(&self, Parameters(p): Parameters<SequenceInspectParams>) -> Result<CallToolResult, McpError> {
+        wrap(self.run("sequence.inspect", sequence_inspect_params(p)).await)
     }
 
     #[tool(
@@ -4102,6 +4126,64 @@ mod tests {
         let mut s = Session::default();
         s.execute("file.openDemoProject", json!({})).unwrap();
         s
+    }
+
+    /// `sequence_inspect` takes an optional `from` / `to` window (#5010): without one the whole
+    /// sequence comes back as before; with one, only the clips touching it, every track listed; a
+    /// backwards window is an error result.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sequence_inspect_tool_reads_a_window() {
+        let s = demo();
+        let q = s.active_sequence().unwrap().clone();
+        let middle = &q.video_tracks[0].items[1];
+        let (from, to) = (middle.start.0, middle.end().0);
+        let clips = |v: &Value| -> Vec<u64> {
+            ["video", "audio"]
+                .iter()
+                .flat_map(|k| v[*k].as_array().unwrap().iter())
+                .flat_map(|t| t["items"].as_array().unwrap().iter())
+                .map(|i| i["clip"].as_u64().unwrap())
+                .collect()
+        };
+        let all: Vec<u64> = q.video_tracks.iter().chain(&q.audio_tracks).flat_map(|t| &t.items).map(|i| i.id.0).collect();
+        let touching: Vec<u64> =
+            q.video_tracks.iter().chain(&q.audio_tracks).flat_map(|t| &t.items).filter(|i| i.start.0 < to && i.end().0 > from).map(|i| i.id.0).collect();
+        let mut c = Client::start(s);
+        c.init().await;
+        let def = c.ask(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).await["result"]["tools"]
+            .as_array()
+            .cloned()
+            .unwrap()
+            .into_iter()
+            .find(|t| t["name"] == "sequence_inspect")
+            .unwrap();
+        for key in ["from", "to"] {
+            assert!(def["inputSchema"]["properties"].get(key).is_some(), "{def}");
+        }
+        let whole = tool_json(&c.call(2, "sequence_inspect", json!({})).await);
+        assert_eq!(clips(&whole), all);
+        assert!(whole["window"].is_null(), "{whole}");
+        let part = tool_json(&c.call(3, "sequence_inspect", json!({"from": from, "to": to})).await);
+        assert_eq!(clips(&part), touching, "{part}");
+        assert!(touching.len() < all.len());
+        assert_eq!(part["window"], json!({"from": from, "to": to}));
+        assert_eq!(part["video"].as_array().map(Vec::len), Some(q.video_tracks.len()), "every track stays listed");
+        let secs = from as f64 / filmcraft_time::TICKS_PER_SECOND as f64;
+        let open = tool_json(&c.call(4, "sequence_inspect", json!({"from": {"seconds": secs}})).await);
+        assert!(open["window"]["from"].as_i64().is_some_and(|t| t.abs_diff(from) <= 1), "{open}");
+        let bad = c.call(5, "sequence_inspect", json!({"from": to, "to": from})).await;
+        assert_eq!(bad["result"]["isError"], true, "{bad}");
+    }
+
+    /// The window goes to `sequence.inspect` only when given; null means no bound.
+    #[test]
+    fn sequence_inspect_params_pass_the_window() {
+        let p: SequenceInspectParams = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(sequence_inspect_params(p), json!({}));
+        let p: SequenceInspectParams = serde_json::from_value(json!({"from": 5, "to": {"seconds": 2.0}})).unwrap();
+        assert_eq!(sequence_inspect_params(p), json!({"from": 5, "to": {"seconds": 2.0}}));
+        let p: SequenceInspectParams = serde_json::from_value(json!({"from": null, "to": 9})).unwrap();
+        assert_eq!(sequence_inspect_params(p), json!({"to": 9}));
     }
 
     /// Every listed tool has a title and the four hints, and the core tools are listed.

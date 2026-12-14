@@ -87,7 +87,7 @@ claude mcp add filmcraft -- filmcraft-cli mcp
 | `doc_inspect` | both | the project tree and the active sequence in one call (`project_inspect` + `sequence_inspect`) |
 | `render_preview` | both | same as `render_frame` |
 | `project_inspect` | both | bins and items with ids, types, durations; active sequence |
-| `sequence_inspect` | both | the active sequence: tracks, clips (`start` / `end` and `sourceIn` / `sourceOut` in ticks, frames, `speed`, `reverse`: the clip plays its `sourceIn` to `sourceOut` stretch backward, `maintainPitch`: its sound keeps its pitch at that speed, `gainDb`), effects, transitions, markers (name and `comment`), playhead, selection |
+| `sequence_inspect` | both | the active sequence: tracks, clips (`start` / `end` and `sourceIn` / `sourceOut` in ticks, frames, `speed`, `reverse`: the clip plays its `sourceIn` to `sourceOut` stretch backward, `maintainPitch`: its sound keeps its pitch at that speed, `gainDb`), effects, transitions, markers (name and `comment`), playhead, selection; optional `from` / `to` window (below) |
 | `media_import` | both | import files by absolute path (`paths`, an array; optional `bin`, `image_sequence`); with `image_sequence: true`, `fps` sets the numbered stills' source rate |
 | `render_frame` | both | PNG of the program frame at `seconds` (headless renders; bridge screenshots the Program monitor). Read-only: the playhead and selection are left as they were. Parallel calls through one MCP bridge take turns so each returns its own frame |
 | `ui_inspect` | bridge | UI state: tool, workspace, panels, zoom, playback, fps |
@@ -124,6 +124,12 @@ claude mcp add filmcraft -- filmcraft-cli mcp
 Typical loop: `project_inspect` / `sequence_inspect` → get ids → `command_run` → `render_frame` or
 `ui_screenshot` → look at the result → `edit.undo` if it's wrong. When something goes wrong that
 you cannot explain, `feedback_bundle` and read its files.
+
+On a long sequence, read one stretch at a time: `sequence_inspect` (or `command_run`
+`sequence.inspect`) with `from` / `to` (ticks, or `{"seconds": n}`, `{"frame": n}`,
+`{"timecode": "…"}`; `to` is exclusive, and an open end reaches the start or end of the sequence)
+lists only the clips, transitions and markers that touch that window, and reports it as `window`;
+every track is still listed. Without `from` and `to` the whole sequence comes back as before.
 
 ### Conventions
 

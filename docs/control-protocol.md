@@ -274,6 +274,11 @@ or `--bridge 127.0.0.1:9877` to drive the running app. Tools: `command_list`, `c
 [agents.md](agents.md#tools)); resources `filmcraft://document` and `filmcraft://commands`.
 `.mcp.json` registers both.
 
+`sequence_inspect` (and `sequence.inspect` through `command_run` or `engine.execute`) takes an
+optional `{from?, to?}` window, in ticks or a time object (`{"seconds": n}`, `{"frame": n}`,
+`{"timecode": "…"}`): only the clips, transitions and markers touching it are listed (every track
+still is) and the answer carries it as `window`; without one, the whole sequence as before.
+
 For numbered stills, `command_run` or `engine.execute` accepts `file.importImageSequence`
 with `{path, bin?, fps?}`. The MCP shortcut is `media_import` with
 `{paths, bin?, image_sequence: true, fps?}`. Use a numeric `fps` from 1 to 240 for a known

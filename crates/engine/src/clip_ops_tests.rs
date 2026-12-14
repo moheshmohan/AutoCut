@@ -678,7 +678,7 @@ fn maintain_pitch_rides_with_the_speed_and_undoes() {
     s.execute("clip.speedDuration", json!({"speed": 200.0, "maintainPitch": true})).unwrap();
     let seq = s.state.active_sequence.unwrap();
     let q = s.active_sequence().unwrap();
-    let inspected = crate::commands::inspect_sequence(&s, seq, q);
+    let inspected = crate::commands::inspect_sequence(&s, seq, q, None);
     let items: Vec<&serde_json::Value> = inspected["audio"]
         .as_array()
         .into_iter()
