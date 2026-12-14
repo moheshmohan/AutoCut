@@ -1,5 +1,7 @@
-//! Audio mixed ahead (`play_ahead`): driven by a wall-clock device. Its own test binary, because one
-//! test panics a mixer on purpose and the crash hook's tests read the process-wide last panic.
+//! Audio mixed ahead (`play_ahead`): driven by a wall-clock device. Its own test binary, not a
+//! module of `it/`: its device keeps time on the wall clock, which the UI tests' busy threads would
+//! disturb, and one test panics a mixer on purpose while the crash hook's tests read the
+//! process-wide last panic.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

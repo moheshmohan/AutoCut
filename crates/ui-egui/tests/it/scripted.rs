@@ -453,7 +453,7 @@ impl Driver {
 }
 
 /// Renders the Trim Monitor and the Keyboard Shortcuts dialog to PNGs for visual review (needs a
-/// GPU): `cargo test -p filmcraft-ui-egui --test scripted -- --ignored screenshots`.
+/// GPU): `cargo test -p filmcraft-ui-egui --test it scripted::screenshots -- --ignored`.
 #[test]
 #[ignore]
 fn screenshots() {

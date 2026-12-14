@@ -155,7 +155,7 @@ fn movie_4k(codec: &str, gop: u32) -> Option<std::path::PathBuf> {
 /// point is selected and after a burst of roll steps (one per refresh, as holding a trim key
 /// does), and how many frame jobs finished (a cancelled one too), and were cancelled or dropped
 /// before starting, meanwhile. Prints the numbers:
-/// `cargo test --release -p filmcraft-ui-egui --test trim_monitor_frames_ui perf_ -- --ignored --nocapture`
+/// `cargo test --release -p filmcraft-ui-egui --test it trim_monitor_frames_ui::perf_ -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn perf_trim_monitor_4k_through_edit() {

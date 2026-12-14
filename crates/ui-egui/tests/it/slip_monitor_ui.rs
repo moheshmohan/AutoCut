@@ -371,7 +371,7 @@ fn slip_and_trim_tools_still_edit_after_a_slip() {
 }
 
 /// Screenshots of the Slip Monitor mid-drag, for looking at (needs a GPU):
-/// `cargo test -p filmcraft-ui-egui --test slip_monitor_ui -- --ignored --nocapture`
+/// `cargo test -p filmcraft-ui-egui --test it slip_monitor_ui::slip_monitor_screenshots -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn slip_monitor_screenshots() {
@@ -431,7 +431,7 @@ fn movie_4k(codec: &str, gop: u32) -> Option<std::path::PathBuf> {
 /// pointer slips a clip fast (decoding is off the UI thread, so it stays a display refresh),
 /// the frame jobs waiting, and how long after the pointer stops the exact In and Out frames are
 /// on screen. Prints the numbers:
-/// `cargo test --release -p filmcraft-ui-egui --test slip_monitor_ui perf_ -- --ignored --nocapture`
+/// `cargo test --release -p filmcraft-ui-egui --test it slip_monitor_ui::perf_ -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn perf_slip_monitor_4k_long_gop() {

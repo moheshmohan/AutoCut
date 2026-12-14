@@ -1,6 +1,11 @@
 //! Robustness: a panic while decoding/rendering a frame must not kill the frame worker (the
 //! monitors would stay blank), and a panic in the UI pass must not close the app (losing unsaved
 //! work) — it shows an error window and the session carries on.
+//!
+//! Its own test binary, not a module of `it/`: fault injection (`inject_job_panics`) is
+//! process-wide, so the frame workers of other modules' tests would take the injected panics (and
+//! show blank monitors), and these tests install the crash hook and read its process-wide last
+//! panic, which another test's panic would replace.
 
 use std::sync::mpsc::{Sender, channel};
 

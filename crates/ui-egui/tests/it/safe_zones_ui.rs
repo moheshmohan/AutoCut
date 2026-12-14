@@ -155,7 +155,7 @@ fn safe_zones_toggle_from_the_wrench_menu_the_view_menu_the_engine_and_ui_set() 
 ///
 /// ```text
 /// FILMCRAFT_DEMO_PROJECT=$PWD/target/blur-fill-demo/demo.fcproj FILMCRAFT_UI_SHOTS=$PWD/target/blur-fill-demo \
-///   cargo test -p filmcraft-ui-egui --test safe_zones_ui -- --ignored
+///   cargo test -p filmcraft-ui-egui --test it safe_zones_ui:: -- --ignored
 /// ```
 #[test]
 #[ignore = "needs the demo project: run it by hand"]
