@@ -75,10 +75,27 @@ mod tests {
             files += 1;
             let text = std::fs::read_to_string(&path).unwrap();
             for word in &forbidden {
-                assert!(!text.contains(word.as_str()), "{} mentions `{word}`", path.display());
+                assert!(!mentions(&text, word), "{} mentions `{word}`", path.display());
             }
         }
         assert!(files >= 9, "the models' files: {files}");
+    }
+
+    /// `word` appears where a name starts, not inside a longer one: "Reframe" and this crate's
+    /// own name don't count, while the toolkit's paths and its `_extras` crate do.
+    fn mentions(text: &str, word: &str) -> bool {
+        text.match_indices(word).any(|(at, _)| text[..at].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_')))
+    }
+
+    #[test]
+    fn a_name_inside_a_longer_one_is_not_a_mention() {
+        let toolkit = ["e", "frame"].concat();
+        assert!(!mentions("Auto Reframe and reframe360", &toolkit));
+        assert!(mentions(&format!("use {toolkit}::App;"), &toolkit));
+        assert!(mentions(&format!("({toolkit}_extras"), &toolkit));
+        let ui = ["e", "gui"].concat();
+        assert!(!mentions(&format!("filmcraft_ui_{ui}::models"), &ui));
+        assert!(mentions(&format!("{ui}::Ui"), &ui));
     }
 
     #[test]
