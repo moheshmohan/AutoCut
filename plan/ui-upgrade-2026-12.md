@@ -155,10 +155,12 @@ Ids AV400–AV449 are reserved for this plan.
   - Under C the models move across as they are; under A the panels just get easier to test.
 - [ ] **AV404 i18n gaps.** `generate.rs` and `generate_audio.rs` have no `tl!` (English only); `showcase.rs` has 7. Put
   every AutoCut string through the catalogs, so the 905+ keys union into upstream's TSVs mechanically later.
-- [ ] **AV405 Engine API catch-up, the non-UI half.** Of the 40–50 engine items upstream's UI expects (`JobKind`,
+- [x] **AV405 Engine API catch-up, the non-UI half.** Of the 40–50 engine items upstream's UI expects (`JobKind`,
   `Session::set_agent_settings`, `autosave::Integrations`, `previews::MixOutput`, `export::Report`,
   `render::plan::DeviceCaps`, `MediaPool::picture_key`, `commands::clip_mismatch`, …), port the ones that are useful
   on their own, through the normal upstream syncs. List the rest for U3.
+  - Done 14 December: the list, what was ported and what waits for U3 (with reasons) are in
+    [ui-upgrade-engine-api.md](ui-upgrade-engine-api.md).
 
 ### Phase U1: wait for a stable point (calendar, not work)
 
@@ -181,7 +183,8 @@ Ids AV400–AV449 are reserved for this plan.
 
 ### Phase U3: engine and app catch-up (after a "go")
 
-- [ ] **AV411–AV420.** The remaining engine items from AV405, the app wiring and the dependency switch:
+- [ ] **AV411–AV420.** The remaining engine items from AV405 (group b of
+  [ui-upgrade-engine-api.md](ui-upgrade-engine-api.md)), the app wiring and the dependency switch:
   - the `craft` facade and the forks, behind the user's OK (UI4);
   - AutoCut's services in upstream's `main.rs`;
   - the control token file next to the agent link (UI5);
