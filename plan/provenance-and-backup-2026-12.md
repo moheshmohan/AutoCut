@@ -131,9 +131,10 @@ step as the import or generation. Each entry point calls it:
 
   It reports per item what it found and how sure it is. It writes only with `write: true`, as
   one undo step.
-- `provenance.atRisk {sequence?}` lists items used by a sequence that have a missing file, no
-  replayable recipe, no source pointer and no backup. These are the ones a cleanup would lose
-  for good.
+- `provenance.atRisk {sequence?}` lists items used by a sequence that have no replayable recipe,
+  no source pointer and no backup, whether or not their file is still there: nothing could bring
+  them back. These are the ones a cleanup would lose for good. Items already missing are flagged
+  `missing` and counted as `lost`.
 - `delivery.preflight` gets a `provenance` check at the Reflex tier: a warning, not a block
   (decision D7). A final sequence that uses at-risk items is named in the report.
 - The storage-cleanup runbook in `docs/autocut-agent-guide.md` runs `provenance.atRisk` on
@@ -353,14 +354,27 @@ need models that aren't installed.
   (`provenance.atRisk` on every project before a folder is removed) was not written here, because
   that guide was another session's work in progress.
 
+**Notes for Phase 3 (from Phase 2, 13 December 2026).**
+
+- §1's record format gains the `restored: {method, exact, at, path}` block (AV256).
+- Derived copies live under the source item's `copies` (AV254), not as items of their own, so
+  `backup.run` walks `copies` as well as items whose origin is `generated` or `recorded`.
+- Backup dedupe uses the item's current identity, not the record's `file` block: after an inexact
+  restore the record still describes the original file.
+- AV290 implements `BackupSource::fetch` (record, folder, cancel → the file, and whether it is
+  lossy) and installs it in `Session::provenance.backup`.
+- [ ] **AV333 FrameAtlas loopback client.** Scan, restore and future backup matching ask FrameAtlas
+  through the `AssetCatalog` trait, which nothing installs yet. Write the client for FrameAtlas's
+  loopback MCP (decided 2026-11-22), installed in the app and the CLI, with a fake in tests.
+
 ### Phase 3: back up
 
 - [x] **AV257 Read the app's own uploads** (`crates/gphotos`): `mediaItems:search` by album,
   `mediaItems.get` by id, download `=d` / `=dv` into a fresh folder under the data dir. Hostile
   answers are bounded, as upload is. Tests through `Transport` fakes.
-- [ ] **AV258 Backup packaging.** Audio → MP4 title card (Phase 0 picks the audio codec), stills
-  → PNG, video as is. Descriptions and the local manifest. Tests: the card decodes back to the
-  same length and, for FLAC, the same samples.
+- [ ] **AV258 Backup packaging.** Audio → MP4 title card with AAC 256 kb/s (Phase 0: Google
+  turns FLAC into AAC anyway), stills → PNG, video as is. Descriptions and the local manifest.
+  Tests: the card decodes back to the same length.
 - [ ] **AV259 `backup.run` and `backup.status`.** Album per project, dedupe by fingerprint
   across projects, size estimate and threshold, resume and cancel, a `backup` entry per item;
   the trigger after `publish.run`.
