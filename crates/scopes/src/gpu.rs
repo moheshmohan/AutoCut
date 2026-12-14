@@ -457,12 +457,38 @@ mod tests {
         ]
     }
 
-    fn same_traces(what: &str, gpu: &Waveform, cpu: &Waveform, tol: u64, exact_rgb: bool) {
+    /// What the comparison measured, reported at the end (`--nocapture`).
+    #[derive(Default)]
+    struct Measured {
+        grids: u64,
+        differing: u64,
+        moved: u64,
+        /// The largest share of a signal's samples in another cell, and where.
+        worst: (f64, String),
+        mean_error: f32,
+    }
+
+    impl Measured {
+        fn grid(&mut self, what: &str, m: u64, samples: usize) {
+            self.grids += 1;
+            self.moved += m;
+            if m > 0 {
+                self.differing += 1;
+                let share = m as f64 / samples.max(1) as f64;
+                if share > self.worst.0 {
+                    self.worst = (share, what.to_string());
+                }
+            }
+        }
+    }
+
+    fn same_traces(seen: &mut Measured, what: &str, gpu: &Waveform, cpu: &Waveform, tol: u64, exact_rgb: bool) {
         assert_eq!((gpu.lo, gpu.hi, gpu.per_column), (cpu.lo, cpu.hi, cpu.per_column), "{what}");
         assert_eq!(gpu.traces.len(), cpu.traces.len(), "{what}");
         for (a, b) in gpu.traces.iter().zip(&cpu.traces) {
             assert_eq!((a.name, a.cols, a.rows), (b.name, b.cols, b.rows), "{what}");
             let m = moved(&a.data, &b.data);
+            seen.grid(&format!("{what} {}", a.name), m, a.cols * cpu.per_column);
             assert!(m <= tol, "{what} {}: {m} samples in another cell (tolerance {tol})", a.name);
             if exact_rgb && ["R", "G", "B"].contains(&a.name) {
                 assert!(a.data == b.data, "{what} {}: exact codes land on the CPU's rows", a.name);
@@ -470,13 +496,16 @@ mod tests {
         }
     }
 
-    fn same_vectorscope(what: &str, gpu: &Vectorscope, cpu: &Vectorscope, tol: u64) {
+    fn same_vectorscope(seen: &mut Measured, what: &str, gpu: &Vectorscope, cpu: &Vectorscope, tol: u64, samples: usize) {
         assert_eq!((gpu.size, gpu.extent), (cpu.size, cpu.extent), "{what}");
         let m = moved(&gpu.data, &cpu.data);
+        seen.grid(what, m, samples);
         assert!(m <= tol, "{what}: {m} samples in another cell (tolerance {tol})");
         assert!(u64::from(gpu.samples.abs_diff(cpu.samples)) <= tol, "{what}: {} vs {} samples", gpu.samples, cpu.samples);
         for k in 0..2 {
-            assert!((gpu.mean[k] - cpu.mean[k]).abs() <= 1e-3, "{what}: mean {:?} vs {:?}", gpu.mean, cpu.mean);
+            let e = (gpu.mean[k] - cpu.mean[k]).abs();
+            seen.mean_error = seen.mean_error.max(e);
+            assert!(e <= 1e-3, "{what}: mean {:?} vs {:?}", gpu.mean, cpu.mean);
         }
     }
 
@@ -493,6 +522,7 @@ mod tests {
             eprintln!("no compute pipeline on this device: skipped");
             return;
         };
+        let mut seen = Measured::default();
         for (name, s, exact) in signals() {
             let tol = tolerance(s.len());
             for matrix in [Matrix::Bt601, Matrix::Bt709, Matrix::Bt2020Ncl] {
@@ -502,16 +532,17 @@ mod tests {
                     let exact_rgb = exact && clamp;
                     for kind in WaveformType::ALL {
                         let gpu = g.waveform(&s, kind, &p).expect("the GPU takes it");
-                        same_traces(&what(format!("waveform {kind:?}")), &gpu, &waveform_cpu(&s, kind, &p), tol, exact_rgb);
+                        same_traces(&mut seen, &what(format!("waveform {kind:?}")), &gpu, &waveform_cpu(&s, kind, &p), tol, exact_rgb);
                     }
                     for kind in ParadeType::ALL {
                         let gpu = g.parade(&s, kind, &p).expect("the GPU takes it");
-                        same_traces(&what(format!("parade {kind:?}")), &gpu, &parade_cpu(&s, kind, &p), tol, exact_rgb);
+                        same_traces(&mut seen, &what(format!("parade {kind:?}")), &gpu, &parade_cpu(&s, kind, &p), tol, exact_rgb);
                     }
                     let (gh, ch) = (g.histogram(&s, &p).expect("the GPU takes it"), histogram_cpu(&s, &p));
                     assert_eq!(gh.samples, ch.samples);
                     for (c, a, b) in [("R", &gh.r, &ch.r), ("G", &gh.g, &ch.g), ("B", &gh.b, &ch.b), ("Y", &gh.y, &ch.y)] {
                         let m = moved(a, b);
+                        seen.grid(&what(format!("histogram {c}")), m, s.len());
                         assert!(m <= tol, "{}: {m} samples in another bin", what(format!("histogram {c}")));
                         if exact && c != "Y" {
                             assert!(a == b, "{}: exact codes land in the CPU's bins", what(format!("histogram {c}")));
@@ -522,12 +553,21 @@ mod tests {
                         assert!(u64::from(gh.above[k].abs_diff(ch.above[k])) <= tol, "{}", what(format!("above {k}")));
                     }
                     let yuv = g.vectorscope_yuv(&s, &p).expect("the GPU takes it");
-                    same_vectorscope(&what("vectorscope YUV".into()), &yuv, &vectorscope_yuv_cpu(&s, &p), tol);
+                    same_vectorscope(&mut seen, &what("vectorscope YUV".into()), &yuv, &vectorscope_yuv_cpu(&s, &p), tol, s.len());
                     let hls = g.vectorscope_hls(&s, &p).expect("the GPU takes it");
-                    same_vectorscope(&what("vectorscope HLS".into()), &hls, &vectorscope_hls_cpu(&s, &p), tol);
+                    same_vectorscope(&mut seen, &what("vectorscope HLS".into()), &hls, &vectorscope_hls_cpu(&s, &p), tol, s.len());
                 }
             }
         }
+        eprintln!(
+            "GPU vs CPU: {} grids, {} differ, {} samples in another cell in all; worst {:.4} % of a signal ({}); vectorscope mean within {:e}",
+            seen.grids,
+            seen.differing,
+            seen.moved,
+            seen.worst.0 * 100.0,
+            if seen.worst.1.is_empty() { "none" } else { &seen.worst.1 },
+            seen.mean_error
+        );
     }
 
     /// What the GPU does not take comes back `None` (the CPU computes it): NaN or infinite
