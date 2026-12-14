@@ -14,11 +14,13 @@
 //! - [`review`]: the Program monitor's Comment tool.
 //! - [`motion_track`]: the Program monitor's Track tool (Track Object).
 //! - [`aim360`]: aiming a 360° clip's camera by hand on the Program monitor.
+//! - [`safe_zones`]: the monitors' Platform Safe Zones.
 
 pub mod aim360;
 pub mod generate_audio;
 pub mod motion_track;
 pub mod review;
+pub mod safe_zones;
 pub mod showcase;
 pub mod templates;
 

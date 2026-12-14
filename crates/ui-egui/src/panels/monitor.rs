@@ -304,7 +304,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
         }
         if let Some(p) = mv.safe_zones {
             monitor_view::draw_safe_zones(ui, pic, p);
-            app.auto.add(&format!("{prefix}.safeZones"), pic, monitor_view::platform_label(p));
+            app.auto.add(&format!("{prefix}.safeZones"), pic, crate::models::safe_zones::platform_label(p));
         }
         if display != DisplayMode::Composite && !compare {
             let label = match display {
