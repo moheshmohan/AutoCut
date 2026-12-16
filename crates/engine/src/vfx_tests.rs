@@ -211,6 +211,27 @@ fn light_leaks_reset_keeps_the_look_an_instance_was_made_with() {
     assert_eq!(look(&s), old_look);
 }
 
+/// VR Color Gradients' Point Count takes its zero-based index or its option name and replies with
+/// the index (upstream FilmCraft 65549bbc9, #6336).
+#[test]
+fn vr_point_count_accepts_a_zero_based_index_or_display_name() {
+    let mut s = demo();
+    let clip = s.active_sequence().unwrap().video_tracks[0].items[1].id;
+    s.execute("effects.apply", json!({"clips":[clip.0],"effect":"vr_color_gradients"})).unwrap();
+    for (value, index, count) in [(json!(3), 3, 4), (json!("3"), 2, 3), (json!(0), 0, 1), (json!("8"), 7, 8)] {
+        let reply = s.execute("effects.setParam", json!({"clip":clip.0,"effect":"vr_color_gradients","param":"point_count","value":value})).unwrap();
+        assert_eq!(reply["value"], index);
+        let item = s.active_sequence().unwrap().find_item(clip).unwrap().1;
+        let effect = item.effects.iter().find(|e| e.effect == "vr_color_gradients").unwrap();
+        assert_eq!(effect.vr_gradient_point_count(), count);
+    }
+    // a name that is no option is refused; an index past the options never draws more than eight
+    assert!(s.execute("effects.setParam", json!({"clip":clip.0,"effect":"vr_color_gradients","param":"point_count","value":"9"})).is_err());
+    let _ = s.execute("effects.setParam", json!({"clip":clip.0,"effect":"vr_color_gradients","param":"point_count","value":99}));
+    let item = s.active_sequence().unwrap().find_item(clip).unwrap().1;
+    assert!(item.effects.iter().find(|e| e.effect == "vr_color_gradients").unwrap().vr_gradient_point_count() <= 8);
+}
+
 fn video_effects() -> Vec<&'static filmcraft_project::EffectDef> {
     effect_defs().iter().filter(|d| d.kind == EffectKind::Video && !d.intrinsic && !filmcraft_project::graphic::is_layer_id(d.id)).collect()
 }

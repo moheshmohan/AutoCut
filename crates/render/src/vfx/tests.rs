@@ -1104,6 +1104,44 @@ fn clone_auto_align_and_rounded_crop() {
     assert_eq!(o.get(50, 50)[3], 1.0);
 }
 
+/// Upstream FilmCraft cf594e629 (#6336): VR Color Gradients draws one to eight points. A new
+/// instance has three, as before, and one saved before Point Count existed draws the same three;
+/// one point fills the sphere with its colour; a point beyond the count draws nothing, and its
+/// values are kept for when the count grows again.
+#[test]
+fn vr_gradient_count_preserves_saved_points_and_ignores_hidden_ones() {
+    let id = "vr_color_gradients";
+    let img = picture(96, 48);
+    let draw = |e: &EffectInstance| run(id, e, &img, &cx());
+    let mut e = inst(id);
+    let baseline = draw(&e);
+    assert_eq!(e.param("point_count").unwrap().value, ParamValue::Choice(2));
+    let mut old = e.clone();
+    old.params.retain(|key, _| {
+        matches!(
+            key.as_str(),
+            "frame_layout" | "blend" | "mode" | "opacity" | "c1" | "c2" | "c3" | "p1_lon" | "p1_lat" | "p2_lon" | "p2_lat" | "p3_lon" | "p3_lat"
+        )
+    });
+    assert_eq!(draw(&old).px, baseline.px);
+    set(&mut e, "point_count", ParamValue::Choice(0));
+    set(&mut e, "c1", ParamValue::Color([1., 0., 0., 1.]));
+    assert!(draw(&e).px.as_chunks::<4>().0.iter().all(|p| *p == [1., 0., 0., 1.]));
+    set(&mut e, "point_count", ParamValue::Choice(7));
+    let eight = draw(&e);
+    setf(&mut e, "p8_lon", -42.);
+    setf(&mut e, "p8_lat", 29.);
+    assert!(max_diff(&draw(&e), &eight) > 0.01);
+    set(&mut e, "point_count", ParamValue::Choice(6));
+    let seven = draw(&e);
+    set(&mut e, "c8", ParamValue::Color([0., 1., 0., 1.]));
+    assert_eq!(draw(&e).px, seven.px);
+    let mut saved: EffectInstance = serde_json::from_slice(&serde_json::to_vec(&e).unwrap()).unwrap();
+    set(&mut saved, "point_count", ParamValue::Choice(7));
+    assert!(max_diff(&draw(&saved), &seven) > 0.01);
+    assert_eq!(saved.param("p8_lon").unwrap().value, ParamValue::Float(-42.));
+}
+
 #[test]
 fn vr_rotate_sphere_pans_exactly() {
     let img = picture(64, 32);

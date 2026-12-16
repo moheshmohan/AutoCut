@@ -65,11 +65,13 @@ fn graph_drag_offset(ui: &egui::Ui, response: &egui::Response, previous: egui::V
     }
 }
 
-/// Whether `k` names a keyframe of the clip `it` (its effect, parameter and media time).
+/// Whether `k` names a keyframe of the clip `it` (its effect, parameter and media time) that the
+/// panel shows: a VR Color Gradients point beyond Point Count keeps its keys out of sight.
 fn keyframe_exists(it: &TrackItem, k: &KeyframeRef) -> bool {
     let Some(e) = it.effects.get(k.effect) else { return false };
     let param = match k.mask {
         Some(m) => e.masks.get(m).and_then(|m| m.param(&k.param)),
+        None if e.vr_gradient_point_inactive(&k.param) => None,
         None => e.params.get(&k.param),
     };
     param.is_some_and(|p| p.keyframes.iter().any(|kf| kf.time == k.time))
@@ -85,7 +87,8 @@ pub(crate) fn select_all_keyframes(app: &mut FilmcraftApp) -> bool {
     for (clip, it, _) in selected_clips(app) {
         for (effect, e) in it.effects.iter().enumerate() {
             let key = |param: &str, mask, time| KeyframeRef { clip: clip.0, effect, param: param.to_string(), mask, time };
-            for (param, p) in &e.params {
+            // a VR Color Gradients point beyond its count is hidden: its keys are kept, not selected
+            for (param, p) in e.params.iter().filter(|(param, _)| !e.vr_gradient_point_inactive(param)) {
                 keys.extend(p.keyframes.iter().map(|kf| key(param, None, kf.time)));
             }
             for (m, mask) in e.masks.iter().enumerate() {
@@ -146,7 +149,22 @@ fn selected_clips(app: &FilmcraftApp) -> Vec<(ClipId, TrackItem, TrackKind)> {
         })
         .collect();
     let Some(&(clip, it, kind)) = picked.iter().find(|p| p.2 == TrackKind::Video).or(picked.first()) else { return Vec::new() };
-    let mut out = vec![(clip, it.clone(), kind)];
+    let mut selected = it.clone();
+    // a VR Color Gradients saved before Point Count shows the new controls, as it renders, without
+    // the saved clip being rewritten; the first edit stores the parameter (upstream cf594e629)
+    for e in &mut selected.effects {
+        if e.effect == "vr_color_gradients"
+            && let Some(def) = e.def()
+        {
+            for pd in &def.params {
+                if !e.params.contains_key(pd.id) {
+                    let v = e.missing_value(pd).clone();
+                    e.params.insert(pd.id.to_owned(), filmcraft_project::Param::new(v));
+                }
+            }
+        }
+    }
+    let mut out = vec![(clip, selected, kind)];
     if kind == TrackKind::Video {
         let linked = picked.iter().find(|p| p.2 == TrackKind::Audio && p.1.link.is_some() && p.1.link == it.link).copied().or_else(|| {
             if !app.session.state.linked_selection {
@@ -321,7 +339,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 if crate::panels::audio_fx_editor::has_editor(&e.effect) {
                     custom_setup_row(app, bui, body, &lane, clip, idx, &e.effect);
                 }
-                for pd in &def.params {
+                // a VR Color Gradients point beyond Point Count has no row; its values and keys stay
+                for pd in def.params.iter().filter(|pd| !e.vr_gradient_point_inactive(pd.id)) {
                     param_row(app, bui, body, clip, idx, e, None, pd, mt_now, &mut actions, &lane, &lx, it, &mut keys);
                     if app.ui.expanded_fx.contains(&graph_key(clip, idx, pd.id))
                         && let Some(param) = e.params.get(pd.id)
@@ -670,7 +689,10 @@ pub(crate) fn param_row(
         (ParamKind::Bool, ParamValue::Bool(b)) => {
             let mut v = *b;
             fit_to_row(&mut vui);
-            if vui.checkbox(&mut v, "").changed() {
+            let check = vui.checkbox(&mut v, "");
+            // a switch is agent-drivable like the other controls (Lens Distortion's Fill Alpha…)
+            app.auto.add(&format!("effectControls.{}.{}.checkbox", e.effect, pkey), check.rect, pd.label);
+            if check.changed() {
                 set = Some(json!(v));
             }
         }
@@ -679,13 +701,15 @@ pub(crate) fn param_row(
             fit_to_row(&mut vui);
             // (narrower when the effect list is narrow, so it stays left of the divider)
             let w = vui.available_width().min(130.0);
-            egui::ComboBox::from_id_salt(id).selected_text(opts.get(sel).map_or("", |o| crate::i18n::t(o))).width(w).show_ui(&mut vui, |ui| {
+            let combo = egui::ComboBox::from_id_salt(id).selected_text(opts.get(sel).map_or("", |o| crate::i18n::t(o))).width(w).show_ui(&mut vui, |ui| {
                 for (i, o) in opts.iter().enumerate() {
                     if ui.selectable_value(&mut sel, i, crate::i18n::t(o)).changed() {
                         set = Some(json!(i));
                     }
                 }
             });
+            // a choice is agent-drivable like the other controls (VR Color Gradients' Point Count…)
+            app.auto.add(&format!("effectControls.{}.{}.choice", e.effect, pkey), combo.response.rect, pd.label);
         }
         (ParamKind::Color, ParamValue::Color(c)) => {
             // A colour parameter holds sRGB-encoded components, not linear ones: `ultra_key`

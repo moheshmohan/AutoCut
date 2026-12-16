@@ -24,7 +24,8 @@ pub use depth::{DEPTH_BLUR, PHOTO_3D};
 
 mod vfx;
 pub use vfx::{
-    EASINGS, ECHO_OPERATORS, FRAME_LAYOUTS, LIGHT_IDS, SIMPLE_BLEND, STABILIZER_LEVELS, TRACK_CHOICES, auto_point, stabilizer_level, ultra_key_setting,
+    EASINGS, ECHO_OPERATORS, FRAME_LAYOUTS, LIGHT_IDS, SIMPLE_BLEND, STABILIZER_LEVELS, TRACK_CHOICES, VR_GRADIENT_POINTS, auto_point, stabilizer_level,
+    ultra_key_setting,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

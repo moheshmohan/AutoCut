@@ -123,4 +123,5 @@ mod ui_keyboard_focus;
 mod unlink_ui;
 mod view_ui;
 mod voiceover_ui;
+mod vr_gradient_points_ui;
 mod workspaces_ui;
