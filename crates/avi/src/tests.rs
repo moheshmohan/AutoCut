@@ -29,6 +29,11 @@ fn list(ltype: &[u8; 4], body: &[u8]) -> Vec<u8> {
 }
 
 fn strl(video: bool) -> Vec<u8> {
+    stream_list(video, &[])
+}
+
+/// [`strl`] with `extra` chunks after its own.
+fn stream_list(video: bool, extra: &[u8]) -> Vec<u8> {
     let mut strh = vec![0u8; 56];
     strh[..4].copy_from_slice(if video { b"vids" } else { b"auds" });
     strh[4..8].copy_from_slice(if video { b"MJPG" } else { &[0; 4] });
@@ -59,7 +64,66 @@ fn strl(video: bool) -> Vec<u8> {
     let mut body = chunk(b"strh", &strh);
     body.extend(chunk(b"strf", &strf));
     body.extend(chunk(b"strn", if video { b"Camera\0" } else { b"Mic\0" }));
+    body.extend(extra);
     list(b"strl", &body)
+}
+
+/// A stream's video properties header is its own (the first of its `vprp` chunks), an audio
+/// stream has none, and a read still being fetched is the error so that it can be tried again
+/// (craft-libs b1f826a05, after FilmCraft #5816).
+#[test]
+fn video_properties_belong_to_their_stream_and_can_be_retried() {
+    let mut props = [0; 68];
+    props[20..24].copy_from_slice(&0x0004_0003u32.to_le_bytes());
+    props[24..28].copy_from_slice(&720u32.to_le_bytes());
+    props[28..32].copy_from_slice(&480u32.to_le_bytes());
+    let mut extra = chunk(b"JUNK", &[1, 2, 3]);
+    extra.extend(chunk(b"vprp", &props));
+    extra.extend(chunk(b"vprp", &[0; 32]));
+    let mut hdrl = strl(false);
+    hdrl.extend(strl(true));
+    hdrl.extend(stream_list(true, &extra));
+    let mut riff = b"AVI ".to_vec();
+    riff.extend(list(b"hdrl", &hdrl));
+    riff.extend(list(b"movi", &chunk(b"02dc", &[0; 4])));
+    let file = chunk(b"RIFF", &riff);
+    let at = file.windows(4).position(|w| w == b"vprp").unwrap() as u64 + 8;
+
+    struct Pending<'a>(&'a [u8], u64);
+    impl ByteSource for Pending<'_> {
+        fn len(&self) -> u64 {
+            self.0.len() as u64
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+            if offset == self.1 {
+                assert_eq!(buf.len(), 32);
+                return Err(std::io::ErrorKind::WouldBlock.into());
+            }
+            self.0.read_at(offset, buf)
+        }
+    }
+    let pending = Pending(&file, at);
+    let avi = open(&pending).unwrap();
+    assert_eq!(avi.streams[0].pixel_aspect_ratio(file.as_slice()).unwrap(), None, "an audio stream");
+    assert_eq!(avi.streams[1].pixel_aspect_ratio(file.as_slice()).unwrap(), None, "a video stream without the header");
+    let video = &avi.streams[2];
+    assert_eq!(video.pixel_aspect_ratio(&pending).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(video.pixel_aspect_ratio(file.as_slice()).unwrap(), Some((8, 9)));
+}
+
+/// Each missing or zero frame dimension falls back to the bitmap's, and a ratio that says
+/// nothing or doesn't fit 32 bits is no ratio (never a zero side).
+#[test]
+fn video_properties_fall_back_per_dimension_and_reject_unusable_ratios() {
+    let mut props = [0; 32];
+    props[20..24].copy_from_slice(&0x0010_0009u32.to_le_bytes());
+    props[24..28].copy_from_slice(&720u32.to_le_bytes());
+    assert_eq!(vprp_par(&props[..23], 640, 480), None);
+    assert_eq!(vprp_par(&props[..24], 640, 480), Some((4, 3)));
+    assert_eq!(vprp_par(&props, 640, 480), Some((32, 27)));
+    assert_eq!(vprp_par(&props, 640, 0), None);
+    props[20..24].copy_from_slice(&0xffff_0001u32.to_le_bytes());
+    assert_eq!(vprp_par(&props[..24], 1, u32::MAX), None);
 }
 
 /// A small AVI: 3 video frames (the second a delta, the third odd-sized) and 2 audio chunks,
@@ -425,6 +489,7 @@ fn read_chunk_range_reads_only_the_range_and_refuses_one_outside_the_chunk() {
         chunks: vec![Chunk { offset: 10, size: 50, key: true }],
         keyframes_known: false,
         super_index: Vec::new(),
+        vprp: None,
     };
     let file = AviFile { header: MainHeader::default(), streams: vec![stream], index: IndexSource::Scan };
     assert_eq!(file.read_chunk_range(&data, 0, 0, 5, 3).unwrap(), [15, 16, 17]);

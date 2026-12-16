@@ -271,7 +271,7 @@ file ──► codecs (MP4/MOV, MKV, audio)        demux + decode, GOP-aware see
   thumbnails, playback and export. The engine's `MediaPool` creates one per project item, lazily,
   through registered openers (`codecs::openers()`: MP4/MOV, MKV/WebM, audio files).
 - **Pixel aspect ratio.** Demuxers report it in `VideoStreamInfo::par` (MP4/MOV `pasp`, Matroska
-  display size, MXF aspect ratio, MPEG sequence header / VUI); Interpret Footage's
+  display size, MXF aspect ratio, AVI OpenDML `vprp`, MPEG sequence header / VUI); Interpret Footage's
   `Interpretation::par` overrides it (`clip.interpretFootage {pixelAspect}`), and
   `SequenceSettings::par` is the sequence's. Both go through `project::checked_par` (a zero term
   or more than 8:1 either way = square). `render::motion_matrix` works in square display units,

@@ -151,9 +151,27 @@ pub struct Stream {
     pub keyframes_known: bool,
     /// The OpenDML super index entries (offsets of the `ix##` chunks).
     super_index: Vec<u64>,
+    /// Offset and length (at most 32 bytes) of the stream's first OpenDML video properties header
+    /// (`vprp`).
+    vprp: Option<(u64, usize)>,
 }
 
 impl Stream {
+    /// The pixel width : height this video stream's OpenDML video properties header (`vprp`)
+    /// declares, in lowest terms. `src` is the source the file was opened from; at most 32 bytes
+    /// of it are read. A read still being fetched (`WouldBlock`) is the error, so a caller can try
+    /// again once the bytes are there; a header that is missing, doesn't read or says nothing
+    /// usable is `None`, and the caller picks the default (square pixels).
+    pub fn pixel_aspect_ratio<S: ByteSource + ?Sized>(&self, src: &S) -> std::io::Result<Option<(u32, u32)>> {
+        let (Some(video), Some((at, len))) = (&self.video, self.vprp) else { return Ok(None) };
+        let mut header = [0u8; 32];
+        let Some(header) = header.get_mut(..len) else { return Ok(None) };
+        if let Err(e) = src.read_at(at, header) {
+            return if e.kind() == std::io::ErrorKind::WouldBlock { Err(e) } else { Ok(None) };
+        }
+        Ok(vprp_par(header, video.width.unsigned_abs(), video.height.unsigned_abs()))
+    }
+
     /// Stream index of a `movi` chunk id (`00dc`, `01wb`…): its first two characters.
     fn number(id: &[u8; 4]) -> Option<usize> {
         // ffmpeg-style writers number streams in decimal ("10dc" = 10), Video for Windows in hex
@@ -379,6 +397,29 @@ fn parse_hdrl<S: ByteSource + ?Sized>(src: &S, from: u64, to: u64) -> Result<(Ma
     Ok((header, streams))
 }
 
+/// The pixel aspect an OpenDML video properties header declares (OpenDML AVI File Format
+/// Extensions 1.02, `VideoPropHeader`): `dwFrameAspectRatio` (bytes 20..24) is the frame's display
+/// width : height as two 16-bit halves, width in the high one (`0x00040003` is 4:3), for a frame of
+/// `dwFrameWidthInPixels` x `dwFrameHeightInLines` (bytes 24..32; each that is missing or 0 is the
+/// bitmap's `width` or `height`). `None` when it says nothing usable or the ratio doesn't fit 32
+/// bits.
+fn vprp_par(header: &[u8], width: u32, height: u32) -> Option<(u32, u32)> {
+    let aspect = u32::from_le_bytes(header.get(20..24)?.try_into().ok()?);
+    let (x, y) = (u64::from(aspect >> 16), u64::from(aspect & 0xffff));
+    let (w, h) = (le32(header, 24), le32(header, 28));
+    // pixel width : height = (x / y) / (w / h)
+    let n = x.saturating_mul(u64::from(if h == 0 { height } else { h }));
+    let d = y.saturating_mul(u64::from(if w == 0 { width } else { w }));
+    if n == 0 || d == 0 {
+        return None;
+    }
+    let (mut a, mut b) = (n, d);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    Some((u32::try_from(n / a).ok()?, u32::try_from(d / a).ok()?))
+}
+
 fn parse_strl<S: ByteSource + ?Sized>(src: &S, from: u64, to: u64) -> Result<Stream> {
     let mut s = Stream {
         kind: StreamKind::Other([0; 4]),
@@ -394,6 +435,7 @@ fn parse_strl<S: ByteSource + ?Sized>(src: &S, from: u64, to: u64) -> Result<Str
         chunks: Vec::new(),
         keyframes_known: true,
         super_index: Vec::new(),
+        vprp: None,
     };
     let mut strf = None;
     for (id, size, data) in children(src, from, to) {
@@ -413,6 +455,8 @@ fn parse_strl<S: ByteSource + ?Sized>(src: &S, from: u64, to: u64) -> Result<Str
                 s.sample_size = le32(&b, 44);
             }
             b"strf" => strf = Some(read(src, data, size.min(1 << 20))?),
+            // only the header's place: its fields are read when asked for (`pixel_aspect_ratio`)
+            b"vprp" if s.vprp.is_none() => s.vprp = Some((data, usize::try_from(size.min(32)).unwrap_or(0))),
             b"strn" => {
                 let b = read(src, data, size.min(4096))?;
                 let name = String::from_utf8_lossy(b.split(|&c| c == 0).next().unwrap_or_default()).trim().to_string();
