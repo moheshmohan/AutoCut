@@ -3956,6 +3956,16 @@ fn build() -> Vec<CommandSpec> {
         cmd!("effects.deleteKeyframe", "Delete Keyframe", [], None, r#"{"clip":id,"effect":str|index,"param":str,"mediaTime":ticks}"#, has_seq, |s, p| {
             keyframe_op(s, p, "delete")
         }),
+        // AV492: several keys in one edit (Effect Controls' Delete/Backspace); keyframe_delete.rs
+        cmd!(
+            "effects.deleteKeyframes",
+            "Delete Keyframes",
+            [],
+            None,
+            r#"{"keyframes":[{"clip":id,"effect":index,"param":str,"mask":n?,"time":mediaTicks}]}"#,
+            has_seq,
+            crate::keyframe_delete::delete_many
+        ),
         cmd!(
             "effects.moveKeyframe",
             "Move Keyframe",

@@ -414,6 +414,8 @@ pub struct FilmcraftApp {
     pub command_inbox: Option<Receiver<String>>,
     /// A V key press (or a Ctrl+V paste) reached the app and its release hasn't yet.
     v_down: bool,
+    /// Effect Controls' keyframe selection follows key moves through undo and redo (upstream #6229).
+    pub(crate) key_moves: panels::effect_controls::KeyMoves,
     /// OS files/image that were already on the clipboard when the last Copy/Cut ran. Paste ignores
     /// that same media so it pastes the copied clips instead (#697).
     pub(crate) stale_clipboard_media: Option<String>,
@@ -657,6 +659,7 @@ impl FilmcraftApp {
             transcript_cache: Default::default(),
             command_inbox: None,
             v_down: false,
+            key_moves: Default::default(),
             stale_clipboard_media: None,
             gpu: None,
             watched_render: None,
@@ -1957,12 +1960,28 @@ impl FilmcraftApp {
                 if divider_focused && matches!(k, egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown) {
                     continue;
                 }
+                // (whether the press is a held key's repeat, for the keys that act on it)
+                let repeat = i
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { key, pressed: true, repeat: true, modifiers: em, .. } if key == k && em.matches_logically(*m)));
                 if i.consume_key(*m, *k) {
-                    fire.push(id.clone());
+                    fire.push((id.clone(), repeat));
                 }
             }
         });
-        for mut id in fire {
+        for (mut id, repeat) in fire {
+            // Effect Controls (upstream #5979, 9a2f4f4df): Delete and Backspace remove the selected
+            // keyframes in one undoable edit, not the clip the panel shows, and the app-wide
+            // forward Delete (Project ▸ Clear) never removes what is still selected in the Project
+            // panel. A held key's repeats do nothing here, so holding it after the keys are gone
+            // cannot go on to clear the clip. With no keys selected, Clear acts as before.
+            if self.ui.focused == PanelKind::EffectControls
+                && matches!(id.as_str(), "edit.clear" | "edit.rippleDelete" | "project.delete")
+                && (repeat || panels::effect_controls::delete_selected_keyframes(self) || id == "project.delete")
+            {
+                continue;
+            }
             // Select All / Deselect All act on the Project panel's items when it has focus (#168).
             // Select All takes only what the shown bin lists, not the whole project (#456).
             if self.ui.focused == PanelKind::Project && id == "edit.selectAll" {

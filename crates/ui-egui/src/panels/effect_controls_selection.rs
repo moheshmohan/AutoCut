@@ -1,7 +1,9 @@
 //! Keyframe selection gestures. The project changes only on a completed key drag; a marquee,
 //! modifier click, or cancelled preview only changes the UI selection.
+use std::sync::{Arc, Weak};
+
 use egui::{Color32, Id, Pos2, Rect, Response, Sense, Stroke, vec2};
-use filmcraft_project::{Interpolation, TrackItem};
+use filmcraft_project::{Interpolation, Project, TrackItem};
 use filmcraft_time::{FrameRate, Tick};
 use serde_json::json;
 
@@ -13,6 +15,86 @@ use crate::{
 
 fn state_id() -> Id {
     Id::new("effect-controls-keyframe-selection")
+}
+
+/// The keyframe moves the selection follows through undo and redo (upstream #6229). A key's media
+/// time is part of its reference, so after undoing a move the selected references named keys that
+/// were gone and the panel dropped them. Each move keeps both selections and weak handles on the
+/// project snapshots either side of it: no snapshot is kept alive and nothing is written into the
+/// project.
+#[derive(Default)]
+pub(crate) struct KeyMoves {
+    /// The snapshot the selection was last matched to.
+    current: Weak<Project>,
+    steps: Vec<KeyMove>,
+}
+
+struct KeyMove {
+    before: Weak<Project>,
+    after: Weak<Project>,
+    original: Vec<KeyframeRef>,
+    moved: Vec<KeyframeRef>,
+}
+
+impl KeyMoves {
+    /// Forget the moves whose snapshots left the history.
+    fn discard_expired(&mut self) {
+        self.steps.retain(|m| m.before.strong_count() > 0 && m.after.strong_count() > 0);
+    }
+
+    /// A move of `original` to `moved` was just made: the session's last undo step holds the
+    /// project before it.
+    fn record(&mut self, session: &filmcraft_engine::Session, original: Vec<KeyframeRef>, moved: Vec<KeyframeRef>) {
+        let Some(step) = session.history.undo.last() else { return };
+        // consecutive moves can evict history without ever leaving restore's fast path
+        self.discard_expired();
+        self.current = Arc::downgrade(&session.project);
+        self.steps.push(KeyMove { before: Arc::downgrade(&step.1), after: self.current.clone(), original, moved });
+    }
+
+    /// Re-aim `selected` after undo or redo crossed recorded moves since the last call: only the
+    /// moves crossed, and only while the selection is still the one the move left (undoing another
+    /// edit, or a deselection made since, reselects nothing).
+    pub(crate) fn restore(&mut self, session: &filmcraft_engine::Session, selected: &mut Vec<KeyframeRef>) {
+        let current = Arc::as_ptr(&session.project);
+        if self.steps.is_empty() || self.current.as_ptr() == current {
+            return;
+        }
+        self.discard_expired();
+        let previous = std::mem::take(&mut self.current);
+        if self.steps.is_empty() {
+            return;
+        }
+        self.current = Arc::downgrade(&session.project);
+        // A History panel jump can cross several moves between frames. Undo pushes the snapshots
+        // it leaves onto redo in traversal order, and redo does the reverse. Start at the actual
+        // previous snapshot so an unrelated edit can't replay a move.
+        for stack in [&session.history.undo, &session.history.redo] {
+            let Some(index) = stack.iter().rposition(|s| Arc::as_ptr(&s.1) == previous.as_ptr()) else { continue };
+            let Some(start) = stack.get(index) else { continue };
+            let mut from = &start.1;
+            let later = stack.get(index.saturating_add(1)..).unwrap_or_default();
+            for to in later.iter().map(|s| &s.1).chain([&session.project]) {
+                self.remap(from, to, selected);
+                from = to;
+            }
+            break;
+        }
+    }
+
+    fn remap(&self, from: &Arc<Project>, to: &Arc<Project>, selected: &mut Vec<KeyframeRef>) {
+        let (from, to) = (Arc::as_ptr(from), Arc::as_ptr(to));
+        for m in self.steps.iter().rev() {
+            if from == m.after.as_ptr() && to == m.before.as_ptr() && *selected == m.moved {
+                selected.clone_from(&m.original);
+                break;
+            }
+            if from == m.before.as_ptr() && to == m.after.as_ptr() && *selected == m.original {
+                selected.clone_from(&m.moved);
+                break;
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -266,7 +348,11 @@ impl Interaction {
                 if group.delta != Tick::ZERO {
                     match app.session.execute("effects.moveKeyframes", json!({"keyframes":group.keys,"delta":group.delta.0})) {
                         Ok(result) => {
-                            if let Ok(keys) = serde_json::from_value(result["keyframes"].clone()) {
+                            if let Ok(keys) = serde_json::from_value::<Vec<KeyframeRef>>(result["keyframes"].clone()) {
+                                // undo and redo of this move take the selection with them (#6229)
+                                if keys != group.keys {
+                                    app.key_moves.record(&app.session, group.keys.clone(), keys.clone());
+                                }
                                 app.ui.keyframe_selection = keys;
                             }
                         }
@@ -296,6 +382,42 @@ pub(crate) fn paint(painter: &egui::Painter, rect: Rect, interp: Interpolation, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Upstream #6229 (79a603683): consecutive moves forget the moves whose snapshots the history
+    /// evicted, and undo still takes the selection back across the last one.
+    #[test]
+    fn consecutive_moves_release_selections_evicted_from_history() {
+        let mut session = filmcraft_engine::Session::default();
+        session.execute("file.openDemoProject", json!({})).unwrap();
+        let clip = session.active_sequence().unwrap().video_tracks[0].items[0].id;
+        let frame = session.sequence_rate().frame_duration();
+        session.execute("playhead.set", json!({"time": frame.0 * 10})).unwrap();
+        session.execute("effects.addKeyframe", json!({"clip": clip.0, "effect": "motion", "param": "scale"})).unwrap();
+        let it = session.active_sequence().unwrap().find_item(clip).unwrap().1;
+        let effect = it.effects.iter().position(|e| e.effect == "motion").unwrap();
+        let time = it.source_time_at(session.playhead());
+        session.history.undo.clear();
+        session.history.limit = 2;
+        let mut moves = KeyMoves::default();
+        let mut selected = vec![KeyframeRef { clip: clip.0, effect, param: "scale".into(), mask: None, time }];
+        for delta in [frame, Tick(-frame.0), frame, Tick(-frame.0)] {
+            let r = session.execute("effects.moveKeyframes", json!({"keyframes": selected, "delta": delta.0})).unwrap();
+            let keys: Vec<KeyframeRef> = serde_json::from_value(r["keyframes"].clone()).unwrap();
+            moves.record(&session, std::mem::take(&mut selected), keys.clone());
+            selected = keys;
+        }
+        assert_eq!(session.history.undo.len(), 2);
+        assert_eq!(moves.steps.len(), session.history.undo.len());
+        session.undo().unwrap();
+        moves.restore(&session, &mut selected);
+        assert_eq!(selected[0].time, time + frame);
+        // an unrelated edit after it does not replay a move
+        session.execute("effects.addKeyframe", json!({"clip": clip.0, "effect": "motion", "param": "rotation"})).unwrap();
+        let before = selected.clone();
+        moves.restore(&session, &mut selected);
+        assert_eq!(selected, before);
+    }
+
     #[test]
     fn shift_scrub_snaps_to_a_keyframe_within_reach_only() {
         let keys = [Tick(1000), Tick(5000)];

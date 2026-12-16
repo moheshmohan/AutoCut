@@ -14,7 +14,7 @@ use crate::theme::Tokens;
 
 #[path = "effect_controls_selection.rs"]
 mod selection;
-pub(crate) use selection::Interaction;
+pub(crate) use selection::{Interaction, KeyMoves};
 
 const ROW_H: f32 = 22.0;
 /// The narrowest the effect list and the keyframe area can be dragged (#643): the list's rows are
@@ -102,6 +102,31 @@ pub(crate) fn select_all_keyframes(app: &mut FilmcraftApp) -> bool {
     true
 }
 
+/// Delete or Backspace with Effect Controls focused and keys selected (⌘A, a marquee, clicks)
+/// removes those keys in one undoable edit (`effects.deleteKeyframes`), not the clip the panel
+/// shows nor the items still selected in the Project panel (upstream #5979, `9a2f4f4df`). Keys on
+/// a clip the panel no longer shows are dropped first. True when there was a selection, so the
+/// press is used up even if none was left: it must not fall through to the clip.
+pub(crate) fn delete_selected_keyframes(app: &mut FilmcraftApp) -> bool {
+    if app.ui.keyframe_selection.is_empty() {
+        return false;
+    }
+    app.key_moves.restore(&app.session, &mut app.ui.keyframe_selection);
+    let clips = selected_clips(app);
+    app.ui.keyframe_selection.retain(|k| clips.iter().any(|(c, it, _)| c.0 == k.clip && keyframe_exists(it, k)));
+    // each key once (the command refuses repeats); a Select All on a tracked clip can hold thousands
+    let mut seen = std::collections::HashSet::new();
+    let keys: Vec<&KeyframeRef> = app.ui.keyframe_selection.iter().filter(|k| seen.insert((k.clip, k.effect, k.mask, k.param.as_str(), k.time))).collect();
+    if keys.is_empty() {
+        return true;
+    }
+    match app.session.execute("effects.deleteKeyframes", json!({"keyframes": keys})) {
+        Ok(_) => app.ui.keyframe_selection.clear(),
+        Err(error) => app.ui.status = error.to_string(),
+    }
+    true
+}
+
 fn selected_clip(app: &FilmcraftApp) -> Option<(ClipId, TrackItem, TrackKind)> {
     selected_clips(app).into_iter().next()
 }
@@ -140,7 +165,9 @@ fn selected_clips(app: &FilmcraftApp) -> Vec<(ClipId, TrackItem, TrackKind)> {
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let t = app.tokens;
     let clips = selected_clips(app);
-    // keep only selected keyframes that still exist on a clip shown here
+    // an undo or redo of a key move takes the selection with it (#6229); then keep only
+    // selected keyframes that still exist on a clip shown here
+    app.key_moves.restore(&app.session, &mut app.ui.keyframe_selection);
     app.ui.keyframe_selection.retain(|k| clips.iter().any(|(c, it, _)| c.0 == k.clip && keyframe_exists(it, k)));
     let Some((clip, it, _)) = clips.first().cloned() else {
         // a transition clicked in the Timeline (#430)

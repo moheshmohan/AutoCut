@@ -72,6 +72,7 @@ pub mod interpolate;
 pub mod keep_speakers;
 pub mod ken_burns;
 pub mod keyboard;
+mod keyframe_delete;
 mod keyframe_ease;
 mod keyframe_move;
 #[cfg(not(target_arch = "wasm32"))]

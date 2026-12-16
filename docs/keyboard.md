@@ -79,6 +79,13 @@ Show/Hide Tracks… and Meter Input(s) Only are the commands `mixer.showHideTrac
 FilmCraft Default keeps its own keys where they differ (Shift+E is Clip ▸ Enable there, so Export
 Frame has no default key; the Premiere preset moves Shift+E to Export Frame and Enable to ⇧⌘E).
 
+With Effect Controls focused and keyframes selected (⌘A, a marquee, Shift-clicks), Delete and
+Backspace (whichever command they are bound to: Clear, Ripple Delete or Project ▸ Clear) remove
+those keyframes in one undo step (`effects.deleteKeyframes`), not the clip; a held key's repeats do
+nothing more. The application-wide forward Delete (Project ▸ Clear) never removes what is still
+selected in the Project panel while Effect Controls has focus. With no keyframe selected, Clear
+acts on the Timeline selection as before.
+
 ## Skipped Premiere default shortcuts
 
 | Premiere command (key, scope) | Reason |

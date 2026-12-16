@@ -467,11 +467,80 @@ fn selected_keyframes_move_together_and_undo_as_one_edit() {
         assert_eq!(new.param, old.param);
     }
     assert_eq!(d.harness.state().session.history.undo.len(), undo + 1);
+    let moved = selected.clone();
     let after = serde_json::to_value(&d.harness.state().session.project).unwrap();
     d.exec("edit.undo", json!({}));
+    // upstream #6229: the moved keys stay selected through undo and redo
+    d.frames(3);
+    assert_eq!(d.harness.state().ui.keyframe_selection, keys, "undo selects the keys where they were");
     assert_eq!(serde_json::to_value(&d.harness.state().session.project).unwrap(), before);
     d.exec("edit.redo", json!({}));
+    d.frames(3);
+    assert_eq!(d.harness.state().ui.keyframe_selection, moved, "redo selects them where they went");
     assert_eq!(serde_json::to_value(&d.harness.state().session.project).unwrap(), after);
+
+    d.app().ui.keyframe_selection.clear();
+    d.exec("edit.undo", json!({}));
+    d.frames(3);
+    assert!(d.harness.state().ui.keyframe_selection.is_empty(), "undo respects a later deselection");
+}
+
+/// Upstream #6229 (ab799e760): undo and redo follow only the key moves they cross. After undoing a
+/// move, selecting another key and undoing an unrelated edit keeps that key selected.
+#[test]
+fn redoing_rotation_keeps_the_explicitly_selected_scale_key() {
+    let (mut d, clip) = Driver::demo();
+    let keys = lane_keys(&mut d, &clip, &[("scale", 1.0), ("scale", 2.0), ("rotation", 1.5)]);
+    select_keys(&mut d, &keys[..1]);
+    let (first, second) = (key_id(&d, &keys[0]), key_id(&d, &keys[1]));
+    let (from, to) = (center(d.rect(&first)), center(d.rect(&second)));
+    d.gesture(from, to, egui::Modifiers::NONE, None);
+    assert_eq!(d.harness.state().ui.keyframe_selection, keys[1..2]);
+
+    d.exec("edit.undo", json!({}));
+    d.frames(3);
+    assert_eq!(d.harness.state().ui.keyframe_selection, keys[..1]);
+    // The restored second key has the same identity as the moved first key.
+    select_keys(&mut d, &keys[1..2]);
+    d.exec("edit.undo", json!({}));
+    d.frames(3);
+    assert!(d.parameter(&clip, "motion", "rotation").keyframes.is_empty());
+    assert_eq!(d.harness.state().ui.keyframe_selection, keys[1..2]);
+    d.exec("edit.redo", json!({}));
+    d.frames(3);
+    assert_eq!(d.harness.state().ui.keyframe_selection, keys[1..2]);
+}
+
+/// Upstream #6229 (ab799e760): a History panel jump runs every step before the next frame; the
+/// selection follows both moves it crosses.
+#[test]
+fn jumping_over_two_moves_in_history_keeps_the_same_keys_selected() {
+    let (mut d, clip) = Driver::demo();
+    let keys = lane_keys(&mut d, &clip, &[("scale", 1.0), ("scale", 2.0)]);
+    select_keys(&mut d, &keys);
+    let mut moved = keys.clone();
+    for _ in 0..2 {
+        let (first, second) = (key_id(&d, &moved[0]), key_id(&d, &moved[1]));
+        let from = center(d.rect(&second));
+        let (a, b) = (center(d.rect(&first)), center(d.rect(&second)));
+        let to = from + egui::vec2((b.x - a.x) / 2.0, 0.0);
+        d.gesture(from, to, egui::Modifiers::NONE, None);
+        let selected = &d.harness.state().ui.keyframe_selection;
+        assert_eq!(selected.len(), keys.len());
+        assert!(selected[0].time > moved[0].time);
+        moved.clone_from(selected);
+    }
+
+    for _ in 0..2 {
+        d.app().session.undo().unwrap();
+    }
+    d.frames(3);
+    assert_eq!(d.harness.state().ui.keyframe_selection, keys);
+    for _ in 0..2 {
+        d.app().session.redo().unwrap();
+    }
+    d.frames(3);
+    assert_eq!(d.harness.state().ui.keyframe_selection, moved);
 }
 
 #[test]
@@ -752,4 +821,99 @@ fn a_line_separates_added_effects_from_the_fixed_ones() {
         "on the edge between the fixed and the added effects: {opacity:?} {line:?} {blur:?}"
     );
     assert!(tint[1] > blur[1], "one line, above all the added effects");
+}
+
+/// Scale keys at 1 s and 2 s and a Position key at 1 s on the clip.
+fn three_motion_keys(d: &mut Driver, clip: &Clip) {
+    d.seek(1.0);
+    for param in ["scale", "position"] {
+        d.exec("effects.addKeyframe", json!({"clip": clip.id, "effect": "motion", "param": param}));
+    }
+    d.seek(2.0);
+    d.exec("effects.addKeyframe", json!({"clip": clip.id, "effect": "motion", "param": "scale"}));
+}
+
+fn clip_exists(d: &Driver, clip: &Clip) -> bool {
+    d.harness.state().session.active_sequence().is_some_and(|s| s.find_item(ClipId(clip.id)).is_some())
+}
+
+/// Upstream #5979 (432bcb4dc): the forward Delete key is also Project ▸ Clear, application-wide.
+/// Delete with Effect Controls focused ran that Clear, removing the sequence still selected in the
+/// Project panel instead of the keyframes. Delete and Backspace in Effect Controls leave the
+/// Project panel's items alone.
+#[test]
+fn delete_in_effect_controls_keeps_the_sequence_selected_in_project() {
+    let (mut d, clip) = Driver::demo();
+    three_motion_keys(&mut d, &clip);
+    let seq = d.harness.state().session.state.active_sequence.unwrap();
+    d.exec("project.select", json!({"items": [seq.0]}));
+    d.ok("ui.set", json!({"focused": "EffectControls"}));
+    d.ok("ui.key", json!({"key": "Cmd+A"}));
+    d.frames(2);
+    assert!(d.harness.state().session.state.project_selection.contains(&seq), "the sequence is still selected in Project");
+    for key in ["Delete", "Backspace"] {
+        d.ok("ui.key", json!({"key": key}));
+        d.frames(2);
+        let s = &d.harness.state().session;
+        assert!(s.project.item(seq).is_some(), "{key} in Effect Controls removed the sequence selected in Project");
+        assert_eq!(s.state.active_sequence, Some(seq), "{key} in Effect Controls closed the open sequence");
+    }
+    // The same key with the Project panel focused is its Clear, so the Delete press above reached the keymap.
+    d.ok("ui.set", json!({"focused": "Project"}));
+    d.ok("ui.key", json!({"key": "Delete"}));
+    d.frames(2);
+    assert!(d.harness.state().session.project.item(seq).is_none(), "Delete in the Project panel clears the selected sequence");
+}
+
+/// Upstream 9a2f4f4df: Select All from the Motion heading selects keys across lanes; Delete or
+/// Backspace then removes them all in one undoable edit, and neither the clip nor the Project
+/// panel's sequence goes with them. (AutoCut's Backspace used to run Clear on the clip.)
+#[test]
+fn delete_after_select_all_from_motion_clears_the_keys_in_one_edit() {
+    for key in ["Delete", "Backspace"] {
+        let (mut d, clip) = Driver::demo();
+        three_motion_keys(&mut d, &clip);
+        let seq = d.harness.state().session.state.active_sequence.unwrap();
+        d.exec("project.select", json!({"items": [seq.0]}));
+        d.click("effectControls.effect.motion");
+        d.ok("ui.set", json!({"focused": "EffectControls"}));
+        d.ok("ui.key", json!({"key": "Cmd+A"}));
+        d.frames(3);
+        assert_eq!(d.harness.state().ui.keyframe_selection.len(), 3);
+        let undo = d.undo_len();
+        d.ok("ui.key", json!({"key": key}));
+        d.frames(3);
+        assert!(clip_exists(&d, &clip), "{key} removed the clip the panel shows");
+        let s = &d.harness.state().session;
+        assert!(s.project.item(seq).is_some() && s.state.project_selection.contains(&seq));
+        assert!(d.scale(&clip).0.is_empty(), "{key} left the Scale keys");
+        assert!(d.parameter(&clip, "motion", "position").keyframes.is_empty());
+        assert!(d.harness.state().ui.keyframe_selection.is_empty());
+        assert_eq!(d.undo_len(), undo + 1, "one undo step");
+        d.exec("edit.undo", json!({}));
+        assert_eq!((d.scale(&clip).0.len(), d.parameter(&clip, "motion", "position").keyframes.len()), (2, 1));
+    }
+}
+
+/// AutoCut: holding Backspace in Effect Controls deletes the selected keys once; the held key's
+/// repeats do nothing, so they cannot go on to clear the clip the panel shows.
+#[test]
+fn holding_backspace_after_deleting_keys_keeps_the_clip() {
+    let (mut d, clip) = Driver::demo();
+    three_motion_keys(&mut d, &clip);
+    d.ok("ui.set", json!({"focused": "EffectControls"}));
+    d.ok("ui.key", json!({"key": "Cmd+A"}));
+    d.frames(2);
+    assert_eq!(d.harness.state().ui.keyframe_selection.len(), 3);
+    let key = |pressed, repeat| egui::Event::Key { key: egui::Key::Backspace, physical_key: None, pressed, repeat, modifiers: egui::Modifiers::NONE };
+    d.harness.input_mut().events.push(key(true, false));
+    d.frames(2);
+    assert!(d.scale(&clip).0.is_empty(), "the first press deletes the keys");
+    for _ in 0..3 {
+        d.harness.input_mut().events.push(key(true, true));
+        d.frames(2);
+    }
+    d.harness.input_mut().events.push(key(false, false));
+    d.frames(2);
+    assert!(clip_exists(&d, &clip), "the held key's repeats cleared the clip");
 }
