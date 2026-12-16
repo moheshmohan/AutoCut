@@ -3881,7 +3881,14 @@ fn build() -> Vec<CommandSpec> {
                 {
                     e.params.insert(pid.clone(), filmcraft_project::Param::new(d.default.clone()));
                 }
-                crate::masks::target_param(e, p, &pid).ok_or_else(|| bad("effects.toggleAnimation", "no such param"))?.toggle_animation(mt);
+                // a parameter without a stopwatch (a switch, a choice) gets no keys; turning animation
+                // off still clears the keys an older file may hold
+                let fixed = p.get("mask").is_none_or(Value::is_null) && e.def().and_then(|d| d.param(&pid)).is_some_and(|d| !d.animatable);
+                let prm = crate::masks::target_param(e, p, &pid).ok_or_else(|| bad("effects.toggleAnimation", "no such param"))?;
+                if fixed && !prm.is_animated() {
+                    return Err(bad("effects.toggleAnimation", format!("`{pid}` cannot be animated")));
+                }
+                prm.toggle_animation(mt);
                 Ok(())
             })?;
             Ok(Value::Null)
@@ -4406,10 +4413,15 @@ fn keyframe_op(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
         } else {
             None
         };
+        let fixed = p.get("mask").is_none_or(Value::is_null) && e.def().and_then(|d| d.param(&pid)).is_some_and(|d| !d.animatable);
         let prm = crate::masks::target_param(e, p, &pid).ok_or_else(|| bad("keyframe", "no such param"))?;
         match op {
             "add" => {
-                // toggle: remove if a keyframe sits at the playhead, else add
+                // toggle: remove if a keyframe sits at the playhead, else add; a parameter without a
+                // stopwatch gets no keys, though one an older file holds can still be removed
+                if fixed && !prm.keyframes.iter().any(|k| k.time == mt_now) {
+                    return Err(bad("keyframe", format!("`{pid}` cannot be animated")));
+                }
                 let added = !prm.remove_keyframe_at(mt_now);
                 if added {
                     prm.add_keyframe(mt_now);
@@ -5003,6 +5015,9 @@ fn set_transition_params(e: &mut filmcraft_project::EffectInstance, params: &Val
         };
         let val = match (&pd.kind, val) {
             (K::Choice(opts), V::Choice(c)) if c as usize >= opts.len() => return Err(bad(cmd, format!("`{k}` must be < {}", opts.len()))),
+            // Seeds are discrete (renderers truncate or round them); other zero-decimal controls can
+            // still have meaningful fractions
+            (K::Float { min, max, .. }, V::Float(f)) if k == "seed" => V::Float(f.round().clamp(*min, *max)),
             (K::Float { min, max, .. }, V::Float(f)) => V::Float(f.clamp(*min, *max)),
             (_, v) => v,
         };

@@ -48,6 +48,44 @@ fn first_v1_clip(s: &Session) -> u64 {
     s.active_sequence().unwrap().video_tracks[0].items[0].id.0
 }
 
+/// A switch or a choice has no stopwatch: Toggle Animation and Add Keyframe refuse to put keys on
+/// it, by either command, while keys an older file holds can still be removed (upstream FilmCraft
+/// 7b9453faa, engine part; there Fill Alpha, here Gaussian Blur's Repeat Edge Pixels).
+#[test]
+fn switches_take_no_keyframes_but_existing_ones_can_be_removed() {
+    use filmcraft_project::{ClipId, ParamValue};
+    let mut s = demo();
+    let clip = first_v1_clip(&s);
+    let r = s.execute("effects.apply", json!({"clips": [clip], "effect": "gaussian_blur"})).unwrap();
+    let idx = r["applied"][0]["index"].as_u64().unwrap() as usize;
+    let keys = |s: &Session| s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.effects[idx].params["repeat_edge"].keyframes.len();
+    for cmd in ["effects.toggleAnimation", "effects.addKeyframe"] {
+        let err = s.execute(cmd, json!({"clip": clip, "effect": idx, "param": "repeat_edge"})).unwrap_err();
+        assert!(err.to_string().contains("cannot be animated"), "{cmd}: {err}");
+        assert_eq!(keys(&s), 0, "{cmd}");
+    }
+    // a choice is refused the same way
+    assert!(s.execute("effects.toggleAnimation", json!({"clip": clip, "effect": "opacity", "param": "blend"})).is_err());
+    // an animatable parameter still toggles
+    s.execute("effects.toggleAnimation", json!({"clip": clip, "effect": idx, "param": "blurriness"})).unwrap();
+    // a key from an older file: Toggle Animation removes it, and so does Delete Keyframe
+    let plant = |s: &mut Session| {
+        s.edit_sequence("Old keys", |q, _, _| {
+            let (_, it) = q.find_item_mut(ClipId(clip)).unwrap();
+            it.effects[idx].params.get_mut("repeat_edge").unwrap().put_keyframe(filmcraft_time::Tick(0), ParamValue::Bool(false));
+            Ok(())
+        })
+        .unwrap();
+    };
+    plant(&mut s);
+    assert_eq!(keys(&s), 1);
+    s.execute("effects.toggleAnimation", json!({"clip": clip, "effect": idx, "param": "repeat_edge"})).unwrap();
+    assert_eq!(keys(&s), 0);
+    plant(&mut s);
+    s.execute("effects.deleteKeyframe", json!({"clip": clip, "effect": idx, "param": "repeat_edge", "mediaTime": 0})).unwrap();
+    assert_eq!(keys(&s), 0);
+}
+
 fn video_effects() -> Vec<&'static filmcraft_project::EffectDef> {
     effect_defs().iter().filter(|d| d.kind == EffectKind::Video && !d.intrinsic && !filmcraft_project::graphic::is_layer_id(d.id)).collect()
 }

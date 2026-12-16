@@ -506,7 +506,10 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
             seq.settings.frame_rate.label()
         ));
     }
-    let opts = WriteOptions { drop_frame: df, rate: Some(seq.settings.frame_rate), every_frame_until: every_frame.then(|| seq.duration()) };
+    // to the sequence's end, at least one frame: an Entire Sequence export of an empty sequence
+    // still renders a frame, so its sidecar has that frame's packet
+    let until = || seq.duration().max(seq.settings.frame_rate.frame_duration());
+    let opts = WriteOptions { drop_frame: df, rate: Some(seq.settings.frame_rate), every_frame_until: every_frame.then(until) };
     let bytes = filmcraft_captions::write(&doc, format, opts);
     let n = doc.cues.len();
     crate::output_safety::protect(s, &s.project, &path, "captions.export")?;

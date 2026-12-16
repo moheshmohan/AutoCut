@@ -374,6 +374,27 @@ fn mcc_export_can_write_a_packet_on_every_frame() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An Entire Sequence export of an empty sequence still renders a frame, so `everyFrame` on an
+/// empty caption track writes that frame's packet (upstream FilmCraft 6c329362f; before, the MCC
+/// had no packet at all).
+#[test]
+fn mcc_export_every_frame_of_an_empty_sequence_writes_one_frame() {
+    let dir = std::env::temp_dir().join(format!("fc-cap-every-empty-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("empty.mcc").to_string_lossy().to_string();
+    let mut s = Session::default();
+    s.execute("file.newSequence", json!({"name": "Empty", "fps": 29.97, "width": 16, "height": 16, "video": 1, "audio": 0})).unwrap();
+    s.execute("captions.newTrack", json!({})).unwrap();
+    s.execute("captions.export", json!({"path": path, "everyFrame": true})).unwrap();
+    let seq = s.state.active_sequence.unwrap();
+    let range = filmcraft_export::export_range(&s.project, seq, &filmcraft_export::ExportSettings::default()).unwrap();
+    let rate = filmcraft_captions::mcc::RATE;
+    assert_eq!(rate.frame_at(range.end() - Tick(1)) + 1, 1, "an export of the empty sequence renders one frame: {range:?}");
+    let packets = std::fs::read_to_string(&path).unwrap().lines().filter(|l| l.contains('\t')).count();
+    assert_eq!(packets, 1, "one packet for the one frame an export renders");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A fresh, empty data directory for one test's caption style presets.
 fn preset_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("fc-caption-style-presets-{name}-{}", std::process::id()));
