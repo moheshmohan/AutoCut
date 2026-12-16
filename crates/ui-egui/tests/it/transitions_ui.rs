@@ -571,6 +571,67 @@ fn radial_style_preserves_corner_and_resets_center_and_roundness_independently()
     assert_eq!(params["angle"], json!({"Float": 47.0}));
 }
 
+/// Upstream #6345: a saved Liquid Distortion shows the Dissolve Duration it renders with (40 %),
+/// and it resets on its own, leaving the warp's settings alone.
+#[test]
+fn liquid_dissolve_resets_without_changing_the_warp() {
+    let (mut d, id) = saved_transition("Liquid Distortion", |k| k != "dissolve_duration");
+    assert_eq!(d.label("effectControls.transition.param.dissolve_duration"), "40");
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"amount": 0, "scale": 150, "seed": 42, "dissolve_duration": 100}}));
+    d.frames(4);
+    d.click("effectControls.transition.param.dissolve_duration.reset");
+    let tr = d.transition(id).unwrap();
+    assert_eq!(tr["params"]["dissolve_duration"], json!({"Float": 40.0}));
+    assert_eq!(tr["params"]["amount"], json!({"Float": 0.0}));
+    assert_eq!(tr["params"]["scale"], json!({"Float": 150.0}));
+    assert_eq!(tr["params"]["seed"], json!({"Float": 42.0}));
+    d.exec("edit.undo", json!({}));
+    assert_eq!(d.transition(id).unwrap()["params"]["dissolve_duration"], json!({"Float": 100.0}));
+}
+
+/// Upstream #6328: Stretch Wipe's Wipe Angle shows only with the Custom direction, and keeps its
+/// value while another direction is chosen; Reset puts back From West.
+#[test]
+fn stretch_wipe_custom_angle_survives_direction_changes() {
+    let (mut d, id) = saved_transition("stretch_wipe", |k| k != "angle");
+    let direction = "effectControls.transition.param.direction";
+    let angle = "effectControls.transition.param.angle";
+    assert!(d.find(angle).is_none());
+    d.click(direction);
+    d.click("effectControls.transition.param.direction.option.4");
+    assert!(d.find(angle).is_some());
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"angle": 37.5}}));
+    d.frames(3);
+    assert_eq!(d.label(angle), "37.5");
+    d.click(direction);
+    d.click("effectControls.transition.param.direction.option.0");
+    assert!(d.find(angle).is_none());
+    d.exec("edit.undo", json!({}));
+    assert!(d.find(angle).is_some());
+    assert_eq!(d.transition(id).unwrap()["params"]["angle"], json!({"Float": 37.5}));
+    d.click("effectControls.transition.reset");
+    assert!(d.find(angle).is_none());
+    assert_eq!(d.transition(id).unwrap()["params"]["direction"], json!({"Choice": 3}));
+}
+
+/// Upstream #6338: a saved Kaleidoscope's Center shows the frame's middle; editing one axis
+/// stores the other as that middle (JSON can't carry the unset NaN), and Rotation edits alone.
+#[test]
+fn kaleidoscope_edits_one_center_axis_at_a_time() {
+    let (mut d, id) = saved_transition("kaleidoscope", |k| !matches!(k, "center" | "rotation"));
+    let (width, height) = frame_size(&mut d);
+    assert_eq!(d.label("effectControls.transition.param.center.x"), format!("{}", width / 2.0));
+    drag_center(&mut d, "x", -40.0);
+    let point = d.transition(id).unwrap()["params"]["center"]["Vec2"].clone();
+    assert!(point["x"].as_f64().unwrap() < width / 2.0, "{point}");
+    assert_eq!(point["y"], json!(height / 2.0));
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"rotation": 17.5}}));
+    d.frames(3);
+    assert_eq!(d.transition(id).unwrap()["params"]["center"]["Vec2"], point);
+    d.exec("edit.undo", json!({}));
+    assert!(d.transition(id).unwrap()["params"]["rotation"].is_null());
+}
+
 /// Upstream #6326: a saved Plateau Wipe is the Stepped style and shows its steps only; the
 /// Perspective style shows its lifts, each style keeps the other's values, and a lift resets on
 /// its own.

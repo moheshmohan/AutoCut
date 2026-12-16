@@ -494,10 +494,12 @@ fn paint_ruler(p: &egui::Painter, ruler: Rect, view: (Tick, Tick), rate: FrameRa
 /// keep their values in the other, as upstream's: 3D Roll's cube and roll settings (#6363),
 /// Radial Wipe's corner and iris settings (#6327), Plateau Wipe's steps and lifts (#6326).
 fn setting_shown(x: &Transition, pid: &str) -> bool {
-    use filmcraft_project::vtransition::{cube_field, iris_field, plateau_lift, plateau_step_field, radial_iris, repeated_roll};
+    use filmcraft_project::vtransition::{STRETCH_CUSTOM, cube_field, iris_field, plateau_lift, plateau_step_field, radial_iris, repeated_roll};
     match x.effect.effect.as_str() {
         "roll_3d" => pid == "style" || cube_field(pid) != repeated_roll(&x.effect),
         "plateau_wipe" => pid == "style" || plateau_step_field(pid) != plateau_lift(&x.effect),
+        // Stretch Wipe's Wipe Angle is its Custom direction's (#6328)
+        "stretch_wipe" => pid != "angle" || matches!(x.effect.param("direction").map(|p| &p.value), Some(ParamValue::Choice(STRETCH_CUSTOM))),
         "radial_wipe" => match pid {
             "corner" => !radial_iris(&x.effect),
             _ => !iris_field(pid) || radial_iris(&x.effect),
@@ -521,10 +523,12 @@ fn iris_style(x: &Transition) -> bool {
 
 /// Whether setting `pid` of `x` has a reset of its own beside it (settings tuned one at a time,
 /// as upstream's: Flicker's Hold Frames and Blend, #6293; an iris's Center and Roundness, #6327;
-/// Plateau Wipe's lifts, #6326).
+/// Plateau Wipe's lifts, #6326; Liquid Distortion's Dissolve Duration, #6345).
 fn own_reset(x: &Transition, pid: &str) -> bool {
-    matches!((x.effect.effect.as_str(), pid), ("flicker", "hold_frames" | "blend") | ("plateau_wipe", "lift_a" | "lift_b"))
-        || (iris_style(x) && matches!(pid, "center" | "roundness"))
+    matches!(
+        (x.effect.effect.as_str(), pid),
+        ("flicker", "hold_frames" | "blend") | ("plateau_wipe", "lift_a" | "lift_b") | ("liquid_distortion", "dissolve_duration")
+    ) || (iris_style(x) && matches!(pid, "center" | "roundness"))
 }
 
 /// What a setting's own reset sets, as `sequence.setTransition` takes it: its default (a centre:

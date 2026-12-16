@@ -145,6 +145,242 @@ fn flicker_blends_opposite_shots_and_preserves_old_instances() {
     }
 }
 
+/// Motion Camera's dissolve moves and resizes without retiming the camera (upstream #6391); one
+/// saved without the controls renders the old 30-70 % mix.
+#[test]
+fn camera_dissolve_can_move_without_retiming_either_shot() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("motion_camera").unwrap().instance();
+    let mut legacy = e.clone();
+    legacy.params.remove("dissolve_duration");
+    legacy.params.remove("dissolve_position");
+    for p in [0.25, 0.4, 0.5, 0.6, 0.75] {
+        assert_eq!(apply(&e, &a, &b, p), apply(&legacy, &a, &b, p));
+    }
+    let at = |e: &EffectInstance, p| apply(e, &a, &b, p);
+    let outgoing = at(&legacy, 0.25);
+    let incoming = at(&legacy, 0.75);
+    e.param_mut("dissolve_position").unwrap().value = ParamValue::Float(25.0);
+    assert!(mean_abs(&at(&e, 0.25), &outgoing) > 0.01);
+    assert_eq!(at(&e, 0.75), incoming);
+    e.param_mut("dissolve_duration").unwrap().value = ParamValue::Float(0.0);
+    let cut = at(&e, 0.25);
+    assert_ne!(cut, outgoing);
+    assert_ne!(cut, b);
+    assert_eq!(at(&e, 0.24), at(&legacy, 0.24));
+    let early = at(&e, 0.5);
+    e.param_mut("dissolve_position").unwrap().value = ParamValue::Float(75.0);
+    assert_eq!(at(&e, 0.25), outgoing);
+    assert_eq!(at(&e, 0.75), incoming);
+    assert!(mean_abs(&early, &at(&e, 0.5)) > 0.01);
+    e.param_mut("dissolve_duration").unwrap().value = ParamValue::Float(100.0);
+    let full = at(&e, 0.25);
+    assert!(mean_abs(&full, &outgoing) > 0.01);
+    e.param_mut("dissolve_position").unwrap().value = ParamValue::Float(0.0);
+    assert_eq!(at(&e, 0.25), full);
+    assert_eq!(at(&e, 0.0), a);
+    assert_eq!(at(&e, 1.0), b);
+}
+
+/// VHS Damage's Desaturation (upstream #6361) defaults to the old fixed 40 % and changes colour
+/// only.
+#[test]
+fn vhs_desaturation_preserves_old_frames_and_adjusts_only_colour() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("vhs_damage").unwrap().instance();
+    let mut old = e.clone();
+    old.params.remove("desaturation");
+    assert_eq!(e.param("desaturation").unwrap().value, ParamValue::Float(40.0));
+    for p in [0.25, 0.5, 0.75] {
+        assert_eq!(apply(&old, &a, &b, p), apply(&e, &a, &b, p));
+    }
+    e.param_mut("desaturation").unwrap().value = ParamValue::Float(0.0);
+    let colour = apply(&e, &a, &b, 0.5);
+    e.param_mut("desaturation").unwrap().value = ParamValue::Float(100.0);
+    let muted = apply(&e, &a, &b, 0.5);
+    assert!(mean_abs(&colour, &muted) > 0.01);
+    for (src, dst) in colour.px.as_chunks::<4>().0.iter().zip(muted.px.as_chunks::<4>().0) {
+        assert!((luma(*src) - luma(*dst)).abs() < 1e-5);
+        assert_eq!(src[3], dst[3]);
+    }
+    e.param_mut("amount").unwrap().value = ParamValue::Float(100.0);
+    let grey = apply(&e, &a, &b, 0.5);
+    assert!(grey.px.as_chunks::<4>().0.iter().all(|[r, g, b, _]| (r - g).abs() < 1e-6 && (g - b).abs() < 1e-6));
+    e.param_mut("amount").unwrap().value = ParamValue::Float(0.0);
+    let clean = apply(&e, &a, &b, 0.5);
+    e.param_mut("desaturation").unwrap().value = ParamValue::Float(0.0);
+    assert_eq!(clean, apply(&e, &a, &b, 0.5));
+}
+
+/// Earthquake's Motion Strength and Dissolve Duration (upstream #6279).
+#[test]
+fn earthquake_can_blend_without_moving_either_shot() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("earthquake").unwrap().instance();
+    e.params.get_mut("strength").unwrap().value = ParamValue::Float(0.0);
+    // with Shake and Motion Blur on, matching features still stay put
+    for p in [0.25, 0.5, 0.75] {
+        assert_eq!(apply(&e, &a, &a, p), a);
+    }
+    assert_eq!(apply(&e, &a, &b, 0.25), a);
+    let middle = apply(&e, &a, &b, 0.5);
+    assert!(mean_abs(&middle, &a) > 0.01 && mean_abs(&middle, &b) > 0.01);
+    e.params.get_mut("dissolve_duration").unwrap().value = ParamValue::Float(100.0);
+    let early = apply(&e, &a, &b, 0.25);
+    assert!(mean_abs(&early, &a) > 0.01 && mean_abs(&early, &a) < mean_abs(&middle, &a));
+    assert_eq!(apply(&e, &a, &a, 0.25), a);
+    e.params.get_mut("dissolve_duration").unwrap().value = ParamValue::Float(0.0);
+    assert_eq!(apply(&e, &a, &b, 0.49), a);
+    assert_eq!(apply(&e, &a, &b, 0.5), b);
+}
+
+#[test]
+fn earthquake_without_the_new_controls_keeps_its_zoom_even_at_zero_shake() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("earthquake").unwrap().instance();
+    e.params.get_mut("shake").unwrap().value = ParamValue::Float(0.0);
+    let blend = apply(&e, &a, &b, 0.4);
+    let full = apply(&e, &a, &a, 0.5);
+    e.params.get_mut("strength").unwrap().value = ParamValue::Float(50.0);
+    let reduced = apply(&e, &a, &a, 0.5);
+    assert!(mean_abs(&reduced, &a) > 0.0 && mean_abs(&reduced, &a) < mean_abs(&full, &a));
+    e.params.remove("strength");
+    e.params.remove("dissolve_duration");
+    assert_eq!(apply(&e, &a, &a, 0.5), full);
+    assert_eq!(apply(&e, &a, &b, 0.4), blend);
+}
+
+/// Glitch's Pattern Interval (upstream #6303) changes the pattern's cadence, not the cut's timing.
+#[test]
+fn glitch_interval_changes_the_pattern_without_retiming_the_cut() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("glitch").unwrap().instance();
+    let mut old = e.clone();
+    old.params.remove("pattern_interval");
+    for i in 0..=60 {
+        let p = i as f32 / 60.0;
+        assert_eq!(apply(&old, &a, &b, p), apply(&e, &a, &b, p));
+    }
+    let mut sample = |interval, p| {
+        e.param_mut("pattern_interval").unwrap().value = ParamValue::Float(interval);
+        apply(&e, &a, &b, p)
+    };
+    // halfway, 190 % and 200 % are in the same interval; at 100 % and 50 % the same moment has
+    // moved on to different patterns
+    assert_eq!(sample(190.0, 0.5), sample(200.0, 0.5));
+    assert!(mean_abs(&sample(200.0, 0.5), &sample(100.0, 0.5)) > 1e-4);
+    assert!(mean_abs(&sample(50.0, 0.5), &sample(100.0, 0.5)) > 1e-4);
+    assert_eq!(sample(25.0, 0.0), a);
+    assert_eq!(sample(400.0, 1.0), b);
+}
+
+/// Liquid Distortion's Dissolve Duration (upstream #6345) retimes the blend, not the warp.
+#[test]
+fn liquid_distortion_can_retime_the_blend_without_retiming_the_warp() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("liquid_distortion").unwrap().instance();
+    let mut old = e.clone();
+    old.params.remove("dissolve_duration");
+    for i in 0..=30 {
+        let p = i as f32 / 30.0;
+        assert_eq!(apply(&old, &a, &b, p), apply(&e, &a, &b, p));
+    }
+    e.param_mut("dissolve_duration").unwrap().value = ParamValue::Float(100.0);
+    for p in [5.0 / 30.0, 25.0 / 30.0] {
+        let full = apply(&e, &a, &b, p);
+        assert!(mean_abs(&full, &apply(&old, &a, &b, p)) > 0.01);
+        // with the same picture on both sides, only the warp shows
+        assert!(mean_abs(&apply(&old, &a, &a, p), &apply(&e, &a, &a, p)) < 1e-6);
+    }
+    e.param_mut("amount").unwrap().value = ParamValue::Float(0.0);
+    e.param_mut("dissolve_duration").unwrap().value = ParamValue::Float(0.0);
+    assert!(mean_abs(&apply(&e, &a, &b, 0.49), &a) < 1e-6);
+    assert!(mean_abs(&apply(&e, &a, &b, 0.5), &b) < 1e-6);
+}
+
+/// Kaleidoscope's Center and Rotation (upstream #6338): the defaults are the old look, the centre
+/// scales with the picture, and a whole turn of Rotation is no turn.
+#[test]
+fn kaleidoscope_samples_a_movable_center_independent_of_rotation() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("kaleidoscope").unwrap().instance();
+    let mut old = e.clone();
+    old.params.remove("center");
+    old.params.remove("rotation");
+    let original = apply(&old, &a, &b, 0.5);
+    assert_eq!(apply(&e, &a, &b, 0.5).px, original.px);
+    e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(12.0, 9.0));
+    let shifted = apply(&e, &a, &b, 0.5);
+    assert!(mean_abs(&original, &shifted) > 1e-3);
+    e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(24.0, 18.0));
+    assert_eq!(apply_scaled(&e, &a, &b, 0.5, 0.5).px, shifted.px);
+    e.param_mut("rotation").unwrap().value = ParamValue::Float(17.0);
+    let turned = apply_scaled(&e, &a, &b, 0.5, 0.5);
+    assert!(mean_abs(&turned, &shifted) > 1e-3);
+    e.param_mut("rotation").unwrap().value = ParamValue::Float(377.0);
+    assert!(mean_abs(&apply_scaled(&e, &a, &b, 0.5, 0.5), &turned) < 1e-5);
+}
+
+/// Stretch Wipe's Custom direction (upstream #6328) wipes along its Wipe Angle; the four stored
+/// directions ignore it.
+#[test]
+fn stretch_wipe_custom_angle_keeps_the_four_stored_directions() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("stretch_wipe").unwrap().instance();
+    e.param_mut("stretch").unwrap().value = ParamValue::Float(5.0);
+    let mut old = e.clone();
+    old.params.remove("angle");
+    for (dir, degrees) in [(0, 180.0), (1, 270.0), (2, 0.0), (3, 90.0)] {
+        old.param_mut("direction").unwrap().value = ParamValue::Choice(dir);
+        let expected = apply(&old, &a, &b, 0.4);
+        e.param_mut("direction").unwrap().value = ParamValue::Choice(dir);
+        e.param_mut("angle").unwrap().value = ParamValue::Float(45.0);
+        assert_eq!(apply(&e, &a, &b, 0.4).px, expected.px);
+        e.param_mut("direction").unwrap().value = ParamValue::Choice(4);
+        e.param_mut("angle").unwrap().value = ParamValue::Float(degrees);
+        assert!(mean_abs(&apply(&e, &a, &b, 0.4), &expected) < 1e-5, "{degrees}°");
+    }
+    // a diagonal crosses both the top and the bottom of the frame
+    e.param_mut("angle").unwrap().value = ParamValue::Float(45.0);
+    let mid = apply(&e, &a, &b, 0.5);
+    for x in [W / 2 - 10, W / 2 + 10] {
+        assert_eq!(mid.get(x, 2), a.get(x, 2));
+        assert_eq!(mid.get(x, H - 3), b.get(x, H - 3));
+    }
+}
+
+/// Hostile values for the seven new controls draw finite pixels.
+#[test]
+fn additive_transition_controls_survive_hostile_values() {
+    let (a, b) = (frame_a(), frame_b());
+    let controls: [(&str, &[&str]); 7] = [
+        ("glitch", &["pattern_interval"]),
+        ("earthquake", &["strength", "dissolve_duration"]),
+        ("stretch_wipe", &["angle"]),
+        ("kaleidoscope", &["rotation"]),
+        ("liquid_distortion", &["dissolve_duration"]),
+        ("vhs_damage", &["desaturation"]),
+        ("motion_camera", &["dissolve_duration", "dissolve_position"]),
+    ];
+    for (id, params) in controls {
+        let mut e = filmcraft_project::find_effect(id).unwrap().instance();
+        if id == "stretch_wipe" {
+            e.param_mut("direction").unwrap().value = ParamValue::Choice(4);
+        }
+        for v in [f64::NAN, f64::INFINITY, -1e300, 3e38, -3e38] {
+            for p in params.iter() {
+                e.param_mut(p).unwrap().value = ParamValue::Float(v);
+            }
+            if id == "kaleidoscope" {
+                e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(v, -v));
+            }
+            for p in [0.001, 0.4, 0.999] {
+                assert!(apply(&e, &a, &b, p).px.iter().all(|x| x.is_finite()), "{id} {v} at {p}");
+            }
+        }
+    }
+}
+
 /// A saved Flicker (no Hold Frames, no Blend) renders on the timeline exactly as it did before:
 /// every frame sampled, the chosen shot only.
 #[test]
@@ -591,6 +827,9 @@ fn every_parameter_changes_the_picture() {
             // a style's own settings show in that style
             if d.id == "roll_3d" && filmcraft_project::vtransition::cube_field(pd.id) {
                 base.param_mut("style").unwrap().value = ParamValue::Choice(0);
+            }
+            if d.id == "stretch_wipe" && pd.id == "angle" {
+                base.param_mut("direction").unwrap().value = ParamValue::Choice(filmcraft_project::vtransition::STRETCH_CUSTOM);
             }
             if d.id == "plateau_wipe" {
                 if filmcraft_project::vtransition::plateau_step_field(pd.id) {

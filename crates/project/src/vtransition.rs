@@ -35,6 +35,11 @@ const WIPE: &[&str] = &["Video Transitions", "Wipe"];
 
 /// Direction choices (index 3, "From West", moves left → right).
 pub const DIR_OPTS: &[&str] = &["From North", "From East", "From South", "From West"];
+/// Stretch Wipe's directions: the four stored ones keep their indices, and Custom wipes along its
+/// Wipe Angle (upstream #6328). Every other transition's menu is unchanged.
+const STRETCH_DIRECTIONS: &[&str] = &[DIR_OPTS[0], DIR_OPTS[1], DIR_OPTS[2], DIR_OPTS[3], "Custom"];
+/// The Stretch Wipe direction that uses its Wipe Angle.
+pub const STRETCH_CUSTOM: u32 = 4;
 /// Whether a 3D Roll rolls repeated passes (the Roll style, upstream #6363). Only a stored Roll
 /// style does: a 3D Roll saved before the style existed is the original cube.
 pub fn repeated_roll(effect: &crate::EffectInstance) -> bool {
@@ -203,7 +208,19 @@ pub(crate) fn video_transition_defs() -> Vec<EffectDef> {
         ),
         // ---- Grunge & Distort ----
         tr("chaos", "Chaos", GRUNGE, m, vec![amount(60.0), seed()]),
-        tr("earthquake", "Earthquake", GRUNGE, m, vec![num("shake", "Shake", 40.0, 400.0, "px"), seed(), motion_blur()]),
+        tr(
+            "earthquake",
+            "Earthquake",
+            GRUNGE,
+            m,
+            vec![
+                num("shake", "Shake", 40.0, 400.0, "px"),
+                seed(),
+                motion_blur(),
+                num("strength", "Motion Strength", 100.0, 100.0, "%"),
+                num("dissolve_duration", "Dissolve Duration", 40.0, 100.0, "%"),
+            ],
+        ),
         tr(
             "flicker",
             "Flicker",
@@ -217,7 +234,13 @@ pub(crate) fn video_transition_defs() -> Vec<EffectDef> {
             ],
         ),
         tr("glass", "Glass", GRUNGE, m, vec![num("cell_size", "Shard Size", 90.0, 1000.0, "px"), num("refraction", "Refraction", 40.0, 400.0, "px"), seed()]),
-        tr("glitch", "Glitch", GRUNGE, m, vec![amount(60.0), seed()]),
+        tr(
+            "glitch",
+            "Glitch",
+            GRUNGE,
+            m,
+            vec![amount(60.0), seed(), fixed(fs("pattern_interval", "Pattern Interval", 100.0, (25.0, 400.0), (25.0, 400.0), "%", 1))],
+        ),
         tr(
             "grunge",
             "Grunge",
@@ -230,16 +253,28 @@ pub(crate) fn video_transition_defs() -> Vec<EffectDef> {
                 seed(),
             ],
         ),
-        tr("kaleidoscope", "Kaleidoscope", GRUNGE, m, vec![range("segments", "Segments", 6.0, 2.0, 32.0, ""), num("zoom", "Zoom", 30.0, 100.0, "%")]),
+        tr(
+            "kaleidoscope",
+            "Kaleidoscope",
+            GRUNGE,
+            m,
+            vec![range("segments", "Segments", 6.0, 2.0, 32.0, ""), num("zoom", "Zoom", 30.0, 100.0, "%"), centre(), angle("rotation", "Rotation", 0.0)],
+        ),
         tr(
             "liquid_distortion",
             "Liquid Distortion",
             GRUNGE,
             m,
-            vec![num("amount", "Amount", 60.0, 500.0, "px"), num("scale", "Scale", 200.0, 2000.0, "px"), seed()],
+            vec![
+                num("amount", "Amount", 60.0, 500.0, "px"),
+                num("scale", "Scale", 200.0, 2000.0, "px"),
+                seed(),
+                num("dissolve_duration", "Dissolve Duration", 40.0, 100.0, "%"),
+            ],
         ),
         tr("tv_power", "TV Power", GRUNGE, m, vec![colour("glow_color", "Glow Color", [0.85, 0.95, 1.0, 1.0]), num("line", "Line Thickness", 4.0, 50.0, "px")]),
-        tr("vhs_damage", "VHS Damage", GRUNGE, m, vec![amount(60.0), seed()]),
+        // Desaturation's default is the fixed 40 % (at full Amount) VHS Damage had before
+        tr("vhs_damage", "VHS Damage", GRUNGE, m, vec![amount(60.0), seed(), num("desaturation", "Desaturation", 40.0, 100.0, "%")]),
         // ---- Immersive Video (flat equirectangular approximations; see the render crate) ----
         tr("vr_chroma_leaks", "VR Chroma Leaks", IMMERSIVE, m, vec![amount(70.0), seed()]),
         tr("vr_gradient_wipe", "VR Gradient Wipe", IMMERSIVE, m, vec![num("softness", "Softness", 20.0, 100.0, "%"), b("invert", "Invert Gradient", false)]),
@@ -317,7 +352,19 @@ pub(crate) fn video_transition_defs() -> Vec<EffectDef> {
         tr("stretch", "Stretch", SLIDE, m, vec![direction()]),
         tr("whip", "Whip", SLIDE, m, vec![direction(), num("blur", "Blur", 80.0, 100.0, "%")]),
         // ---- Smart Tools ----
-        tr("motion_camera", "Motion Camera", SMART, m, vec![range("zoom", "Zoom", 40.0, 0.0, 200.0, "%"), angle("rotation", "Rotation", 8.0), motion_blur()]),
+        tr(
+            "motion_camera",
+            "Motion Camera",
+            SMART,
+            m,
+            vec![
+                range("zoom", "Zoom", 40.0, 0.0, 200.0, "%"),
+                angle("rotation", "Rotation", 8.0),
+                motion_blur(),
+                num("dissolve_duration", "Dissolve Duration", 40.0, 100.0, "%"),
+                num("dissolve_position", "Dissolve Position", 50.0, 100.0, "%"),
+            ],
+        ),
         tr("motion_tween", "Motion Tween", SMART, m, vec![range("scale", "Scale Match", 15.0, 0.0, 100.0, "%")]),
         tr(
             "shape_dissolve",
@@ -449,7 +496,13 @@ pub(crate) fn video_transition_defs() -> Vec<EffectDef> {
                 border(),
             ),
         ),
-        tr("stretch_wipe", "Stretch Wipe", WIPE, m, vec![direction(), num("stretch", "Stretch", 200.0, 2000.0, "px")]),
+        tr(
+            "stretch_wipe",
+            "Stretch Wipe",
+            WIPE,
+            m,
+            vec![ch("direction", "Direction", STRETCH_DIRECTIONS, 3), angle("angle", "Wipe Angle", 0.0), num("stretch", "Stretch", 200.0, 2000.0, "px")],
+        ),
         // ---- Legacy ----
         tr("additive_dissolve_legacy", "Additive Dissolve (Legacy)", LEGACY_VIDEO_TRANSITIONS, A, vec![]),
         tr("barn_doors", "Barn Doors", LEGACY_VIDEO_TRANSITIONS, A, with(vec![ch("orientation", "Orientation", AXIS_OPTS, 1)], border())),
