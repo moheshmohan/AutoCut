@@ -5114,3 +5114,4 @@ speech emotion	Dramatic	ドラマチック
 sampling	Temperature	温度
 speech	Language	言語
 	Boost quiet audio waveforms	小さな音量のオーディオ波形を拡大
+	Could not save the Timeline's setup: {e}	タイムラインの設定を保存できませんでした: {e}

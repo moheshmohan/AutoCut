@@ -1339,3 +1339,4 @@ speech emotion	Dramatic	Драматично
 sampling	Temperature	Температура
 speech	Language	Мова
 	Boost quiet audio waveforms	Підсилювати тихі осцилограми аудіо
+	Could not save the Timeline's setup: {e}	Не вдалося зберегти налаштування часової шкали: {e}

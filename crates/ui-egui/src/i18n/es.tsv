@@ -5115,3 +5115,4 @@ speech emotion	Dramatic	Dramático
 sampling	Temperature	Temperatura
 speech	Language	Idioma
 	Boost quiet audio waveforms	Ampliar las formas de onda de audio silenciosas
+	Could not save the Timeline's setup: {e}	No se pudo guardar la configuración de la línea de tiempo: {e}

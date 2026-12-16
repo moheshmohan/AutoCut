@@ -242,6 +242,80 @@ impl Default for TimelineView {
     }
 }
 
+/// How the user set the Timeline up, whatever the project: kept in [`TimelineSetup::FILE`] beside
+/// the preferences, so it comes back at the next start (upstream #6163). A sequence's own zoom,
+/// scroll and track heights are saved with its project; the heights here are the last used, which
+/// a sequence without its own opens with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TimelineSetup {
+    pub split: f32,
+    pub header_width: f32,
+    pub video_track_height: f32,
+    pub audio_track_height: f32,
+    pub show_thumbnails: bool,
+    pub thumbnail_mode: ThumbnailMode,
+    pub show_waveforms: bool,
+    pub dynamic_waveforms: bool,
+}
+
+impl Default for TimelineSetup {
+    fn default() -> Self {
+        Self::of(&TimelineView::default(), &Default::default())
+    }
+}
+
+impl TimelineSetup {
+    pub const FILE: &str = "timeline.json";
+    /// The largest file read: a setup is a few hundred bytes.
+    const MAX_FILE_BYTES: u64 = 64 * 1024;
+
+    pub fn of(v: &TimelineView, extras: &crate::panels::menu_dialogs::Extras) -> Self {
+        Self {
+            split: v.split,
+            header_width: v.header_w,
+            video_track_height: v.video_track_h,
+            audio_track_height: v.audio_track_h,
+            show_thumbnails: v.show_thumbnails,
+            thumbnail_mode: v.thumbnail_mode,
+            show_waveforms: v.show_waveforms,
+            dynamic_waveforms: extras.dynamic_waveforms,
+        }
+    }
+
+    pub fn show(&self, v: &mut TimelineView, extras: &mut crate::panels::menu_dialogs::Extras) {
+        (v.split, v.header_w) = (self.split, self.header_width);
+        (v.video_track_h, v.audio_track_h) = (self.video_track_height, self.audio_track_height);
+        (v.show_thumbnails, v.thumbnail_mode, v.show_waveforms) = (self.show_thumbnails, self.thumbnail_mode, self.show_waveforms);
+        extras.dynamic_waveforms = self.dynamic_waveforms;
+    }
+
+    /// The setup in `path`, the default when there is none. The file is not trusted: a number out
+    /// of range is brought into it (the track heights into the track height commands' own limits),
+    /// and a file that does not read, or is too large to be one, gives the default.
+    pub fn load(path: &std::path::Path) -> Self {
+        use crate::panels::keyboard::{MAX_TRACK_H, MIN_TRACK_H};
+        let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= Self::MAX_FILE_BYTES);
+        let read: Self = small.then(|| std::fs::read(path).ok()).flatten().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let d = Self::default();
+        let within = |x: f32, or: f32, lo: f32, hi: f32| if x.is_finite() { x.clamp(lo, hi) } else { or };
+        Self {
+            split: within(read.split, d.split, 0.05, 0.95),
+            header_width: within(read.header_width, d.header_width, 120.0, 800.0),
+            video_track_height: within(read.video_track_height, d.video_track_height, MIN_TRACK_H, MAX_TRACK_H),
+            audio_track_height: within(read.audio_track_height, d.audio_track_height, MIN_TRACK_H, MAX_TRACK_H),
+            ..read
+        }
+    }
+
+    /// Write the setup to `path` through a temporary file, so a failed write never leaves half a file.
+    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?)?;
+        std::fs::rename(tmp, path)
+    }
+}
+
 /// Video thumbnails on timeline clips (Timeline wrench menu ▸ Show Video Thumbnails).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThumbnailMode {

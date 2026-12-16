@@ -222,6 +222,14 @@ project opens. Folders on another computer or a device are never used.
 
 Preferences are stored in `<data dir>/preferences.json`. The `prefs.*` commands read and change them.
 
+How the Timeline is set up, whatever the project, is kept beside them in `<data dir>/timeline.json`
+and comes back at the next start: the line between video and audio tracks, the track headers'
+width, the track heights last used (which a sequence without its own saved view opens with), Show
+Video Thumbnails and its mode, Show Audio Waveforms and View ▸ Dynamic Audio Waveforms. It is
+written after a change, once the pointer that drags the change is up; a file that does not read
+gives the defaults, and numbers out of range are brought into range (track heights to the track
+height commands' 24–240). A sequence's own zoom, scroll and track heights stay with its project.
+
 ## Crash recovery
 
 Premiere's auto-save can lose up to one interval of work. FilmCraft also keeps a **recovery journal**:

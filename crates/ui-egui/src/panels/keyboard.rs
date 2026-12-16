@@ -139,8 +139,10 @@ pub const COMMANDS: &[UiCommand] = &[
 pub const HELP_URL: &str = "https://github.com/storytold/filmcraft/tree/main/docs";
 
 const HEIGHT_STEP: f32 = 12.0;
-const MIN_TRACK_H: f32 = 24.0;
-const MAX_TRACK_H: f32 = 240.0;
+/// The track heights the track height commands keep to (also the kept Timeline setup's limits,
+/// `state::TimelineSetup::load`, so the two cannot drift apart).
+pub(crate) const MIN_TRACK_H: f32 = 24.0;
+pub(crate) const MAX_TRACK_H: f32 = 240.0;
 
 /// Run a keyboard UI command; None when `id` is not one of them.
 pub fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Option<Result<Value, String>> {

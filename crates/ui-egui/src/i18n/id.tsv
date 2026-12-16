@@ -4605,3 +4605,4 @@ speech emotion	Dramatic	Dramatis
 sampling	Temperature	Temperatur
 speech	Language	Bahasa
 	Boost quiet audio waveforms	Perkuat bentuk gelombang audio yang pelan
+	Could not save the Timeline's setup: {e}	Tidak dapat menyimpan pengaturan Linimasa: {e}

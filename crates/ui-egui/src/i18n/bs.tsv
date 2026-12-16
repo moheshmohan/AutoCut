@@ -4599,3 +4599,4 @@ speech emotion	Dramatic	Dramatično
 sampling	Temperature	Temperatura
 speech	Language	Jezik
 	Boost quiet audio waveforms	Pojačaj tihe audio talasne oblike
+	Could not save the Timeline's setup: {e}	Nije moguće sačuvati postavke vremenske linije: {e}

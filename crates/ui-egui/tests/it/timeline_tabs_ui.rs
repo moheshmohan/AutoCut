@@ -112,10 +112,11 @@ fn each_sequence_tab_keeps_its_own_zoom_scroll_and_track_heights() {
     d.ok("ui.set", json!({"timeline": {"pps": 333.0, "scroll": 4.5, "videoTrackHeight": 96.0}}));
     d.frames(3);
     assert_eq!(d.view(), (333.0, 4.5, 96.0));
-    // a sequence shown for the first time is fitted, at the default track height
+    // a sequence shown for the first time is fitted, at the track height last used (upstream
+    // #6163, the Timeline setup kept across restarts; it was the default 60 before)
     let other = d.new_sequence("Other");
     let fitted = d.view();
-    assert!(fitted.0 != 333.0 && fitted.1 == 0.0 && fitted.2 == 60.0, "{fitted:?}");
+    assert!(fitted.0 != 333.0 && fitted.1 == 0.0 && fitted.2 == 96.0, "{fitted:?}");
     d.ok("ui.set", json!({"timeline": {"pps": 20.0, "scroll": 1.0, "videoTrackHeight": 30.0}}));
     d.frames(3);
     // back and forth by clicking the tabs: each comes back as it was left

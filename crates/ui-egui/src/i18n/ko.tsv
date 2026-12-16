@@ -4626,3 +4626,4 @@ speech emotion	Dramatic	극적
 sampling	Temperature	온도
 speech	Language	언어
 	Boost quiet audio waveforms	조용한 오디오 파형 확대
+	Could not save the Timeline's setup: {e}	타임라인 설정을 저장할 수 없습니다: {e}

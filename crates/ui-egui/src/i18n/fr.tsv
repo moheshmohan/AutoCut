@@ -4628,3 +4628,4 @@ speech emotion	Dramatic	Dramatique
 sampling	Temperature	Température
 speech	Language	Langue
 	Boost quiet audio waveforms	Amplifier les formes d'onde audio faibles
+	Could not save the Timeline's setup: {e}	Impossible d’enregistrer la configuration de la Timeline : {e}

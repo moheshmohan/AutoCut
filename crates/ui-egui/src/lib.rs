@@ -398,6 +398,12 @@ pub struct FilmcraftApp {
     /// Files being dragged over the window from the OS (count, pointer): the Timeline previews where they would land.
     file_drag_hover: Option<(usize, egui::Pos2)>,
     timeline_view_last: Option<filmcraft_engine::project::SequenceView>,
+    /// The Timeline's setup as it was last read from or written to its file (see
+    /// `keep_timeline_setup`); `None` before it is read.
+    timeline_setup: Option<state::TimelineSetup>,
+    /// That write failed. It is tried again at the next change and when the app closes, not in
+    /// every frame.
+    timeline_setup_unsaved: bool,
     pub fps: f32,
     last_time: f64,
     bindings: Vec<menus::KeyBinding>,
@@ -647,6 +653,8 @@ impl FilmcraftApp {
             pending_timeline_drop: None,
             file_drag_hover: None,
             timeline_view_last: None,
+            timeline_setup: None,
+            timeline_setup_unsaved: false,
             fps: 60.0,
             last_time: 0.0,
             bindings: Vec::new(),
@@ -919,8 +927,9 @@ impl FilmcraftApp {
                     self.timeline_view_last = Some(s);
                 }
                 None => {
-                    let d = state::TimelineView::default();
-                    (v.v_scroll, v.a_scroll, v.video_track_h, v.audio_track_h) = (0.0, 0.0, d.video_track_h, d.audio_track_h);
+                    // fitted, with the track heights last used (upstream #6163; kept across
+                    // restarts in the Timeline setup)
+                    (v.v_scroll, v.a_scroll) = (0.0, 0.0);
                     (v.fit_pending, v.fit_empty) = (true, None);
                     self.timeline_view_last = None;
                 }
@@ -935,6 +944,32 @@ impl FilmcraftApp {
             self.timeline_view_last = Some(s);
             self.session.state.timeline_views.insert(active, s);
         }
+    }
+
+    /// Keeps the Timeline as the user set it up ([`state::TimelineSetup`]) across restarts
+    /// (upstream #6163): reads its file before the first frame, and writes it after a change, once
+    /// the pointer that drags the change is up. A write that failed is tried again at the next
+    /// change and when the app closes (`closing`), not in every frame.
+    fn keep_timeline_setup(&mut self, pointer_down: bool, closing: bool) {
+        let Some(path) = self.session.prefs_path.as_ref().and_then(|p| p.parent()).map(|d| d.join(state::TimelineSetup::FILE)) else { return };
+        if self.timeline_setup.is_none() {
+            let saved = state::TimelineSetup::load(&path);
+            saved.show(&mut self.ui.timeline, &mut self.ui.extras);
+            self.timeline_setup = Some(saved);
+            return;
+        }
+        let now = state::TimelineSetup::of(&self.ui.timeline, &self.ui.extras);
+        let retry = closing && self.timeline_setup_unsaved;
+        if pointer_down || (self.timeline_setup.as_ref() == Some(&now) && !retry) {
+            return;
+        }
+        let saved = now.save(&path);
+        self.timeline_setup_unsaved = saved.is_err();
+        if let Err(e) = saved {
+            log::warn!("saving the Timeline's setup: {e}");
+            self.ui.status = tlf!("Could not save the Timeline's setup: {e}", e);
+        }
+        self.timeline_setup = Some(now);
     }
 
     fn workspaces_path(&self) -> Option<std::path::PathBuf> {
@@ -2198,6 +2233,7 @@ impl FilmcraftApp {
         }
         self.sync_pool();
         self.apply_prefs(&ctx);
+        self.keep_timeline_setup(ctx.input(|i| i.pointer.any_down()), false);
         #[cfg(not(target_arch = "wasm32"))]
         self.tick_media_refresh(&ctx);
         for ev in self.session.drain_events() {
@@ -2608,6 +2644,7 @@ impl eframe::App for FilmcraftApp {
 
     fn on_exit(&mut self) {
         self.remember_layout();
+        self.keep_timeline_setup(false, true);
         // Flush the recovery journal and stop the auto-save worker; a session with nothing unsaved
         // removes its journal, one with unsaved changes keeps it for the next launch.
         self.session.shutdown();
