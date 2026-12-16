@@ -36,6 +36,7 @@ pub mod easing;
 mod grunge;
 mod legacy;
 mod lights;
+mod mosaic;
 mod motion;
 pub mod shader;
 mod special;

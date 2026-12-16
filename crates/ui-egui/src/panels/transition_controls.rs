@@ -22,7 +22,8 @@
 //! Automation ids: `effectControls.transition.duration`, `.alignment` (+ `.alignment.option.<center|
 //! start|end>` while open), `.reverse`, `.reset`, `.param.<id>` (a point's are `.param.<id>.x` /
 //! `.y`; a list's entries `.param.<id>.option.<n>` while open; a setting with a reset of its own
-//! has `.param.<id>.reset`); its timeline's
+//! has `.param.<id>.reset`), a Mosaic's Tile Count buttons `.resetCount` and `.randomizeColors`;
+//! its timeline's
 //! `effectControls.transition.timeline`, `.timeline.ruler`, `.timeline.a` / `.timeline.b` (the
 //! clips, labelled with their names), `.timeline.span` (the transition) with its ends
 //! `.timeline.span.in` / `.timeline.span.out`, `.timeline.cut` (the cut line over the transition,
@@ -176,6 +177,18 @@ pub fn effect_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, id
                 }
                 // a setting a saved transition lacks shows the value it renders with
                 let value = x.effect.params.get(pd.id).map_or_else(|| x.effect.missing_value(pd), |p| &p.value);
+                // a radial Mosaic's centre shows where it is drawn: an axis too large for f32 is
+                // drawn at the frame's middle (upstream 95854fa0a), and editing the other axis
+                // stores that; a usable coordinate keeps its precision
+                let rendered;
+                let value = match value {
+                    ParamValue::Vec2(p) if mosaic_tiles(&x) && pd.id == "center" => {
+                        let axis = |v: f64, extent: f64| if (v as f32).is_finite() { v } else { extent / 2.0 };
+                        rendered = ParamValue::Vec2(filmcraft_geom::Vec2::new(axis(p.x, fw), axis(p.y, fh)));
+                        &rendered
+                    }
+                    v => v,
+                };
                 ui.label(crate::i18n::t(pd.label));
                 ui.horizontal(|ui| {
                     let edited = ui.add_enabled_ui(!greyed(&x, pd.id), |ui| param_widget(ui, &mut elems, pd.id, &pd.kind, value, (fw, fh), on_picture)).inner;
@@ -194,6 +207,14 @@ pub fn effect_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, id
                 });
                 ui.end_row();
                 row_line(ui);
+                if pd.id == "tile_count" && mosaic_tiles(&x) {
+                    ui.label("");
+                    if let Some(c) = tile_actions(ui, &mut elems, &x) {
+                        changes.push(c);
+                    }
+                    ui.end_row();
+                    row_line(ui);
+                }
             }
         });
         ui.add_space(8.0);
@@ -500,6 +521,7 @@ fn setting_shown(x: &Transition, pid: &str) -> bool {
         "plateau_wipe" => pid == "style" || plateau_step_field(pid) != plateau_lift(&x.effect),
         // Stretch Wipe's Wipe Angle is its Custom direction's (#6328)
         "stretch_wipe" => pid != "angle" || matches!(x.effect.param("direction").map(|p| &p.value), Some(ParamValue::Choice(STRETCH_CUSTOM))),
+        "mosaic_transition" => mosaic_row(x, pid),
         "radial_wipe" => match pid {
             "corner" => !radial_iris(&x.effect),
             _ => !iris_field(pid) || radial_iris(&x.effect),
@@ -514,6 +536,64 @@ fn greyed(x: &Transition, pid: &str) -> bool {
     let blur_off = matches!(x.effect.param("blur_enabled").map(|p| &p.value), Some(ParamValue::Bool(false)));
     let circle = x.effect.f64_at("roundness", Tick::ZERO) >= 100.0;
     (matches!(x.effect.effect.as_str(), "roll_3d" | "plateau_wipe") && pid == "motion_blur" && blur_off) || (iris_style(x) && pid == "angle" && circle)
+}
+
+/// A Mosaic transition on its Tile Count grid (#6272).
+fn mosaic_tiles(x: &Transition) -> bool {
+    x.effect.effect == "mosaic_transition" && matches!(x.effect.param("grid").map(|p| &p.value), Some(ParamValue::Choice(1)))
+}
+
+/// Whether a Mosaic transition's setting `pid` acts, so its row shows: the Pixels grid's own two,
+/// or on the Tile Count grid those its reveal and styling use (the others keep their values).
+fn mosaic_row(x: &Transition, pid: &str) -> bool {
+    if !mosaic_tiles(x) {
+        return matches!(pid, "grid" | "block_size" | "dissolve");
+    }
+    let wipe = match x.effect.param("wipe").map(|p| &p.value) {
+        Some(ParamValue::Choice(n)) => *n,
+        _ => 0,
+    };
+    match pid {
+        "block_size" => false,
+        "dissolve" => wipe == 0,
+        "direction" => wipe == 1,
+        "center" => wipe == 2,
+        "overlap" | "variation" => wipe != 0,
+        "light_angle" | "light_strength" => x.effect.f64_at("relief", Tick::ZERO) > 0.0,
+        "tint_color" | "tint_variation" => x.effect.f64_at("tint_amount", Tick::ZERO) > 0.0,
+        "outline_color" | "outline_opacity" => x.effect.f64_at("outline_width", Tick::ZERO) > 0.0,
+        _ => true,
+    }
+}
+
+/// The Tile Count grid's buttons, as `sequence.setTransition` params: Reset Tile Count (eight
+/// across, nothing else) and, while a tint or an outline shows, Randomize Colors (both shown
+/// colours in one edit).
+fn tile_actions(ui: &mut egui::Ui, elems: &mut Elems, x: &Transition) -> Option<Value> {
+    use std::hash::{BuildHasher, RandomState};
+    let mut out = None;
+    ui.horizontal(|ui| {
+        let r = ui.button(tl!("Reset Tile Count"));
+        elems.push(("effectControls.transition.resetCount".into(), r.rect, "Reset Tile Count".into()));
+        if r.clicked() {
+            out = Some(json!({"params": {"tile_count": 8}}));
+        }
+        let colours: Vec<&str> = ["tint_color", "outline_color"].into_iter().filter(|c| mosaic_row(x, c)).collect();
+        if !colours.is_empty() {
+            let r = ui.button(tl!("Randomize Colors"));
+            elems.push(("effectControls.transition.randomizeColors".into(), r.rect, "Randomize Colors".into()));
+            if r.clicked() {
+                let random = RandomState::new();
+                let mut params = json!({});
+                for name in colours {
+                    let rgb = random.hash_one(name).to_le_bytes();
+                    params[name] = json!([rgb[0], rgb[1], rgb[2]].map(|v| f32::from(v) / 255.0));
+                }
+                out = Some(json!({ "params": params }));
+            }
+        }
+    });
+    out
 }
 
 /// A Radial Wipe in its Iris style.

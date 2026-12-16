@@ -632,6 +632,77 @@ fn kaleidoscope_edits_one_center_axis_at_a_time() {
     assert!(d.transition(id).unwrap()["params"]["rotation"].is_null());
 }
 
+/// Upstream #6272: the Mosaic shows the rows that act and keeps the others' values; Reset Tile
+/// Count changes the tile count alone and Randomize Colors the shown colours, each one undo step.
+#[test]
+fn mosaic_transition_keeps_inactive_values_and_resets_density_alone() {
+    let (mut d, id) = saved_transition("mosaic_transition", |_| true);
+    let field = |name: &str| format!("effectControls.transition.param.{name}");
+    assert!(d.find(&field("block_size")).is_some());
+    assert!(d.find(&field("tile_count")).is_none());
+    assert!(d.find("effectControls.transition.resetCount").is_none());
+    d.exec(
+        "sequence.setTransition",
+        json!({"transition": id, "params": {
+            "grid": "Tile Count", "tile_count": 25.8, "tile_shape": "Hexagon", "wipe": "Linear",
+            "tint_variation": 35, "outline_opacity": 42
+        }}),
+    );
+    d.frames(4);
+    assert!(d.find(&field("block_size")).is_none());
+    assert!(d.find(&field("direction")).is_some());
+    assert!(d.find(&field("center.x")).is_none());
+    assert!(d.find("effectControls.transition.randomizeColors").is_none());
+    let params = |d: &mut Driver| d.transition(id).unwrap()["params"].clone();
+    let before = params(&mut d);
+    assert_eq!(before["tile_count"], json!({"Float": 26.0}));
+    d.click("effectControls.transition.resetCount");
+    let mut expected = before.clone();
+    expected["tile_count"] = json!({"Float": 8.0});
+    assert_eq!(params(&mut d), expected);
+    d.exec("edit.undo", json!({}));
+    assert_eq!(params(&mut d), before);
+    // start between 8-bit steps, so a random 8-bit colour always differs
+    d.exec(
+        "sequence.setTransition",
+        json!({"transition": id, "params": {
+            "wipe": "Radial", "tint_amount": 55, "outline_width": 12,
+            "tint_color": [0.5, 1, 1], "outline_color": [0, 0.5, 0]
+        }}),
+    );
+    d.frames(4);
+    assert!(d.find(&field("direction")).is_none());
+    assert!(d.find(&field("center.x")).is_some());
+    let saved = params(&mut d);
+    assert_eq!(saved["tint_variation"], json!({"Float": 35.0}));
+    assert_eq!(saved["outline_opacity"], json!({"Float": 42.0}));
+    d.click("effectControls.transition.randomizeColors");
+    let recolored = params(&mut d);
+    assert_ne!(recolored["tint_color"], saved["tint_color"]);
+    assert_ne!(recolored["outline_color"], saved["outline_color"]);
+    d.exec("edit.undo", json!({}));
+    assert_eq!(params(&mut d), saved);
+}
+
+/// Upstream 95854fa0a: a radial Mosaic's centre too large for f32 shows as the centre it is drawn
+/// at, without rewriting the project; editing the other axis stores that centre.
+#[test]
+fn mosaic_radial_edit_uses_the_rendered_center_on_the_other_axis() {
+    let (mut d, id) = saved_transition("mosaic_transition", |_| true);
+    let (width, _) = frame_size(&mut d);
+    let point = |d: &mut Driver| d.transition(id).unwrap()["params"]["center"]["Vec2"].clone();
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"grid": "Tile Count", "wipe": "Radial", "center": [1e300, 50]}}));
+    d.frames(4);
+    assert_eq!(point(&mut d), json!({"x": 1e300, "y": 50.0}), "viewing it doesn't rewrite it");
+    assert_eq!(d.label("effectControls.transition.param.center.x"), format!("{}", width / 2.0));
+    drag_center(&mut d, "y", 40.0);
+    let moved = point(&mut d);
+    assert_eq!(moved["x"], json!(width / 2.0));
+    assert!(moved["y"].as_f64().unwrap() > 50.0, "{moved}");
+    d.exec("edit.undo", json!({}));
+    assert_eq!(point(&mut d), json!({"x": 1e300, "y": 50.0}));
+}
+
 /// Upstream #6326: a saved Plateau Wipe is the Stepped style and shows its steps only; the
 /// Perspective style shows its lifts, each style keeps the other's values, and a lift resets on
 /// its own.

@@ -349,6 +349,115 @@ fn stretch_wipe_custom_angle_keeps_the_four_stored_directions() {
     }
 }
 
+/// The Mosaic's Tile Count grid (upstream #6272) draws whole tiles at any working size; a Mosaic
+/// saved before (no grid) is the Pixels grid as it was.
+#[test]
+fn mosaic_tile_grid_scales_and_keeps_the_pixel_grid_compatible() {
+    let mut e = filmcraft_project::find_effect("mosaic_transition").unwrap().instance();
+    let (a, b) = (frame_a(), frame_b());
+    let pixels = apply(&e, &a, &b, 0.5);
+    let mut old = e.clone();
+    old.params.retain(|k, _| matches!(k.as_str(), "block_size" | "dissolve"));
+    assert_eq!(apply(&old, &a, &b, 0.5), pixels);
+    e.param_mut("grid").unwrap().value = ParamValue::Choice(1);
+    e.param_mut("dissolve").unwrap().value = ParamValue::Bool(false);
+    for count in [1, 8, 100] {
+        e.param_mut("tile_count").unwrap().value = ParamValue::Float(count as f64);
+        for w in [400, 200] {
+            let ramp = paint(w, 20, |x, _| [x / w as f32, 0.0, 0.0, 1.0]);
+            let m = apply_scaled(&e, &ramp, &ramp, 0.5, w as f32 / 400.0);
+            let changes = (1..w).filter(|&x| m.get(x, 4) != m.get(x - 1, 4)).count();
+            assert_eq!(changes + 1, count, "width {w}");
+        }
+    }
+}
+
+/// The light and tile angles wrap before they are subtracted, so two huge finite angles can't
+/// overflow (upstream 9e687afa1).
+#[test]
+fn mosaic_relief_wraps_angles_before_subtracting() {
+    let mut e = filmcraft_project::find_effect("mosaic_transition").unwrap().instance();
+    e.param_mut("grid").unwrap().value = ParamValue::Choice(1);
+    e.param_mut("relief").unwrap().value = ParamValue::Float(100.0);
+    e.param_mut("light_strength").unwrap().value = ParamValue::Float(100.0);
+    let (a, b) = (frame_a(), frame_b());
+    let mut render = |light, rotation| {
+        e.param_mut("light_angle").unwrap().value = ParamValue::Float(light);
+        e.param_mut("tile_rotation").unwrap().value = ParamValue::Float(rotation);
+        apply(&e, &a, &b, 0.5)
+    };
+    for light in [3e38, -3e38] {
+        assert!(render(light, -light).px.iter().all(|v| v.is_finite()));
+    }
+    assert_eq!(render(405.0, -405.0), render(45.0, -45.0));
+    assert_ne!(render(45.0, -45.0), render(-45.0, -45.0));
+}
+
+/// A radial Mosaic's origin falls back per axis after scaling, and an origin whose distance
+/// overflows f32 still draws (upstream ad73d580f).
+#[test]
+fn mosaic_radial_origin_falls_back_per_axis_after_scaling() {
+    let mut e = filmcraft_project::find_effect("mosaic_transition").unwrap().instance();
+    e.param_mut("grid").unwrap().value = ParamValue::Choice(1);
+    e.param_mut("wipe").unwrap().value = ParamValue::Choice(2);
+    let (a, b) = (frame_a(), frame_b());
+    let mut render = |x, y, scale| {
+        e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(x, y));
+        apply_scaled(&e, &a, &b, 0.4, scale)
+    };
+    let bad_x = render(1e300, 10.0, 1.0);
+    assert!(bad_x.px.iter().all(|v| v.is_finite()));
+    assert_eq!(bad_x, render(W as f64 / 2.0, 10.0, 1.0));
+    assert_eq!(render(8.0, -3e38, 2.0), render(8.0, H as f64 / 4.0, 2.0));
+    // both coordinates fit, but their distance may overflow
+    assert!(render(3e38, -3e38, 1.0).px.iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn mosaic_wipes_follow_the_selected_side_or_origin() {
+    let mut e = filmcraft_project::find_effect("mosaic_transition").unwrap().instance();
+    let a = Image::filled(160, 90, [1.0, 0.0, 0.0, 1.0]);
+    let b = Image::filled(160, 90, [0.0, 0.0, 1.0, 1.0]);
+    e.param_mut("grid").unwrap().value = ParamValue::Choice(1);
+    e.param_mut("wipe").unwrap().value = ParamValue::Choice(1);
+    let west = apply(&e, &a, &b, 0.5);
+    assert_eq!(west.get(10, 45), b.get(10, 45));
+    assert_eq!(west.get(150, 45), a.get(150, 45));
+    e.param_mut("direction").unwrap().value = ParamValue::Choice(1);
+    let east = apply(&e, &a, &b, 0.5);
+    assert_eq!(east.get(10, 45), a.get(10, 45));
+    e.param_mut("wipe").unwrap().value = ParamValue::Choice(2);
+    e.param_mut("tile_shape").unwrap().value = ParamValue::Choice(1);
+    e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(10.0, 10.0));
+    let radial = apply(&e, &a, &b, 0.4);
+    assert_eq!(radial.get(10, 10), b.get(10, 10));
+    assert_eq!(radial.get(145, 80), a.get(145, 80));
+    assert_eq!(apply(&e, &a, &b, 0.0), a);
+    assert_eq!(apply(&e, &a, &b, 1.0), b);
+}
+
+/// Hostile Tile Count settings (huge or non-finite) draw finite pixels.
+#[test]
+fn mosaic_tile_grid_survives_hostile_settings() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("mosaic_transition").unwrap().instance();
+    e.param_mut("grid").unwrap().value = ParamValue::Choice(1);
+    for shape in [0, 1] {
+        e.param_mut("tile_shape").unwrap().value = ParamValue::Choice(shape);
+        for v in [f64::NAN, f64::INFINITY, -1e300, 3e38, -3e38, 0.0] {
+            for id in ["tile_count", "overlap", "variation", "distortion", "rounding", "relief", "tint_amount", "tint_variation", "outline_width"] {
+                e.param_mut(id).unwrap().value = ParamValue::Float(v);
+            }
+            for wipe in [0, 1, 2] {
+                e.param_mut("wipe").unwrap().value = ParamValue::Choice(wipe);
+                for p in [0.001, 0.4, 0.999] {
+                    assert!(apply(&e, &a, &b, p).px.iter().all(|x| x.is_finite()), "{v} wipe {wipe} at {p}");
+                }
+            }
+        }
+    }
+}
+
 /// Hostile values for the seven new controls draw finite pixels.
 #[test]
 fn additive_transition_controls_survive_hostile_values() {
@@ -828,6 +937,19 @@ fn every_parameter_changes_the_picture() {
             if d.id == "roll_3d" && filmcraft_project::vtransition::cube_field(pd.id) {
                 base.param_mut("style").unwrap().value = ParamValue::Choice(0);
             }
+            // the Mosaic's Tile Count settings act on that grid, some only with their reveal or
+            // styling on
+            if d.id == "mosaic_transition" && !matches!(pd.id, "grid" | "block_size" | "dissolve") {
+                base.param_mut("grid").unwrap().value = ParamValue::Choice(1);
+                match pd.id {
+                    "direction" | "variation" | "overlap" => base.param_mut("wipe").unwrap().value = ParamValue::Choice(1),
+                    "center" => base.param_mut("wipe").unwrap().value = ParamValue::Choice(2),
+                    "tint_color" | "tint_variation" => base.param_mut("tint_amount").unwrap().value = ParamValue::Float(65.0),
+                    "outline_opacity" | "outline_color" => base.param_mut("outline_width").unwrap().value = ParamValue::Float(20.0),
+                    "light_angle" | "light_strength" => base.param_mut("relief").unwrap().value = ParamValue::Float(80.0),
+                    _ => {}
+                }
+            }
             if d.id == "stretch_wipe" && pd.id == "angle" {
                 base.param_mut("direction").unwrap().value = ParamValue::Choice(filmcraft_project::vtransition::STRETCH_CUSTOM);
             }
@@ -893,6 +1015,11 @@ fn directions_differ() {
                 e.params.remove("style"); // the four directions are the saved cube's
             }
             e.params.get_mut("direction").unwrap().value = ParamValue::Choice(dir);
+            if d.id == "mosaic_transition" {
+                // the direction of the Tile Count grid's linear reveal
+                e.param_mut("grid").unwrap().value = ParamValue::Choice(1);
+                e.param_mut("wipe").unwrap().value = ParamValue::Choice(1);
+            }
             renders.push(apply(&e, &a, &b, 0.4));
         }
         assert!(mean_abs(&renders[1], &renders[3]) > 1e-3, "{}: East vs West identical", d.id);

@@ -71,6 +71,8 @@ pub(super) fn apply(id: &str, t: &Tx) -> Option<Image> {
                 mix(a, b, smoothstep(-soft, soft, thr - g))
             })
         }
+        // the Tile Count grid (#6272); Pixels, every saved Mosaic's, is the original below
+        "mosaic_transition" if t.choice("grid") == 1 => super::mosaic::apply(t),
         "mosaic_transition" => {
             let max = t.px("block_size").max(1.0);
             let bs = 1.0 + (max - 1.0) * bell(p);

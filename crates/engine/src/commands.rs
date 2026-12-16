@@ -5024,6 +5024,10 @@ fn set_transition_params(e: &mut filmcraft_project::EffectInstance, params: &Val
             (K::Choice(opts), Value::String(sv)) => {
                 V::Choice(opts.iter().position(|o| o.eq_ignore_ascii_case(sv)).ok_or_else(|| bad(cmd, format!("`{k}` must be one of {opts:?}")))? as u32)
             }
+            // the Mosaic transition's Tiles Across is a whole number of tiles (#6272)
+            (K::Float { .. }, Value::Number(n)) if k == "tile_count" && e.effect == "mosaic_transition" => {
+                V::Float(n.as_f64().ok_or_else(|| bad(cmd, "`tile_count` must be a number"))?.round())
+            }
             _ => json_to_param(&pd.default, v).ok_or_else(|| bad(cmd, format!("`{k}`: value has the wrong type")))?,
         };
         let val = match (&pd.kind, val) {
