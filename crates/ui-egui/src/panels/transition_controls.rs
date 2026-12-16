@@ -171,7 +171,7 @@ pub fn effect_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, id
             // an iris opens from a point of the picture: its centre is kept on it (upstream #6327)
             let on_picture = x.effect.effect.starts_with("iris_") || iris_style(&x);
             for pd in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
-                if !shown(&x, pd.id) {
+                if !setting_shown(&x, pd.id) {
                     continue;
                 }
                 // a setting a saved transition lacks shows the value it renders with
@@ -493,7 +493,7 @@ fn paint_ruler(p: &egui::Painter, ruler: Rect, view: (Tick, Tick), rate: FrameRa
 /// Whether setting `pid` of `x` is shown. A style's own settings show only in that style and
 /// keep their values in the other, as upstream's: 3D Roll's cube and roll settings (#6363),
 /// Radial Wipe's corner and iris settings (#6327).
-fn shown(x: &Transition, pid: &str) -> bool {
+fn setting_shown(x: &Transition, pid: &str) -> bool {
     use filmcraft_project::vtransition::{cube_field, iris_field, radial_iris, repeated_roll};
     match x.effect.effect.as_str() {
         "roll_3d" => pid == "style" || cube_field(pid) != repeated_roll(&x.effect),
