@@ -79,6 +79,9 @@ fn meta(command: &str) -> Option<(&'static str, &'static str)> {
 /// Open Recent, Home's cards and Recent list, the empty Timeline's Open Demo Project).
 pub(crate) const REPLACES_PROJECT: [&str; 3] = ["file.newProject", "file.openDemoProject", "file.open"];
 
+/// The Save / Don't Save / Cancel prompt's width (its text wraps inside it).
+const PROMPT_WIDTH: f32 = 380.0;
+
 /// Whether `command` is answered by the Save / Don't Save / Cancel prompt.
 fn is_save_prompt(command: &str) -> bool {
     matches!(command, "file.closeProject" | "app.quit") || REPLACES_PROJECT.contains(&command)
@@ -688,7 +691,9 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
         // editor and blocks it, so no edit can be made behind it and then thrown away by Don't
         // Save. A click on the shade does nothing; Escape is Cancel (below).
         egui::Modal::new(id).show(ctx, |ui| {
-            ui.set_max_width(420.0);
+            // a fixed width: an auto-sized modal settles over several frames (its text wraps to the
+            // last frame's width), and its buttons moved under a click meant for them
+            ui.set_width(PROMPT_WIDTH);
             ui.label(RichText::new(title).strong().size(15.0));
             ui.separator();
             body(ui);
