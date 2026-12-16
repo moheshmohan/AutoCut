@@ -825,7 +825,7 @@ fn audio_stream_info(t: &filmcraft_isobmff::Track, bytes: &crate::Src) -> Option
         c => codec_label(c),
     };
     let (rate, ch) = filmcraft_media::bounded_audio_dimensions(rate, ch).ok()?;
-    Some(AudioStreamInfo { sample_rate: rate, channels: ch, codec, bits_per_sample: bits })
+    Some(AudioStreamInfo { sample_rate: rate, channels: ch, codec, bits_per_sample: bits, name: t.name.clone() })
 }
 
 /// Whether `t` is an E-AC-3 track the file describes as 7.1 (eight channels in its sample entry,
@@ -1729,15 +1729,19 @@ mod multi_audio_tests {
     #[test]
     fn every_audio_track_is_inspected_and_decoded_independently() {
         let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mov)).unwrap();
-        for (rate, value) in [(48_000u32, 8192i16), (24_000, -16384)] {
+        for (rate, value, name) in [(48_000u32, 8192i16, Some("Dialogue")), (24_000, -16384, None)] {
             let entry = SampleEntry::pcm(PcmConfig { bits: 16, float: false, big_endian: false, signed: true, channels: 1, sample_rate: rate as f64 });
-            let track = mux.add_track(TrackConfig::new(entry, rate)).unwrap();
+            let mut cfg = TrackConfig::new(entry, rate);
+            cfg.name = name.map(str::to_string);
+            let track = mux.add_track(cfg).unwrap();
             let data: Vec<u8> = (0..rate / 10).flat_map(|_| value.to_le_bytes()).collect();
             mux.write_sample(track, WriteSample { data: &data, duration: rate / 10, composition_offset: 0, is_sync: true }).unwrap();
         }
         let bytes = mux.finish().unwrap().into_inner();
         let source = super::Mp4Source::open("two.mov", bytes.into()).unwrap();
         assert_eq!(source.info().audio_streams.iter().map(|a| a.sample_rate).collect::<Vec<_>>(), vec![48_000, 24_000]);
+        // a track's title (`udta/name`) is its stream's
+        assert_eq!(source.info().audio_streams.iter().map(|a| a.name.as_deref()).collect::<Vec<_>>(), vec![Some("Dialogue"), None]);
         let primary = source.audio(0, 100, 48_000).unwrap();
         let secondary = source.audio_stream(1, 0, 100, 48_000).unwrap();
         assert!((primary.channels[0][50] - 0.25).abs() < 0.001);

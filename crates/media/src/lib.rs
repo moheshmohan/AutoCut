@@ -174,6 +174,10 @@ pub struct AudioStreamInfo {
     pub channels: u32,
     pub codec: String,
     pub bits_per_sample: Option<u32>,
+    /// The stream's title, where the container gives one (an MP4 / QuickTime track's
+    /// `udta/name`, as ffmpeg and OBS write it): "Dialogue", "Game", a language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -410,7 +414,7 @@ mod importable_tests {
             kind: MediaKind::AudioOnly,
             duration: Tick(0),
             video: None,
-            audio_streams: vec![AudioStreamInfo { sample_rate: 48_000, channels: 60_000, codec: "pcm".into(), bits_per_sample: None }],
+            audio_streams: vec![AudioStreamInfo { sample_rate: 48_000, channels: 60_000, codec: "pcm".into(), bits_per_sample: None, name: None }],
             container: String::new(),
             start_timecode: None,
             file_size: None,

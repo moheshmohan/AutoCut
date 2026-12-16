@@ -271,7 +271,8 @@ fn audio_info(t: &filmcraft_matroska::Track) -> Option<AudioStreamInfo> {
         channels = h.channels as u32;
     }
     let (rate, channels) = filmcraft_media::bounded_audio_dimensions(rate, channels).ok()?;
-    Some(AudioStreamInfo { sample_rate: rate, channels, codec: codec_label(&t.codec), bits_per_sample: a.bit_depth.map(|b| b as u32) })
+    let name = Some(t.name.trim()).filter(|n| !n.is_empty()).map(str::to_string);
+    Some(AudioStreamInfo { sample_rate: rate, channels, codec: codec_label(&t.codec), bits_per_sample: a.bit_depth.map(|b| b as u32), name })
 }
 
 /// The track timestamp that media time zero stands for (#715): the earliest start among the
@@ -906,6 +907,8 @@ mod multi_audio_tests {
         }
         let source = super::MkvSource::open("two.mkv", writer.finish().unwrap().into_inner().into()).unwrap();
         assert_eq!(source.info().audio_streams.iter().map(|a| a.sample_rate).collect::<Vec<_>>(), vec![48_000, 24_000]);
+        // the tracks' names are the streams' titles
+        assert_eq!(source.info().audio_streams.iter().map(|a| a.name.as_deref()).collect::<Vec<_>>(), vec![Some("first"), Some("second")]);
         let primary = source.audio(0, 50, 48_000).unwrap();
         let secondary = source.audio_stream(1, 0, 50, 48_000).unwrap();
         assert!((primary.channels[0][20] - 0.25).abs() < 0.001);
