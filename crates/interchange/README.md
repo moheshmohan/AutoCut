@@ -161,3 +161,9 @@ OMF carries no video at all.
   keeps its filters (they were dropped). A value that is not of its parameter's type (`NaN` and `inf` numbers, a
   choice past the list, a colour channel outside 0..1) leaves the default; export clamps colour channels to 0..1 so a
   tint a hair out of range still reads back (craft-libs 38b2bd153, a0405b1ed, AV480).
+- `tests/fcp7.rs` (`transition_defined_clip_edges_come_from_the_neighbouring_transition` and the four after it): a
+  clip item edge of -1 beside a `transitionitem`, as Premiere and Resolve write a clip under a transition, is the
+  transition's cut, and the source moves on by the handle (at the clip's speed, against its direction when reversed).
+  Before, clips with both edges at -1 were skipped with their dissolves. A source span over the whole transition,
+  within a frame plus 1/900 (29.97 in 30), is no change of speed; a clip left with no length is reported as skipped
+  (craft-libs 786d17c3f, 3c1599349, f3c1c68e9, f9fa1467f, 6fd80b892, AV481).
