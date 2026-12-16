@@ -149,7 +149,11 @@ pub fn render_caption(c: &Caption, style: &CaptionStyle, w: usize, h: usize) -> 
     let mut lines: Vec<String> = Vec::new();
     // (speaker names are metadata; like Premiere, they are not burned in)
     for l in c.plain_lines() {
-        lines.extend(wrap(l.trim(), &ts, max_w));
+        // every mandatory line break starts a line, as in the text layout (U+2028 and the like
+        // would otherwise be laid out inside one caption line and drawn over the next)
+        for (_, p) in filmcraft_text::layout::hard_paragraphs(&l) {
+            lines.extend(wrap(p.trim(), &ts, max_w));
+        }
     }
     lines.retain(|l| !l.is_empty());
     if lines.is_empty() {
@@ -486,6 +490,18 @@ mod tests {
             let bottom = (o.y + last as i32) as f32 + 1.0;
             let want = 540.0 - 0.08 * 540.0;
             assert!((bottom - want).abs() <= 0.5, "outline {outline}: the box ends at {bottom}, the margin says {want}");
+        }
+    }
+
+    /// A LINE SEPARATOR (or another mandatory break `str::lines` keeps) in a caption starts a line
+    /// of its own, like a newline, instead of being laid out inside one caption line.
+    #[test]
+    fn unicode_line_breaks_start_caption_lines() {
+        let st = CaptionStyle::default();
+        let newline = render_caption(&cap("Hello\nworld"), &st, 1920, 1080).unwrap();
+        for b in ["\u{2028}", "\u{2029}", "\u{85}", "\r", "\u{0B}", "\u{0C}"] {
+            let o = render_caption(&cap(&format!("Hello{b}world")), &st, 1920, 1080).unwrap();
+            assert_eq!((o.y, o.h), (newline.y, newline.h), "{b:?}");
         }
     }
 

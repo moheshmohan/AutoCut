@@ -651,7 +651,34 @@ fn paragraph(text: &str, base: usize, sty: &Styles, para: &ParagraphStyle) -> Ve
     out
 }
 
-/// Lay out `text` (paragraphs separated by `\n`).
+/// The paragraphs of `text` with the byte offset each starts at: the text split at every
+/// mandatory line break of UAX #14 (classes BK, CR, LF and NL: LF, VT, FF, CR, NEL, LINE
+/// SEPARATOR, PARAGRAPH SEPARATOR), CR LF counting as one break. The breaks themselves belong to
+/// no paragraph.
+pub fn hard_paragraphs(text: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let mut next = i + c.len_utf8();
+        match c {
+            '\r' => {
+                if chars.next_if(|&(_, n)| n == '\n').is_some() {
+                    next += 1;
+                }
+            }
+            '\n' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}' => {}
+            _ => continue,
+        }
+        out.push((start, text.get(start..i).unwrap_or_default()));
+        start = next;
+    }
+    out.push((start, text.get(start..).unwrap_or_default()));
+    out
+}
+
+/// Lay out `text` (paragraphs separated by mandatory line breaks: `\n`, `\r\n`, U+2028…; see
+/// [`hard_paragraphs`]).
 pub fn layout_uncached(text: &str, style: &TextStyle, para: &ParagraphStyle) -> Layout {
     layout_rich_uncached(text, style, &[], para)
 }
@@ -665,12 +692,9 @@ pub fn layout_rich_uncached(text: &str, style: &TextStyle, runs: &[StyleRun], pa
     if para.vertical {
         return layout_vertical(text, &sty, para, line_h, lay);
     }
-    let mut base = 0usize;
     let mut plines = Vec::new();
-    for p in text.split('\n') {
-        let p_clean = p.strip_suffix('\r').unwrap_or(p);
-        plines.extend(paragraph(p_clean, base, &sty, para));
-        base += p.len() + 1;
+    for (base, p) in hard_paragraphs(text) {
+        plines.extend(paragraph(p, base, &sty, para));
     }
     let rich = sty.rich();
     let first_baseline = match (para.width.is_some(), rich) {
@@ -759,11 +783,9 @@ fn layout_vertical(text: &str, sty: &Styles, para: &ParagraphStyle, col_w: f32, 
     let flat = ParagraphStyle { vertical: true, ..Default::default() };
     lay.vertical = true;
     let rich = sty.rich();
-    let mut base = 0usize;
     let mut ncols = 0usize;
-    for (c, p) in text.split('\n').enumerate() {
+    for (c, (base, p_clean)) in hard_paragraphs(text).into_iter().enumerate() {
         ncols = c + 1;
-        let p_clean = p.strip_suffix('\r').unwrap_or(p);
         let mut cells: Vec<ParaLine> = Vec::new();
         if p_clean.is_empty() {
             cells.extend(paragraph("", base, sty, &flat));
@@ -822,7 +844,6 @@ fn layout_vertical(text: &str, sty: &Styles, para: &ParagraphStyle, col_w: f32, 
                 carets: pl.carets.into_iter().map(|(b, x)| (b, x + shift)).collect(),
             });
         }
-        base += p.len() + 1;
     }
     let (mut y0, mut y1) = (f32::MAX, f32::MIN);
     for l in &lay.lines {
@@ -1251,6 +1272,40 @@ mod tests {
         // tracking widens only the tracked run: 2 clusters × 0.5 em
         let plain = layout(text, &base, &ParagraphStyle::default());
         assert!((l.lines[0].width - plain.lines[0].width - 2.0 * 20.0).abs() < 0.5, "{} {}", l.lines[0].width, plain.lines[0].width);
+    }
+
+    /// Every mandatory line break of UAX #14 starts a new line (CR LF as one), not only `\n`; the
+    /// break characters are not drawn (they showed as missing-glyph boxes).
+    #[test]
+    fn unicode_mandatory_breaks_start_new_lines() {
+        let breaks = ["\n", "\r\n", "\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}"];
+        for vertical in [false, true] {
+            for b in breaks {
+                let text = format!("ab{b}cd");
+                let l = layout(&text, &st(30.0), &ParagraphStyle { vertical, ..Default::default() });
+                let lines: Vec<&str> = l.lines.iter().map(|ln| &text[ln.range.clone()]).collect();
+                if vertical {
+                    // one cell per character, in two columns
+                    assert_eq!(lines, ["a", "b", "c", "d"], "{b:?}");
+                } else {
+                    assert_eq!(lines, ["ab", "cd"], "{b:?}");
+                }
+                assert!(l.glyphs.iter().all(|g| !b.contains(text[g.cluster..].chars().next().unwrap_or('x'))), "{b:?} is not drawn");
+            }
+        }
+        let l = layout("a\r\n\r\nb", &st(30.0), &ParagraphStyle::default());
+        assert_eq!(l.lines.len(), 3, "CR LF CR LF is two breaks, an empty line between");
+    }
+
+    /// The paragraphs and their byte offsets: the breaks belong to none, CR LF is one break, and a
+    /// break at either end gives an empty paragraph there.
+    #[test]
+    fn hard_paragraphs_split_at_the_mandatory_breaks() {
+        assert_eq!(hard_paragraphs(""), [(0, "")]);
+        assert_eq!(hard_paragraphs("ab"), [(0, "ab")]);
+        assert_eq!(hard_paragraphs("a\r\nb\u{2028}c"), [(0, "a"), (3, "b"), (7, "c")]);
+        assert_eq!(hard_paragraphs("\nx\r"), [(0, ""), (1, "x"), (3, "")]);
+        assert_eq!(hard_paragraphs("\r\r\n"), [(0, ""), (1, ""), (3, "")]);
     }
 
     #[test]
