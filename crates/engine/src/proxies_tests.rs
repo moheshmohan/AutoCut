@@ -540,3 +540,160 @@ fn a_finished_job_of_a_replaced_project_applies_nothing() {
     crate::proxies::poll(&mut s);
     assert_ne!(s.project.item(items[0]).unwrap().as_media().unwrap().media, before);
 }
+
+/// What Create Proxies makes of `item` at half size: the proxy's frame size, its sound (channels
+/// and sample rate) if it has any, and the picture of its middle frame.
+fn proxy_made(s: &mut Session, item: filmcraft_project::ItemId) -> ((u32, u32), Option<(u32, u32)>, Vec<u8>) {
+    let r = s.execute("media.createProxies", json!({"items": [item.0], "preset": "prores_proxy_half", "wait": true})).unwrap();
+    let out = r["outputs"][0]["path"].as_str().unwrap_or_else(|| panic!("{r}")).to_string();
+    let proxy = crate::media_pool::MediaPool::default().open_file(&out, s.services.as_ref()).unwrap();
+    let info = proxy.info();
+    let v = info.video.as_ref().unwrap_or_else(|| panic!("{out}: the proxy has no picture"));
+    let frame = proxy.video_frame(filmcraft_media::FrameRequest { time: v.frame_rate.tick_of(6), scale: 1.0 }).unwrap();
+    ((v.width, v.height), info.audio().map(|a| (a.channels, a.sample_rate)), frame.to_rgba8())
+}
+
+/// A project can store another description of a file than the file it reads (a file replaced
+/// while its project was closed). A proxy is made from the file it encodes, as the proxy of a
+/// project that describes the file truly is: at its size, with its pictures unstretched and with
+/// its sound. A pixel aspect set in Interpret Footage still decides the frame the pictures are made
+/// in, so they are as unstretched as without it. Ported from upstream FilmCraft b6a140174 (#6146).
+#[test]
+fn a_proxy_is_made_from_its_file_whatever_the_project_stores_of_it() {
+    let root = tmp_dir("proxy-stored-info");
+    let a = root.join("a.mov");
+    make_movie(&a, DemoScene::Aurora, W, H, 12);
+    let (mut s, items, _) = session_with(&[&a]);
+    let item = items[0];
+    let truly = proxy_made(&mut s, item);
+    assert_eq!(truly.0, (W / 2, H / 2), "the premise: a proxy at half size");
+    assert!(truly.1.is_some(), "the premise: a proxy of a truly described file keeps its sound");
+    let file = s.project.item(item).unwrap().as_media().unwrap().clone();
+    // what a project can store of a file that another has replaced since
+    let stored: [(&str, fn(&mut filmcraft_project::MediaClip)); 3] = [
+        ("another size, pixel aspect and sound", |m| {
+            let v = m.info.video.as_mut().unwrap();
+            (v.width, v.height, v.par) = (2 * v.width, 2 * v.height, (4, 3));
+            let a = &mut m.info.audio_streams[0];
+            (a.channels, a.sample_rate) = (6, 44_100);
+        }),
+        ("no sound", |m| m.info.audio_streams.clear()),
+        ("another pixel aspect, and one set in Interpret Footage", |m| {
+            m.info.video.as_mut().unwrap().par = (3, 2);
+            m.interpret.par = Some((4, 3));
+        }),
+    ];
+    for (name, store) in stored {
+        let mut p = (*s.project).clone();
+        let m = p.item_mut(item).and_then(|i| i.as_media_mut()).unwrap();
+        (m.info, m.interpret) = (file.info.clone(), file.interpret.clone());
+        store(m);
+        s.project = std::sync::Arc::new(p);
+        let (size, sound, picture) = proxy_made(&mut s, item);
+        assert_eq!((size, sound), (truly.0, truly.1), "{name}: the proxy's size and sound are its file's");
+        let q = psnr(&picture, &truly.2);
+        assert!(q > 40.0, "{name}: the proxy's pictures are its file's, unstretched: {q:.1} dB");
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The proxy `item` has attached, if any.
+fn proxy_of(s: &Session, item: filmcraft_project::ItemId) -> Option<filmcraft_project::MediaRef> {
+    s.project.item(item).unwrap().as_media().unwrap().proxy.clone()
+}
+
+/// Whether `text` names `item` and says it has no video.
+fn says_no_video(s: &Session, item: filmcraft_project::ItemId, text: &str) -> bool {
+    text.contains(&s.project.item(item).unwrap().name) && text.contains("no video")
+}
+
+/// A project can describe a file as a movie after a sound file has replaced it. Here the sound
+/// file's item stores the movie's description. Create Proxies makes a proxy of the file an item
+/// opens, so it skips that item and says why, and the movie beside it gets its proxy. A proxy
+/// attached by hand is still checked against what the project stores of its item: a sound file of
+/// its stored length is refused as the proxy of either item. Ported from upstream FilmCraft
+/// 395c7af6e (#6146).
+#[test]
+fn create_proxies_skips_an_item_whose_file_has_no_video_and_proxies_the_rest() {
+    use filmcraft_project::{ItemId, MediaRef};
+    let root = tmp_dir("proxy-file-without-video");
+    let (movie_file, sound_file) = (root.join("a.mov"), root.join("b.wav"));
+    make_movie(&movie_file, DemoScene::Aurora, W, H, 12);
+    crate::media_test_util::write_wav(&sound_file, 1.0);
+    let mut s = Session::default();
+    let r = s.execute("file.import", json!({"paths": [movie_file.to_string_lossy(), sound_file.to_string_lossy()]})).unwrap();
+    let [movie, sound] = [0, 1].map(|k| ItemId(r["items"][k].as_u64().unwrap_or_else(|| panic!("{r}"))));
+    let described = s.project.item(movie).unwrap().as_media().unwrap().info.clone();
+    std::sync::Arc::make_mut(&mut s.project).item_mut(sound).unwrap().as_media_mut().unwrap().info = described.clone();
+    let r = s.execute("media.createProxies", json!({"items": [movie.0, sound.0], "preset": "prores_proxy_half", "wait": true})).unwrap();
+    let outputs = r["outputs"].as_array().unwrap_or_else(|| panic!("{r}"));
+    let made = outputs.iter().find(|o| o["item"] == json!(movie.0)).and_then(|o| o["path"].as_str()).unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(proxy_of(&s, movie), Some(MediaRef::File { path: made.to_string() }), "the movie gets its proxy: {r}");
+    assert_eq!(proxy_of(&s, sound), None, "the sound file gets none: {r}");
+    assert!(outputs.iter().all(|o| o["item"] != json!(sound.0)), "no proxy of the sound file is made: {r}");
+    let skipped = r["skipped"].as_array().unwrap_or_else(|| panic!("{r}"));
+    let said = skipped.iter().any(|k| k["item"] == json!(sound.0) && k["reason"].as_str().is_some_and(|why| says_no_video(&s, sound, why)));
+    assert!(said, "the sound file's item is skipped, and the reason says it has no video: {r}");
+    let same_length = root.join("same length.wav");
+    crate::media_test_util::write_wav(&same_length, described.duration.seconds() as f32);
+    for item in [movie, sound] {
+        let attached = proxy_of(&s, item);
+        let e = s.execute("media.attachProxies", json!({"item": item.0, "path": same_length.to_string_lossy()})).unwrap_err().to_string();
+        assert!(e.contains("no video"), "{e}");
+        assert_eq!(proxy_of(&s, item), attached, "the item keeps its proxy");
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Ingest's Transcode writes a movie file for each item it takes, so it takes an item by the file
+/// it opens: a sound file the project describes as a movie gets no transcode, and no sound is
+/// written under a movie file's name. Ported from upstream FilmCraft 28b1a8006 (#6146).
+#[test]
+fn ingest_transcode_takes_no_item_whose_file_has_no_video() {
+    use filmcraft_project::ItemId;
+    let root = tmp_dir("ingest-transcode-without-video");
+    let (movie_file, sound_file) = (root.join("a.mov"), root.join("b.wav"));
+    make_movie(&movie_file, DemoScene::Aurora, W, H, 12);
+    crate::media_test_util::write_wav(&sound_file, 1.0);
+    let mut s = Session::default();
+    let r = s.execute("file.import", json!({"paths": [movie_file.to_string_lossy(), sound_file.to_string_lossy()]})).unwrap();
+    let [movie, sound] = [0, 1].map(|k| ItemId(r["items"][k].as_u64().unwrap_or_else(|| panic!("{r}"))));
+    let described = s.project.item(movie).unwrap().as_media().unwrap().info.clone();
+    std::sync::Arc::make_mut(&mut s.project).item_mut(sound).unwrap().as_media_mut().unwrap().info = described;
+    let dest = root.join("Ingested");
+    s.execute("project.ingestSettings", json!({"enabled": true, "action": "transcode", "destination": dest.to_string_lossy(), "preset": "prores_proxy_half"}))
+        .unwrap();
+    let r = crate::proxies::ingest(&mut s, &[sound]).unwrap();
+    assert_eq!(r["job"], json!(null), "no transcode is started of the sound file: {r}");
+    let written = std::fs::read_dir(&dest).map_or(0, |d| d.count());
+    assert_eq!(written, 0, "nothing is written for it");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An `item` / `items` that is given but is not an item id is refused: it never detaches the
+/// proxies of the Project panel's selection. Ported from upstream FilmCraft 1042c981c (#6492).
+#[test]
+fn detach_proxies_refuses_an_unreadable_item_instead_of_using_the_selection() {
+    let root = tmp_dir("proxy-detach-unreadable");
+    let a = root.join("a.mov");
+    make_movie(&a, DemoScene::Aurora, W, H, 12);
+    let other = root.join("other.mp4");
+    make_movie(&other, DemoScene::Plasma, W / 4, H / 4, 12);
+    let (mut s, items, _) = session_with(&[&a]);
+    let item = items[0];
+    s.execute("media.attachProxies", json!({"item": item.0, "path": other.to_string_lossy()})).unwrap();
+    s.state.project_selection = vec![item];
+    for bad in [json!({"item": [item.0]}), json!({"items": item.0.to_string()}), json!({"items": []}), json!({"item": item.0, "items": [item.0]})] {
+        let e = s.execute("media.detachProxies", bad.clone()).unwrap_err().to_string();
+        assert!(e.contains("`item"), "{bad}: the error names the key: {e}");
+        assert!(proxy_of(&s, item).is_some(), "{bad} detached the selection's proxy");
+    }
+    // with no target, the selection's proxy is detached, as before
+    s.execute("media.detachProxies", json!({})).unwrap();
+    assert_eq!(proxy_of(&s, item), None);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&root);
+}
