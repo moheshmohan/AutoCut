@@ -254,7 +254,9 @@ fn a_reopened_project_shows_its_tabs_as_they_were_left() {
     e.exec("file.open", json!({"path": path}));
     e.frames(3);
     assert_eq!((e.open(), e.active()), (vec![other, main], other));
-    assert_eq!(e.view(), (15.0, 0.5, 60.0));
+    // "Other" opened with the track height last used, 80 (upstream #6163; the default 60 before),
+    // and was saved with it
+    assert_eq!(e.view(), (15.0, 0.5, 80.0));
     e.click(&format!("timeline.tab.{main}"));
     assert_eq!(e.view(), (250.0, 2.0, 80.0));
     let _ = std::fs::remove_dir_all(&dir);
