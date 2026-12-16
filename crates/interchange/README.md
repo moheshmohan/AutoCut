@@ -155,3 +155,9 @@ OMF carries no video at all.
   FCPXML `timeMap` whose first and last points share a time gave the clip an infinite speed, which the saved project
   wrote as `null` and could not open again. It imports at normal speed with a warning; a speed that rounds to zero is a
   freeze frame (craft-libs d5d4481f4, AV479).
+- `tests/fcpxml.rs` (`filter_values_and_linked_audio_filters_survive_fcpxml`, `invalid_filter_values_leave_catalog_defaults`):
+  FCPXML filters keep their Choice, Bool, Text and Color values as well as numbers, in the catalog's type for each
+  parameter; values the catalog does not declare are not written. Linked audio written in its video clip's element
+  keeps its filters (they were dropped). A value that is not of its parameter's type (`NaN` and `inf` numbers, a
+  choice past the list, a colour channel outside 0..1) leaves the default; export clamps colour channels to 0..1 so a
+  tint a hair out of range still reads back (craft-libs 38b2bd153, a0405b1ed, AV480).

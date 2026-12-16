@@ -13,6 +13,10 @@
 //!   rotation), `adjust-blend` (opacity), `adjust-volume` (dB) and their keyframes are mapped;
 //!   constant speed, reverse and freeze frames use a two-point `timeMap`, whose `preservesPitch`
 //!   is the clip's Maintain Audio Pitch (absent reads as 1, the DTD's default).
+//! - Other effects are `filter-video` / `filter-audio` references (FilmCraft-specific) whose
+//!   `param`s carry their numbers and the choices, switches, text and colours the catalog declares
+//!   (a clip carrying its linked audio carries that audio's filters too). On import each value is
+//!   read in its parameter's type; one that is not (`NaN`, a choice past the list) keeps the default.
 //! - Markers on primary-storyline elements become sequence markers; markers on connected clips stay
 //!   clip markers. Transitions are supported on the primary storyline (and read from secondary
 //!   storylines); transitions elsewhere are reported.
@@ -22,8 +26,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use filmcraft_geom::Vec2;
 use filmcraft_media::MediaKind;
 use filmcraft_project::{
-    BinId, ClipId, ItemId, ItemKind, Keyframe, Label, Marker, MarkerId, MarkerKind, Param, ParamValue, Project, Sequence, TrackItem, TrackKind, Transition,
-    TransitionAlign, TransitionId, effect::find_effect_by_name,
+    BinId, ClipId, EffectInstance, ItemId, ItemKind, Keyframe, Label, Marker, MarkerId, MarkerKind, Param, ParamDef, ParamKind, ParamValue, Project, Sequence,
+    TrackItem, TrackKind, Transition, TransitionAlign, TransitionId, effect::find_effect_by_name,
 };
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick};
 use roxmltree::Node;
@@ -1134,10 +1138,10 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                             inst.enabled = flag(a, "enabled").unwrap_or(true);
                             for p in children(a, "param") {
                                 let (Some(k), Some(v)) = (p.attribute("key").or(p.attribute("name")), p.attribute("value")) else { continue };
-                                if let (Some(pd), Ok(f)) = (d.params.iter().find(|x| x.id == k || x.label.eq_ignore_ascii_case(k)), v.parse::<f64>())
-                                    && matches!(pd.default, ParamValue::Float(_))
+                                if let Some(pd) = d.param(k).or_else(|| d.params.iter().find(|x| x.label.eq_ignore_ascii_case(k)))
+                                    && let Some(value) = filter_value(pd, v)
                                 {
-                                    inst.params.insert(pd.id.to_string(), Param::new(ParamValue::Float(f)));
+                                    inst.params.insert(pd.id.to_string(), Param::new(value));
                                 }
                             }
                             ti.effects.push(inst);
@@ -1174,6 +1178,38 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
             }
         }
         Some(p)
+    }
+}
+
+/// A filter parameter's value read with the type the effect catalog gives it, or `None` when the
+/// attribute is not a value of that type (or the type is not written to FCPXML), so the catalog
+/// default stays (craft-libs 38b2bd153). `NaN` and infinities are refused: a saved project writes
+/// them as `null` and cannot read them back.
+fn filter_value(pd: &ParamDef, raw: &str) -> Option<ParamValue> {
+    let v = raw.trim();
+    match &pd.default {
+        ParamValue::Float(_) => v.parse::<f64>().ok().filter(|x| x.is_finite()).map(ParamValue::Float),
+        ParamValue::Choice(_) => {
+            let i = v.parse::<u32>().ok()?;
+            // an index past the control's options is none of its choices
+            let known = match pd.kind {
+                ParamKind::Choice(options) => usize::try_from(i).is_ok_and(|i| i < options.len()),
+                _ => true,
+            };
+            known.then_some(ParamValue::Choice(i))
+        }
+        ParamValue::Bool(_) if v == "1" || v.eq_ignore_ascii_case("true") => Some(ParamValue::Bool(true)),
+        ParamValue::Bool(_) if v == "0" || v.eq_ignore_ascii_case("false") => Some(ParamValue::Bool(false)),
+        ParamValue::Text(_) => Some(ParamValue::Text(raw.to_owned())),
+        ParamValue::Color(_) => {
+            let mut fields = v.split_whitespace();
+            let mut rgba = [0.0; 4];
+            for channel in &mut rgba {
+                *channel = fields.next()?.parse::<f32>().ok().filter(|x| (0.0..=1.0).contains(x))?;
+            }
+            fields.next().is_none().then_some(ParamValue::Color(rgba))
+        }
+        _ => None,
     }
 }
 
@@ -1558,6 +1594,50 @@ impl Exp<'_, '_> {
         )
     }
 
+    /// A `filter-video` / `filter-audio` reference for effect `e` with its values: every Float, and
+    /// the Choice, Bool, Text and Color values the catalog declares with that type, so values an
+    /// application keeps outside the catalog stay out of the file (craft-libs 38b2bd153). Color
+    /// channels are clamped to 0..1, the range the importer accepts, so a tint a little out of it
+    /// still reads back (craft-libs a0405b1ed).
+    fn filter_xml(&mut self, e: &EffectInstance, kind: TrackKind) -> String {
+        let def = e.def();
+        let name = def.map_or(e.effect.as_str(), |d| d.name);
+        let r = self.effect(name, &e.effect);
+        let tag = if kind == TrackKind::Video { "filter-video" } else { "filter-audio" };
+        let mut s = format!("<{tag} ref=\"{r}\" name=\"{}\"", crate::xml::escape_attr(name));
+        if !e.enabled {
+            s.push_str(" enabled=\"0\"");
+        }
+        let mut has_params = false;
+        for (key, p) in &e.params {
+            let declared = def.and_then(|d| d.param(key)).map(|pd| &pd.default);
+            let value = match (&p.value, declared) {
+                (ParamValue::Float(v), _) => num(*v),
+                (ParamValue::Choice(i), Some(ParamValue::Choice(_))) => i.to_string(),
+                (ParamValue::Bool(b), Some(ParamValue::Bool(_))) => u8::from(*b).to_string(),
+                (ParamValue::Text(t), Some(ParamValue::Text(_))) => crate::xml::escape_attr(t),
+                (ParamValue::Color(c), Some(ParamValue::Color(_))) => {
+                    let [red, green, blue, alpha] = c.map(|x| x.clamp(0.0, 1.0));
+                    format!("{red} {green} {blue} {alpha}")
+                }
+                _ => continue,
+            };
+            if !has_params {
+                s.push_str(">\n");
+                has_params = true;
+            }
+            let key = crate::xml::escape_attr(key);
+            s.push_str(&format!("  <param name=\"{key}\" key=\"{key}\" value=\"{value}\"/>\n"));
+        }
+        if has_params {
+            s.push_str(&format!("</{tag}>"));
+        } else {
+            s.push_str("/>");
+        }
+        self.report.info(format!("effect \"{name}\" written as an FCPXML filter reference (FilmCraft-specific)"));
+        s
+    }
+
     /// A clip element at `offset` (in its parent's local time).
     #[allow(clippy::too_many_arguments)]
     fn clip_el(&mut self, it: &TrackItem, audio: Option<&TrackItem>, kind: TrackKind, offset: Tick, lane: Option<i32>, seq: &Sequence, primary: bool) -> El {
@@ -1672,27 +1752,12 @@ impl Exp<'_, '_> {
                 self.report.warn("pan and channel volume are not exported to FCPXML");
             }
         }
-        for e in standard_effects(it) {
-            let n = e.def().map(|d| d.name).unwrap_or(&e.effect).to_string();
-            let r = self.effect(&n, &e.effect);
-            let tag = if kind == TrackKind::Video { "filter-video" } else { "filter-audio" };
-            let mut s = format!("<{tag} ref=\"{r}\" name=\"{}\"", crate::xml::escape_attr(&n));
-            if !e.enabled {
-                s.push_str(" enabled=\"0\"");
+        // Linked audio written in the same element has no element of its own: its filters go here
+        // too, or they were lost (craft-libs 38b2bd153).
+        for (item, track) in std::iter::once((it, kind)).chain(audio.map(|a| (a, TrackKind::Audio))) {
+            for e in standard_effects(item) {
+                children.push(self.filter_xml(e, track));
             }
-            let floats: Vec<_> =
-                e.params.iter().filter_map(|(k, p)| p.value.as_f64().filter(|_| matches!(p.value, ParamValue::Float(_))).map(|v| (k, v))).collect();
-            if floats.is_empty() {
-                s.push_str("/>");
-            } else {
-                s.push_str(">\n");
-                for (k, v) in floats {
-                    s.push_str(&format!("  <param name=\"{k}\" key=\"{k}\" value=\"{}\"/>\n", num(v)));
-                }
-                s.push_str(&format!("</{tag}>"));
-            }
-            self.report.info(format!("effect \"{n}\" written as an FCPXML filter reference (FilmCraft-specific)"));
-            children.push(s);
         }
         if !primary || kind == TrackKind::Audio {
             for m in &it.markers {

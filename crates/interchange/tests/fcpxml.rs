@@ -1240,3 +1240,105 @@ fn a_time_map_too_slow_to_tell_from_zero_is_a_freeze() {
         reopened(&imported.project);
     }
 }
+
+/// The values of effect instance `e`, points left out (a burn-in's position is NaN, "auto", until
+/// it is placed, and NaN never equals itself).
+fn values(e: &filmcraft_project::EffectInstance) -> Vec<(String, ParamValue)> {
+    e.params.iter().filter(|(_, p)| !matches!(p.value, ParamValue::Vec2(_))).map(|(k, p)| (k.clone(), p.value.clone())).collect()
+}
+
+/// The values of effect `id` on `item` ([`values`]).
+fn filter_values(item: &filmcraft_project::TrackItem, id: &str) -> Vec<(String, ParamValue)> {
+    values(item.effect(id).unwrap_or_else(|| panic!("{} has no {id}", item.name)))
+}
+
+/// The catalog's own values for effect `id` ([`values`]).
+fn default_values(id: &str) -> Vec<(String, ParamValue)> {
+    values(&filmcraft_project::find_effect(id).unwrap().instance())
+}
+
+/// craft-libs 38b2bd153 and a0405b1ed: an FCPXML filter keeps its Choice, Bool, Text and Color
+/// values as well as its numbers (only numbers were written and read), values the catalog does
+/// not declare stay out of the file, and the filters of linked audio written in its video clip's
+/// element are written at all (they were dropped). A colour a hair outside 0..1 is written clamped,
+/// so it still reads back instead of falling back to the default.
+#[test]
+fn filter_values_and_linked_audio_filters_survive_fcpxml() {
+    let r = FrameRate::FPS_25;
+    let mut p = Project::new("Lib");
+    let a = media(&mut p, "/m/a.mov", true, true, r);
+    let mus = media(&mut p, "/m/mus.wav", false, true, r);
+    let s = sequence(&mut p, "Cut", r, false);
+    let v1 = clip(&mut p, s, TrackKind::Video, 0, a, 0, 50, 0);
+    let a1 = clip(&mut p, s, TrackKind::Audio, 0, a, 0, 50, 0);
+    link(&mut p, s, &[v1, a1]);
+    let v2 = clip(&mut p, s, TrackKind::Video, 0, a, 50, 50, 100);
+    let a3 = clip(&mut p, s, TrackKind::Audio, 2, mus, 0, 100, 0);
+
+    let burnin_def = filmcraft_project::find_effect("metadata_burnin").unwrap();
+    let mut burnin = burnin_def.instance();
+    burnin.params.insert("source".into(), Param::new(ParamValue::Choice(2)));
+    burnin.params.insert("color".into(), Param::new(ParamValue::Color([0.2, 0.4, 0.7, 0.5])));
+    burnin.params.insert("prefix".into(), Param::new(ParamValue::Text("L & R <\"dry\">\nwet".into())));
+    burnin.params.insert("size".into(), Param::new(ParamValue::Float(12.5)));
+    let mut on_v1 = burnin.clone();
+    on_v1.params.insert("private_flag".into(), Param::new(ParamValue::Bool(true)));
+    let mut on_v2 = burnin_def.instance();
+    on_v2.params.insert("color".into(), Param::new(ParamValue::Color([1.0 + f32::EPSILON, 0.1, -1e-9, 1.0])));
+    let mut clamped = burnin_def.instance();
+    clamped.params.insert("color".into(), Param::new(ParamValue::Color([1.0, 0.1, 0.0, 1.0])));
+    let mut speech = filmcraft_project::find_effect("speech_enhance").unwrap().instance();
+    speech.params.insert("tone".into(), Param::new(ParamValue::Choice(1)));
+    speech.params.insert("mix".into(), Param::new(ParamValue::Float(62.5)));
+    let mut mute = filmcraft_project::find_effect("mute").unwrap().instance();
+    mute.params.insert("mute".into(), Param::new(ParamValue::Bool(true)));
+    {
+        let q = p.sequence_mut(s).unwrap();
+        q.find_item_mut(v1).unwrap().1.effects.push(on_v1);
+        q.find_item_mut(v2).unwrap().1.effects.push(on_v2);
+        for c in [a1, a3] {
+            let (_, it) = q.find_item_mut(c).unwrap();
+            it.effects.push(speech.clone());
+            it.effects.push(mute.clone());
+        }
+    }
+
+    let (imp, text, _) = roundtrip(&p, s, Format::Fcpxml, &ExportOptions::default());
+    assert!(!text.contains("private_flag"), "a value outside the catalog stays out of the file:\n{text}");
+    let q = imp.project.sequence(only_seq(&imp)).unwrap();
+    assert_eq!(filter_values(&q.video_tracks[0].items[0], "metadata_burnin"), values(&burnin), "{text}");
+    assert_eq!(filter_values(&q.video_tracks[0].items[1], "metadata_burnin"), values(&clamped), "{text}");
+    // the linked sound written in V1's element, and sound with an element of its own
+    for (track, what) in [(0, "linked audio"), (2, "audio on its own")] {
+        let got = &q.audio_tracks[track].items[0];
+        assert_eq!(filter_values(got, "speech_enhance"), values(&speech), "{what}\n{text}");
+        assert_eq!(filter_values(got, "mute"), values(&mute), "{what}\n{text}");
+    }
+    reopened(&imp.project);
+}
+
+/// craft-libs 38b2bd153: a filter value that is not one of its parameter's type (a negative or
+/// unknown choice, a colour with a NaN channel, a word for a switch, `NaN` or `inf` for a number)
+/// leaves the catalog default. `NaN` was taken as a number, which a saved project writes as `null`
+/// and cannot read back.
+#[test]
+fn invalid_filter_values_leave_catalog_defaults() {
+    let xml = r#"<fcpxml version="1.10"><resources>
+        <format id="f" frameDuration="1/24s" width="1920" height="1080"/>
+        <asset id="m" src="file:///Media/clip.mov" duration="2s" hasVideo="1" hasAudio="1"/>
+      </resources><project name="Clip"><sequence format="f"><spine>
+        <asset-clip ref="m" offset="0s" duration="2s">
+          <filter-video name="Metadata &amp; Timecode Burn-in"><param key="source" value="-1"/><param key="alignment" value="99"/><param key="color" value="0 1 NaN 1"/><param key="size" value="NaN"/></filter-video>
+          <filter-audio name="Enhance Speech"><param key="tone" value="2"/><param key="mix" value="inf"/></filter-audio>
+          <filter-audio name="Mute"><param key="mute" value="unknown"/></filter-audio>
+        </asset-clip>
+      </spine></sequence></project></fcpxml>"#;
+    let (imp, rep) = import(xml.as_bytes(), Format::Fcpxml, None).unwrap();
+    let seq = imp.project.sequence(only_seq(&imp)).unwrap();
+    let (video, sound) = (&seq.video_tracks[0].items[0], &seq.audio_tracks[0].items[0]);
+    assert_eq!(filter_values(video, "metadata_burnin"), default_values("metadata_burnin"), "{rep}");
+    for id in ["speech_enhance", "mute"] {
+        assert_eq!(filter_values(sound, id), default_values(id), "{id}: {rep}");
+    }
+    reopened(&imp.project);
+}
