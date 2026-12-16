@@ -5140,3 +5140,44 @@ speech	Language	Idioma
 	Label Color	Color de etiqueta
 	Don't show until next copy	No mostrar hasta la próxima copia
 	Attributes pasted with the last choice. Copy a clip to choose again.	Atributos pegados con la última elección. Copie un clip para volver a elegir.
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	Mantener fotogramas
+	Rolls	Pasadas
+	Reverse Direction	Invertir dirección
+	Edge Behavior	Comportamiento de bordes
+	Repeat	Repetir
+	Mirrored	Reflejado
+	Transparent	Transparente
+	Corner Sweep	Barrido desde esquina
+	Stepped	Escalonado
+	Lift A	Elevación A
+	Lift B	Elevación B
+	Animate Angle	Animar ángulo
+	Reverse Angle	Invertir ángulo
+	Wipe Feather	Suavizado del barrido
+	Start	Inicio
+	End	Fin
+	Dissolve Duration	Duración de la disolución
+	Dissolve Position	Posición de la disolución
+	Desaturation	Desaturación
+	Motion Strength	Intensidad del movimiento
+	Pattern Interval	Intervalo del patrón
+	Grid Sizing	Tamaño de la cuadrícula
+	Pixels	Píxeles
+	Tile Count	Número de mosaicos
+	Tiles Across	Mosaicos a lo ancho
+	Tile Shape	Forma del mosaico
+	Reveal	Revelado
+	Overlap	Superposición
+	Timing Variation	Variación de tiempo
+	Tile Rotation	Rotación del mosaico
+	Corner Rounding	Redondeo de esquinas
+	Light Direction	Dirección de la luz
+	Light Strength	Intensidad de la luz
+	Tint Amount	Cantidad de matiz
+	Tint Variation	Variación del matiz
+	Outline Width	Ancho del contorno
+	Outline Color	Color del contorno
+	Outline Opacity	Opacidad del contorno
+	Reset Tile Count	Restablecer número de mosaicos
+	Randomize Colors	Colores aleatorios

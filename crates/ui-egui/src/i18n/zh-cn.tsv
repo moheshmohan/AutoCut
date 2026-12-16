@@ -4781,3 +4781,45 @@ speech	Language	语言
 	Label Color	标签颜色
 	Don't show until next copy	下次复制前不再显示
 	Attributes pasted with the last choice. Copy a clip to choose again.	已按上次的选择粘贴属性。复制一个剪辑即可重新选择。
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	保持帧数
+	Rolls	滚动次数
+	Reverse Direction	反转方向
+	Edge Behavior	边缘行为
+	Repeat	重复
+	Mirrored	镜像
+	Transparent	透明
+	Corner Sweep	角落扫掠
+	Stepped	阶梯
+	Lift A	抬起 A
+	Lift B	抬起 B
+	Animate Angle	动画角度
+	Reverse Angle	反转角度
+	Wipe Feather	擦除羽化
+	Start	开始
+	End	结束
+	Dissolve Duration	溶解时长
+	Dissolve Position	溶解位置
+	Desaturation	去饱和
+	Motion Strength	运动强度
+	Pattern Interval	图案间隔
+	Grid Sizing	网格尺寸
+	Pixels	像素
+	Tile Count	图块数量
+	Tiles Across	横向图块数
+	Tile Shape	图块形状
+	Reveal	显现
+	Overlap	重叠
+	Timing Variation	时间变化
+	Tile Rotation	图块旋转
+	Corner Rounding	圆角
+	Light Direction	光照方向
+	Light Strength	光照强度
+	Tint Amount	色调量
+	Tint Variation	色调变化
+	Outline Width	轮廓宽度
+	Outline Color	轮廓颜色
+	Outline Opacity	轮廓不透明度
+	Reset Tile Count	重置图块数量
+	Randomize Colors	随机颜色
+	Cube	立方体

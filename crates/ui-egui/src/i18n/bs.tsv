@@ -4625,3 +4625,45 @@ speech	Language	Jezik
 	Label Color	Boja oznake
 	Don't show until next copy	Ne prikazuj do sljedećeg kopiranja
 	Attributes pasted with the last choice. Copy a clip to choose again.	Atributi su zalijepljeni s posljednjim izborom. Kopirajte klip da biste ponovo birali.
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	Zadrži kadrove
+	Rolls	Prolazi
+	Reverse Direction	Obrni smjer
+	Edge Behavior	Ponašanje ivica
+	Repeat	Ponavljanje
+	Mirrored	Zrcaljeno
+	Transparent	Prozirno
+	Corner Sweep	Zamah iz ugla
+	Stepped	Stepenasto
+	Lift A	Podizanje A
+	Lift B	Podizanje B
+	Animate Angle	Animiraj ugao
+	Reverse Angle	Obrni ugao
+	Wipe Feather	Omekšavanje brisanja
+	Start	Početak
+	End	Kraj
+	Dissolve Duration	Trajanje pretapanja
+	Dissolve Position	Položaj pretapanja
+	Desaturation	Desaturacija
+	Motion Strength	Jačina pokreta
+	Pattern Interval	Interval uzorka
+	Grid Sizing	Veličina mreže
+	Pixels	Pikseli
+	Tile Count	Broj pločica
+	Tiles Across	Pločica po širini
+	Tile Shape	Oblik pločice
+	Reveal	Otkrivanje
+	Overlap	Preklapanje
+	Timing Variation	Vremenska varijacija
+	Tile Rotation	Rotacija pločica
+	Corner Rounding	Zaobljenost uglova
+	Light Direction	Smjer svjetla
+	Light Strength	Jačina svjetla
+	Tint Amount	Količina preliva
+	Tint Variation	Varijacija preliva
+	Outline Width	Širina obruba
+	Outline Color	Boja obruba
+	Outline Opacity	Neprozirnost obruba
+	Reset Tile Count	Vrati broj pločica
+	Randomize Colors	Nasumične boje
+	Cube	Kocka

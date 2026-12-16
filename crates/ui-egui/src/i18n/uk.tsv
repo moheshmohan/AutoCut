@@ -1369,7 +1369,6 @@ speech	Language	Мова
 	Attributes pasted with the last choice. Copy a clip to choose again.	Атрибути вставлено за останнім вибором. Скопіюйте кліп, щоб вибрати знову.
 	Position	Положення
 	Scale	Масштаб
-	Rotation	Обертання
 	Anchor Point	Опорна точка
 	Anti-flicker Filter	Фільтр мерехтіння
 	Opacity	Непрозорість
@@ -1380,3 +1379,90 @@ speech	Language	Мова
 	Panner	Панорамування
 	Motion	Рух
 	Time Remapping	Перепризначення часу
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	Утримання кадрів
+	Rolls	Проходи
+	Reverse Direction	Зворотний напрямок
+	Edge Behavior	Поведінка країв
+	Repeat	Повтор
+	Mirrored	Дзеркально
+	Transparent	Прозоро
+	Corner Sweep	Розгортка з кута
+	Stepped	Східчасто
+	Lift A	Підйом A
+	Lift B	Підйом B
+	Animate Angle	Анімація кута
+	Reverse Angle	Зворотний кут
+	Wipe Feather	Розмиття шторки
+	Start	Початок
+	End	Кінець
+	Dissolve Duration	Тривалість розчинення
+	Dissolve Position	Положення розчинення
+	Desaturation	Знебарвлення
+	Motion Strength	Сила руху
+	Pattern Interval	Інтервал візерунка
+	Grid Sizing	Розмір сітки
+	Pixels	Пікселі
+	Tile Count	Кількість плиток
+	Tiles Across	Плиток по ширині
+	Tile Shape	Форма плиток
+	Reveal	Проявлення
+	Overlap	Перекриття
+	Timing Variation	Розкид часу
+	Tile Rotation	Поворот плиток
+	Corner Rounding	Заокруглення кутів
+	Light Direction	Напрямок світла
+	Light Strength	Сила світла
+	Tint Amount	Сила відтінку
+	Tint Variation	Розкид відтінку
+	Outline Width	Ширина контуру
+	Outline Color	Колір контуру
+	Outline Opacity	Непрозорість контуру
+	Reset Tile Count	Скинути кількість плиток
+	Randomize Colors	Випадкові кольори
+	Cube	Куб
+	Roll	Прокручування
+	Angle	Кут
+	Amplitude	Амплітуда
+	Motion Blur	Розмиття руху
+	Blur Amount	Величина розмиття
+	Iris	Діафрагма
+	Roundness	Округлість
+	Center	Центр
+	Perspective	Перспектива
+	Colorize	Тонування
+	Top Left	Угорі ліворуч
+	Top Right	Угорі праворуч
+	Bottom Right	Унизу праворуч
+	Bottom Left	Унизу ліворуч
+	Rotation	Поворот
+	Custom	Власний
+	Wipe Angle	Кут шторки
+	Square	Квадрат
+	Hexagon	Шестикутник
+	Dissolve	Розчинення
+	Linear	Лінійний
+	Radial	Радіальний
+	Easing	Згладжування
+	Ease In	Плавний початок
+	Ease Out	Плавне завершення
+	Ease In and Out	Плавний початок і завершення
+	Distortion	Спотворення
+	Relief	Рельєф
+	Tint Color	Колір відтінку
+	Blend	Змішування
+	Border Width	Ширина рамки
+	Border Color	Колір рамки
+	Anti-aliasing Quality	Якість згладжування
+	Direction	Напрямок
+	Reset Parameter	Скинути параметр
+	Corner	Кут екрана
+	Low	Низька
+	Medium	Середня
+	High	Висока
+	From North	З півночі
+	From East	Зі сходу
+	From South	З півдня
+	From West	Із заходу
+	Maximum Block Size	Максимальний розмір блока
+	Dissolve Blocks	Розчинення блоків

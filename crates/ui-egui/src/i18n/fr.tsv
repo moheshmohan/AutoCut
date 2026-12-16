@@ -4654,3 +4654,45 @@ speech	Language	Langue
 	Label Color	Couleur de libellé
 	Don't show until next copy	Ne plus afficher jusqu'à la prochaine copie
 	Attributes pasted with the last choice. Copy a clip to choose again.	Attributs collés avec le dernier choix. Copiez un clip pour choisir à nouveau.
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	Images maintenues
+	Rolls	Passages
+	Reverse Direction	Inverser le sens
+	Edge Behavior	Comportement des bords
+	Repeat	Répéter
+	Mirrored	En miroir
+	Transparent	Transparent
+	Corner Sweep	Balayage depuis un coin
+	Stepped	En paliers
+	Lift A	Élévation A
+	Lift B	Élévation B
+	Animate Angle	Animer l'angle
+	Reverse Angle	Inverser l'angle
+	Wipe Feather	Contour progressif du volet
+	Start	Début
+	End	Fin
+	Dissolve Duration	Durée du fondu
+	Dissolve Position	Position du fondu
+	Desaturation	Désaturation
+	Motion Strength	Intensité du mouvement
+	Pattern Interval	Intervalle du motif
+	Grid Sizing	Dimensionnement de la grille
+	Pixels	Pixels
+	Tile Count	Nombre de tuiles
+	Tiles Across	Tuiles en largeur
+	Tile Shape	Forme des tuiles
+	Reveal	Révélation
+	Overlap	Chevauchement
+	Timing Variation	Variation temporelle
+	Tile Rotation	Rotation des tuiles
+	Corner Rounding	Arrondi des coins
+	Light Direction	Direction de la lumière
+	Light Strength	Intensité de la lumière
+	Tint Amount	Intensité de la teinte
+	Tint Variation	Variation de la teinte
+	Outline Width	Largeur du contour
+	Outline Color	Couleur du contour
+	Outline Opacity	Opacité du contour
+	Reset Tile Count	Réinitialiser le nombre de tuiles
+	Randomize Colors	Couleurs aléatoires
+	Cube	Cube

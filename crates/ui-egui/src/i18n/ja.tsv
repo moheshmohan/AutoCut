@@ -5139,3 +5139,44 @@ speech	Language	言語
 	Label Color	ラベルカラー
 	Don't show until next copy	次にコピーするまで表示しない
 	Attributes pasted with the last choice. Copy a clip to choose again.	前回の選択で属性をペーストしました。選び直すにはクリップをコピーしてください。
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	ホールドフレーム数
+	Rolls	ロール回数
+	Reverse Direction	方向を反転
+	Edge Behavior	エッジの処理
+	Repeat	繰り返し
+	Mirrored	ミラー
+	Transparent	透明
+	Corner Sweep	コーナースイープ
+	Stepped	階段状
+	Lift A	リフト A
+	Lift B	リフト B
+	Animate Angle	角度をアニメート
+	Reverse Angle	角度を反転
+	Wipe Feather	ワイプのぼかし
+	Start	開始
+	End	終了
+	Dissolve Duration	ディゾルブの長さ
+	Dissolve Position	ディゾルブの位置
+	Desaturation	彩度低下
+	Motion Strength	動きの強さ
+	Pattern Interval	パターン間隔
+	Grid Sizing	グリッドのサイズ指定
+	Pixels	ピクセル
+	Tile Count	タイル数
+	Tiles Across	横のタイル数
+	Tile Shape	タイルの形状
+	Reveal	表示方法
+	Overlap	重なり
+	Timing Variation	タイミングのばらつき
+	Tile Rotation	タイルの回転
+	Corner Rounding	角の丸み
+	Light Direction	光の方向
+	Light Strength	光の強さ
+	Tint Amount	色合いの量
+	Tint Variation	色合いのばらつき
+	Outline Width	輪郭の幅
+	Outline Color	輪郭の色
+	Outline Opacity	輪郭の不透明度
+	Reset Tile Count	タイル数をリセット
+	Randomize Colors	色をランダム化

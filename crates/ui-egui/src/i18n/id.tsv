@@ -4631,3 +4631,45 @@ speech	Language	Bahasa
 	Label Color	Warna label
 	Don't show until next copy	Jangan tampilkan sampai salinan berikutnya
 	Attributes pasted with the last choice. Copy a clip to choose again.	Atribut ditempel dengan pilihan terakhir. Salin klip untuk memilih lagi.
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	Tahan Frame
+	Rolls	Jumlah Gulungan
+	Reverse Direction	Balik Arah
+	Edge Behavior	Perilaku Tepi
+	Repeat	Ulangi
+	Mirrored	Dicerminkan
+	Transparent	Transparan
+	Corner Sweep	Sapuan dari Sudut
+	Stepped	Bertingkat
+	Lift A	Angkat A
+	Lift B	Angkat B
+	Animate Angle	Animasikan Sudut
+	Reverse Angle	Balik Sudut
+	Wipe Feather	Kelembutan Sapuan
+	Start	Awal
+	End	Akhir
+	Dissolve Duration	Durasi Larut
+	Dissolve Position	Posisi Larut
+	Desaturation	Desaturasi
+	Motion Strength	Kekuatan Gerakan
+	Pattern Interval	Interval Pola
+	Grid Sizing	Ukuran Kisi
+	Pixels	Piksel
+	Tile Count	Jumlah Ubin
+	Tiles Across	Ubin Mendatar
+	Tile Shape	Bentuk Ubin
+	Reveal	Penyingkapan
+	Overlap	Tumpang Tindih
+	Timing Variation	Variasi Waktu
+	Tile Rotation	Rotasi Ubin
+	Corner Rounding	Pembulatan Sudut
+	Light Direction	Arah Cahaya
+	Light Strength	Kekuatan Cahaya
+	Tint Amount	Jumlah Rona
+	Tint Variation	Variasi Rona
+	Outline Width	Lebar Garis Tepi
+	Outline Color	Warna Garis Tepi
+	Outline Opacity	Opasitas Garis Tepi
+	Reset Tile Count	Atur Ulang Jumlah Ubin
+	Randomize Colors	Acak Warna
+	Cube	Kubus

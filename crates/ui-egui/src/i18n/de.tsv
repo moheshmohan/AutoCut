@@ -4619,3 +4619,45 @@ speech	Language	Sprache
 	Label Color	Beschriftungsfarbe
 	Don't show until next copy	Bis zum nächsten Kopieren nicht anzeigen
 	Attributes pasted with the last choice. Copy a clip to choose again.	Attribute mit der letzten Auswahl eingefügt. Kopieren Sie einen Clip, um neu zu wählen.
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	Frames halten
+	Rolls	Durchläufe
+	Reverse Direction	Richtung umkehren
+	Edge Behavior	Kantenverhalten
+	Repeat	Wiederholen
+	Mirrored	Gespiegelt
+	Transparent	Transparent
+	Corner Sweep	Eckenschwenk
+	Stepped	Gestuft
+	Lift A	Anheben A
+	Lift B	Anheben B
+	Animate Angle	Winkel animieren
+	Reverse Angle	Winkel umkehren
+	Wipe Feather	Weiche Wischkante
+	Start	Anfang
+	End	Ende
+	Dissolve Duration	Überblenddauer
+	Dissolve Position	Überblendposition
+	Desaturation	Entsättigung
+	Motion Strength	Bewegungsstärke
+	Pattern Interval	Musterintervall
+	Grid Sizing	Rastergröße
+	Pixels	Pixel
+	Tile Count	Kachelanzahl
+	Tiles Across	Kacheln in der Breite
+	Tile Shape	Kachelform
+	Reveal	Aufdecken
+	Overlap	Überlappung
+	Timing Variation	Zeitliche Variation
+	Tile Rotation	Kacheldrehung
+	Corner Rounding	Eckenrundung
+	Light Direction	Lichtrichtung
+	Light Strength	Lichtstärke
+	Tint Amount	Tönungsstärke
+	Tint Variation	Tönungsvariation
+	Outline Width	Konturbreite
+	Outline Color	Konturfarbe
+	Outline Opacity	Konturdeckkraft
+	Reset Tile Count	Kachelanzahl zurücksetzen
+	Randomize Colors	Zufällige Farben
+	Cube	Würfel

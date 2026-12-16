@@ -4657,3 +4657,45 @@ speech	Language	Lingua
 	Label Color	Colore etichetta
 	Don't show until next copy	Non mostrare fino alla prossima copia
 	Attributes pasted with the last choice. Copy a clip to choose again.	Attributi incollati con l'ultima scelta. Copia una clip per scegliere di nuovo.
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	Fotogrammi trattenuti
+	Rolls	Passaggi
+	Reverse Direction	Inverti direzione
+	Edge Behavior	Comportamento dei bordi
+	Repeat	Ripeti
+	Mirrored	Specchiato
+	Transparent	Trasparente
+	Corner Sweep	Rotazione dall'angolo
+	Stepped	A gradini
+	Lift A	Sollevamento A
+	Lift B	Sollevamento B
+	Animate Angle	Anima angolo
+	Reverse Angle	Inverti angolo
+	Wipe Feather	Sfumatura tendina
+	Start	Inizio
+	End	Fine
+	Dissolve Duration	Durata dissolvenza
+	Dissolve Position	Posizione dissolvenza
+	Desaturation	Desaturazione
+	Motion Strength	Intensità del movimento
+	Pattern Interval	Intervallo del motivo
+	Grid Sizing	Dimensione griglia
+	Pixels	Pixel
+	Tile Count	Numero di tessere
+	Tiles Across	Tessere in larghezza
+	Tile Shape	Forma delle tessere
+	Reveal	Rivelazione
+	Overlap	Sovrapposizione
+	Timing Variation	Variazione temporale
+	Tile Rotation	Rotazione tessere
+	Corner Rounding	Arrotondamento angoli
+	Light Direction	Direzione della luce
+	Light Strength	Intensità della luce
+	Tint Amount	Quantità tinta
+	Tint Variation	Variazione tinta
+	Outline Width	Larghezza contorno
+	Outline Color	Colore contorno
+	Outline Opacity	Opacità contorno
+	Reset Tile Count	Reimposta numero di tessere
+	Randomize Colors	Colori casuali
+	Cube	Cubo

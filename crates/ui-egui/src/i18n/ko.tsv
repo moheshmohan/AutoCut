@@ -4652,3 +4652,45 @@ speech	Language	언어
 	Label Color	레이블 색상
 	Don't show until next copy	다음 복사까지 표시 안 함
 	Attributes pasted with the last choice. Copy a clip to choose again.	마지막 선택으로 속성을 붙여 넣었습니다. 다시 선택하려면 클립을 복사하세요.
+# Video transition controls: Flicker, 3D Roll, Radial Wipe, Plateau Wipe, the Legacy wipes, Mosaic and others (upstream sync 2026-12-16)
+	Hold Frames	프레임 유지
+	Rolls	롤 횟수
+	Reverse Direction	방향 반전
+	Edge Behavior	가장자리 동작
+	Repeat	반복
+	Mirrored	미러
+	Transparent	투명
+	Corner Sweep	모서리 스윕
+	Stepped	계단식
+	Lift A	들어올림 A
+	Lift B	들어올림 B
+	Animate Angle	각도 애니메이션
+	Reverse Angle	각도 반전
+	Wipe Feather	와이프 페더
+	Start	시작
+	End	끝
+	Dissolve Duration	디졸브 길이
+	Dissolve Position	디졸브 위치
+	Desaturation	채도 감소
+	Motion Strength	움직임 강도
+	Pattern Interval	패턴 간격
+	Grid Sizing	격자 크기 지정
+	Pixels	픽셀
+	Tile Count	타일 수
+	Tiles Across	가로 타일 수
+	Tile Shape	타일 모양
+	Reveal	드러내기
+	Overlap	겹침
+	Timing Variation	타이밍 변화
+	Tile Rotation	타일 회전
+	Corner Rounding	모서리 둥글기
+	Light Direction	빛 방향
+	Light Strength	빛 강도
+	Tint Amount	색조 양
+	Tint Variation	색조 변화
+	Outline Width	윤곽선 너비
+	Outline Color	윤곽선 색상
+	Outline Opacity	윤곽선 불투명도
+	Reset Tile Count	타일 수 재설정
+	Randomize Colors	색상 무작위화
+	Cube	큐브
