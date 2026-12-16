@@ -794,6 +794,61 @@ fn every_video_transition_applies_via_command() {
     assert!(s.execute("sequence.applyVideoTransition", json!({"effect": "Constant Power"})).is_err());
 }
 
+/// `sequence.setTransition {effect}` replaces an applied transition with another of its track's
+/// kind: fresh defaults, Reverse off, the span it had (each alignment); one undo step restores
+/// it. A transition of the other kind, an unknown name, a non-string and a locked track are
+/// refused and change nothing (upstream FilmCraft 5a410c7ca, engine half: the Timeline's drop of
+/// an Effects-panel transition onto an applied one calls this).
+#[test]
+fn set_transition_effect_replaces_it_on_the_same_span() {
+    let mut s = demo();
+    let clip = s.active_sequence().unwrap().video_tracks[0].items[0].id;
+    let r = s
+        .execute(
+            "sequence.applyVideoTransition",
+            json!({"clip": clip.0, "edge": "out", "effect": "iris_round", "frames": 36, "reverse": true, "params": {"border_width": 12.0}}),
+        )
+        .unwrap();
+    let id = r["transition"].as_u64().unwrap();
+    let find = |s: &Session| s.active_sequence().unwrap().all_tracks().flat_map(|t| t.transitions.iter()).find(|t| t.id.0 == id).cloned().unwrap();
+    let rate = s.active_sequence().unwrap().settings.frame_rate;
+    let start = find(&s).start;
+    for placement in [json!({"align": "center"}), json!({"align": "start"}), json!({"align": "end"}), json!({"start": (start + rate.tick_of(2)).0})] {
+        let mut params = placement;
+        params["transition"] = json!(id);
+        s.execute("sequence.setTransition", params).unwrap();
+        let old = find(&s);
+        let before = s.project.to_json();
+        s.execute("sequence.setTransition", json!({"transition": id, "effect": "Glitch"})).unwrap();
+        let new = find(&s);
+        assert_eq!((new.start, new.duration, new.from, new.to), (old.start, old.duration, old.from, old.to), "the span stays");
+        assert_eq!(new.effect, filmcraft_project::find_effect("glitch").unwrap().instance(), "fresh defaults");
+        assert!(!new.reverse);
+        s.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(s.project.to_json(), before, "one undo step");
+    }
+    let before = s.project.to_json();
+    for bad in [json!("constant_power"), json!("No Such Transition"), json!(7), json!(null)] {
+        assert!(s.execute("sequence.setTransition", json!({"transition": id, "effect": bad})).is_err(), "{bad}");
+        assert_eq!(s.project.to_json(), before, "{bad}");
+    }
+    // an audio transition takes only audio transitions, and a locked track none
+    let audio = s.active_sequence().unwrap().audio_tracks[0].items[0].id;
+    let r = s.execute("sequence.applyAudioTransition", json!({"clip": audio.0, "edge": "in", "effect": "constant_power", "frames": 16})).unwrap();
+    let aid = r["transition"].as_u64().unwrap();
+    assert!(s.execute("sequence.setTransition", json!({"transition": aid, "effect": "glitch"})).is_err());
+    s.execute("timeline.setTrack", json!({"track": "A1", "locked": true})).unwrap();
+    let locked = s.project.to_json();
+    assert!(s.execute("sequence.setTransition", json!({"transition": aid, "effect": "constant_gain"})).is_err());
+    assert_eq!(s.project.to_json(), locked);
+    s.execute("timeline.setTrack", json!({"track": "A1", "locked": false})).unwrap();
+    let old = s.active_sequence().unwrap().audio_tracks[0].transitions.iter().find(|t| t.id.0 == aid).cloned().unwrap();
+    s.execute("sequence.setTransition", json!({"transition": aid, "effect": "constant_gain"})).unwrap();
+    let new = s.active_sequence().unwrap().audio_tracks[0].transitions.iter().find(|t| t.id.0 == aid).cloned().unwrap();
+    assert_eq!(new.effect.effect, "constant_gain");
+    assert_eq!(new.range(), old.range());
+}
+
 #[test]
 fn transition_params_and_reverse_via_commands() {
     let mut s = demo();
