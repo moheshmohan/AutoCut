@@ -120,10 +120,10 @@ fn duplicate_markers(app: &mut FilmcraftApp, ctx: &egui::Context, seq_id: ItemId
             *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, Arc::new(d.into_iter().map(|d| (d.clip, d)).collect())));
             ctx.request_repaint();
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::spawn(run);
-        #[cfg(target_arch = "wasm32")]
-        run();
+        if !start_job("filmcraft-duplicate-frames", run) {
+            // no thread: a later frame tries again
+            app.tl.duplicates_pending = None;
+        }
     }
     match &app.tl.duplicates {
         Some(((_, s, _), d)) if *s == seq_id => d.clone(),
@@ -1318,7 +1318,10 @@ fn request_sequence_peaks(app: &mut FilmcraftApp, item: ItemId) -> Option<Arc<Ve
         }
         pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|i| *i != pkey);
     };
-    start_job(run);
+    if !start_job("filmcraft-nest-waveform", run) {
+        // no thread: not left pending for good, a later frame tries again
+        app.tl.peaks_pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|i| *i != pkey);
+    }
     have
 }
 
@@ -1326,20 +1329,44 @@ fn request_sequence_peaks(app: &mut FilmcraftApp, item: ItemId) -> Option<Arc<Ve
 thread_local! {
     /// The Timeline jobs started from this thread: tests count them (a settled scan starts none).
     static JOBS_STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Tests set it to have [`start_job`] refused a thread, as a system out of threads does.
+    static REFUSE_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Starts a background job of the Timeline (waveform peaks) on a thread of its own.
+/// Starts a background job of the Timeline (waveform peaks, duplicate frame markers) on a thread
+/// of its own. `false` when the system refuses one (out of threads or memory), on which
+/// `std::thread::spawn` panicked: the caller undoes what it set up for the job, so that a later
+/// frame tries again.
 #[cfg(not(target_arch = "wasm32"))]
-fn start_job(run: impl FnOnce() + Send + 'static) {
+fn start_job(name: &str, run: impl FnOnce() + Send + 'static) -> bool {
     #[cfg(test)]
-    JOBS_STARTED.with(|n| n.set(n.get() + 1));
-    std::thread::spawn(run);
+    if REFUSE_THREADS.with(std::cell::Cell::get) {
+        return false;
+    }
+    match std::thread::Builder::new().name(name.to_string()).spawn(run) {
+        Ok(_) => {
+            #[cfg(test)]
+            JOBS_STARTED.with(|n| n.set(n.get() + 1));
+            true
+        }
+        Err(e) => {
+            // once at warn level: the next frames would repeat it
+            static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                log::debug!("{name}: no thread for the job: {e}");
+            } else {
+                log::warn!("{name}: no thread for the job (tried again later): {e}");
+            }
+            false
+        }
+    }
 }
 
 /// Without threads (the web build) the job runs now.
 #[cfg(target_arch = "wasm32")]
-fn start_job(run: impl FnOnce()) {
+fn start_job(_name: &str, run: impl FnOnce()) -> bool {
     run();
+    true
 }
 
 /// Allocation limits for file-derived waveform durations.
@@ -1537,7 +1564,10 @@ impl TlState {
             }
             pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|i| *i != key);
         };
-        start_job(run);
+        if !start_job("filmcraft-waveform", run) {
+            // no thread: not left pending for good, a later frame tries again
+            self.peaks_pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|i| *i != key);
+        }
         None
     }
 }
@@ -4151,6 +4181,36 @@ mod waveform_tests {
         assert!(request_sequence_peaks(&mut app, gone).is_none());
         settle(&app.tl);
         assert_eq!(started() - before, 2, "Generate Audio Waveform mixes again");
+    }
+
+    /// Never crash: the Timeline started its jobs with `std::thread::spawn`, which panics when the
+    /// system refuses a thread. Now the job is not started, nothing is left pending, and a later
+    /// frame starts it (the refusal is simulated: a test cannot exhaust the system's threads).
+    #[test]
+    fn a_refused_thread_leaves_nothing_pending_and_is_tried_again() {
+        let tl = TlState::default();
+        let src = Arc::new(Scripted::new(1));
+        let key = (ItemId(13), 0);
+        let mut app = FilmcraftApp::new(filmcraft_engine::Session::default());
+        app.session.execute("file.openDemoProject", serde_json::json!({})).unwrap();
+        let seq_id = app.session.state.active_sequence.expect("the demo's sequence");
+        let seq = app.session.project.sequence(seq_id).cloned().expect("the demo's sequence");
+        let ctx = egui::Context::default();
+
+        REFUSE_THREADS.with(|r| r.set(true));
+        assert!(tl.request_media_peaks(key, src.clone(), origin("file:a.wav")).is_none());
+        assert!(tl.peaks_pending.lock().unwrap().is_empty(), "a waveform scan is not left pending for good");
+        assert!(request_sequence_peaks(&mut app, ItemId(424_243)).is_none());
+        assert!(app.tl.peaks_pending.lock().unwrap().is_empty(), "nor a nested sequence's mix");
+        let _ = duplicate_markers(&mut app, &ctx, seq_id, &seq);
+        assert_eq!(app.tl.duplicates_pending, None, "nor the duplicate frame markers");
+        REFUSE_THREADS.with(|r| r.set(false));
+
+        assert!(tl.request_media_peaks(key, src.clone(), origin("file:a.wav")).is_none());
+        settle(&tl);
+        assert!(tl.request_media_peaks(key, src.clone(), origin("file:a.wav")).is_some(), "a later frame reads it");
+        let _ = duplicate_markers(&mut app, &ctx, seq_id, &seq);
+        assert!(app.tl.duplicates_pending.is_some(), "and works the markers out");
     }
 }
 #[cfg(test)]
