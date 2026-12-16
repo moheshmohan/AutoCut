@@ -931,6 +931,27 @@ fn generators_known_values() {
     assert!(max_diff(&a, &run("lightning", &inst("lightning"), &img, &later)) > 0.01);
 }
 
+/// Upstream FilmCraft 32de5b2f2 (#6429): Fill recolours a clip in one colour and keeps its coverage:
+/// soft edges stay soft, transparent pixels stay transparent, and a keyframed Opacity mixes the
+/// colour in over time.
+#[test]
+fn fill_preserves_coverage_across_disconnected_shapes_and_keyframes() {
+    // Two blue pixels with different coverage, separated by a transparent hole.
+    let mut img = Image::new(3, 1);
+    img.px.copy_from_slice(&[0., 0., 1., 1., 0., 0., 0., 0., 0., 0., 0.25, 0.25]);
+    let mut e = inst("fill");
+    set(&mut e, "color", ParamValue::Color([1., 0., 0., 1.]));
+    let opacity = |time, value| Keyframe::new(Tick(time), ParamValue::Float(value));
+    e.params.get_mut("opacity").unwrap().keyframes = vec![opacity(0, 0.), opacity(10, 100.)];
+    let saved: EffectInstance = serde_json::from_slice(&serde_json::to_vec(&e).unwrap()).unwrap();
+    let at = |time| run("fill", &saved, &img, &FxCtx { t: Tick(time), ..cx() });
+    assert_eq!(at(0).px, img.px);
+    let mid = at(5);
+    assert!((mid.px[0] - 0.5).abs() < 1e-6 && (mid.px[2] - 0.5).abs() < 1e-6);
+    assert_eq!(mid.px[11], img.px[11]);
+    assert_eq!(&at(10).px[..], &[1., 0., 0., 1., 0., 0., 0., 0., 0.25, 0., 0., 0.25]);
+}
+
 #[test]
 fn paint_bucket_fills_the_connected_region() {
     // left half red, right half blue; fill at the left

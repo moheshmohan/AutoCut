@@ -303,8 +303,8 @@ pub const BLEND_MODES: &[&str] = &[
 
 /// FilmCraft's own video effects that sit in one of Premiere's folders (beside its effects there,
 /// not in Premiere's list): the 360° virtual camera in Immersive Video, the 3D photo in
-/// Perspective and the depth blur in Blur & Sharpen.
-pub const FILMCRAFT_OWN: &[&str] = &[crate::vr::REFRAME, PHOTO_3D, DEPTH_BLUR];
+/// Perspective, the depth blur in Blur & Sharpen and Fill in Generate.
+pub const FILMCRAFT_OWN: &[&str] = &[crate::vr::REFRAME, PHOTO_3D, DEPTH_BLUR, "fill"];
 
 pub(crate) fn f(id: &'static str, label: &'static str, def: f64, min: f64, max: f64, unit: &'static str) -> ParamDef {
     ParamDef {
@@ -882,6 +882,8 @@ fn build_effects() -> Vec<EffectDef> {
                 f("opacity", "Opacity", 100.0, 0.0, 100.0, "%"),
             ],
         ),
+        // one colour over the clip's coverage, its alpha and soft edges kept (#6429): tints a logo or a title
+        video("fill", "Fill", GENERATE, vec![col("color", "Color", [1.0, 0.0, 0.0, 1.0]), f("opacity", "Opacity", 100.0, 0.0, 100.0, "%")]),
         video(
             "ramp",
             "Ramp",

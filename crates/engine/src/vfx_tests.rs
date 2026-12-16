@@ -249,6 +249,8 @@ fn effects_list_reports_folders_and_badges() {
     assert_eq!(find("crop")["category"], json!(["Legacy", "Video Effects"]));
     assert_eq!(find("luma_key")["badges"], json!({"accelerated": true, "float32": true, "yuv": true}));
     assert_eq!(find("lens_flare")["folder"], "Lights & Glows");
+    // Fill (#6429), FilmCraft's own beside Premiere's Generate effects
+    assert_eq!(find("fill")["folder"], "Generate");
     let n = arr
         .iter()
         .filter(|e| {
