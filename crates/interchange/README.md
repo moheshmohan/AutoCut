@@ -167,3 +167,8 @@ OMF carries no video at all.
   Before, clips with both edges at -1 were skipped with their dissolves. A source span over the whole transition,
   within a frame plus 1/900 (29.97 in 30), is no change of speed; a clip left with no length is reported as skipped
   (craft-libs 786d17c3f, 3c1599349, f3c1c68e9, f9fa1467f, 6fd80b892, AV481).
+- `src/xml.rs` (`child_f64_reads_finite_numbers_only`), `tests/fcp7.rs` (`numbers_that_are_not_finite_do_not_reach_the_project`),
+  `tests/fcpxml.rs` (`adjustment_values_that_are_not_finite_do_not_reach_the_project`): numbers read from FCP7 XML
+  and FCPXML adjustments are finite or absent. `NaN`, `inf` and `1e309` parse as numbers, so an FCP7 Time Remap speed
+  of `NaN` gave the clip a NaN speed and the saved project could not be opened again. A finite value that overflows
+  once scaled (a pan of `1e307`, a colour channel of `1e300`) stays finite too (AV482).

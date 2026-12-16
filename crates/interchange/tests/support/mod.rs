@@ -246,3 +246,10 @@ pub fn only_seq(imp: &Imported) -> ItemId {
 pub fn f(rate: FrameRate, n: i64) -> Tick {
     rate.tick_of(n)
 }
+
+/// Saves `project` as the model's JSON and reads it back, as a saved project is opened again (a
+/// `NaN` or infinite number is written as `null`, which does not read back).
+pub fn reopened(project: &Project) -> Project {
+    let json = project.to_json();
+    Project::from_json(&json).unwrap_or_else(|e| panic!("the saved project does not open again: {e}"))
+}

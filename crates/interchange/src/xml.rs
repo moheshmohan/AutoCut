@@ -136,8 +136,21 @@ pub(crate) fn child_i64(n: Node<'_, '_>, name: &str) -> Option<i64> {
     child_text(n, name).and_then(|t| t.parse::<i64>().ok().or_else(|| t.parse::<f64>().ok().map(|f| f.round() as i64)))
 }
 
+/// A number from a document, finite only. `NaN`, `inf` and `1e309` parse as an `f64`, but no
+/// project can hold them: a saved project writes them as `null` and cannot read them back.
+pub(crate) fn finite(text: &str) -> Option<f64> {
+    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// `v` within the finite range: a finite number from a document can still overflow once scaled
+/// (a pan of `1e307` is `1e309` percent). Infinities become the largest finite value of their
+/// sign; `NaN` (which no finite input scaled by a finite factor gives) becomes 0.
+pub(crate) fn bounded(v: f64) -> f64 {
+    if v.is_nan() { 0.0 } else { v.clamp(-f64::MAX, f64::MAX) }
+}
+
 pub(crate) fn child_f64(n: Node<'_, '_>, name: &str) -> Option<f64> {
-    child_text(n, name).and_then(|t| t.parse::<f64>().ok())
+    child_text(n, name).and_then(finite)
 }
 
 pub(crate) fn child_bool(n: Node<'_, '_>, name: &str) -> Option<bool> {
@@ -303,6 +316,19 @@ mod tests {
         let a = d.root_element();
         assert_eq!(a.attribute("name"), Some("x\ny\tz\r"));
         assert_eq!(child(a, "b").and_then(|b| b.text()), Some("a\nb"));
+    }
+
+    /// AV482: `NaN` and infinities parsed as numbers, so an FCP7 Time Remap speed of `NaN` gave
+    /// the clip a NaN speed and the saved project could not be opened again.
+    #[test]
+    fn child_f64_reads_finite_numbers_only() {
+        let d = parse("<a><n> 1.5 </n><nan>NaN</nan><inf>inf</inf><neg>-infinity</neg><big>1e309</big><word>x</word></a>").unwrap();
+        let a = d.root_element();
+        assert_eq!(child_f64(a, "n"), Some(1.5));
+        for name in ["nan", "inf", "neg", "big", "word", "missing"] {
+            assert_eq!(child_f64(a, name), None, "{name}");
+        }
+        assert_eq!((bounded(f64::INFINITY), bounded(f64::NEG_INFINITY), bounded(f64::NAN), bounded(-2.5)), (f64::MAX, -f64::MAX, 0.0, -2.5));
     }
 
     #[test]

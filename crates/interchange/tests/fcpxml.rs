@@ -1184,12 +1184,6 @@ fn retimed_clip(time_map: &str) -> (filmcraft_interchange::Imported, ItemId, Rep
     (imported, seq, report)
 }
 
-/// Saves `project` as the model's JSON and reads it back, as a saved project is opened again.
-fn reopened(project: &Project) -> Project {
-    let json = project.to_json();
-    Project::from_json(&json).unwrap_or_else(|e| panic!("the saved project does not open again: {e}"))
-}
-
 /// craft-libs d5d4481f4: a `timeMap` whose first and last points share a time gave the clip an
 /// infinite speed, which a saved project writes as `null` and cannot read back. It imports at
 /// normal speed with a warning, and still exports and reads back.
@@ -1340,5 +1334,41 @@ fn invalid_filter_values_leave_catalog_defaults() {
     for id in ["speech_enhance", "mute"] {
         assert_eq!(filter_values(sound, id), default_values(id), "{id}: {rep}");
     }
+    reopened(&imp.project);
+}
+
+/// AV482: an adjustment value of `NaN` or an infinity (rotation, opacity, volume, position) was
+/// taken as a number, and a finite one that overflows once scaled (a scale of `1e307` is `1e309`
+/// percent) became infinite. A saved project writes them as `null` and could not be opened again.
+/// They now read as no number, and a scaled one stays finite.
+#[test]
+fn adjustment_values_that_are_not_finite_do_not_reach_the_project() {
+    let xml = r#"<fcpxml version="1.10"><resources>
+        <format id="f" frameDuration="1/24s" width="1920" height="1080"/>
+        <asset id="m" src="file:///Media/clip.mov" duration="2s" hasVideo="1" hasAudio="1"/>
+      </resources><project name="Clip"><sequence format="f"><spine>
+        <asset-clip ref="m" offset="0s" duration="2s">
+          <adjust-transform position="NaN inf" scale="1e307 1e307" rotation="NaN"/>
+          <adjust-blend amount="inf"/>
+          <adjust-volume amount="NaNdB"/>
+        </asset-clip>
+      </spine></sequence></project></fcpxml>"#;
+    let (imp, rep) = import(xml.as_bytes(), Format::Fcpxml, None).unwrap();
+    let seq = imp.project.sequence(only_seq(&imp)).unwrap();
+    let (video, sound) = (&seq.video_tracks[0].items[0], &seq.audio_tracks[0].items[0]);
+    let number =
+        |item: &filmcraft_project::TrackItem, effect: &str, param: &str| item.effect(effect).and_then(|e| e.param(param)).and_then(|p| p.value.as_f64());
+    for (what, n) in [
+        ("scale", number(video, "motion", "scale")),
+        ("rotation", number(video, "motion", "rotation")),
+        ("opacity", number(video, "opacity", "opacity")),
+        ("volume", number(sound, "volume", "level")),
+    ] {
+        let n = n.unwrap_or_else(|| panic!("{what} is missing: {rep}"));
+        assert!(n.is_finite(), "{what}: {n}");
+    }
+    // NaN is a point's "auto" (the frame centre); an infinity is no place
+    let position = video.effect("motion").and_then(|e| e.param("position")).and_then(|p| p.value.as_vec2());
+    assert!(position.is_none_or(|p| !p.x.is_infinite() && !p.y.is_infinite()), "{position:?}");
     reopened(&imp.project);
 }

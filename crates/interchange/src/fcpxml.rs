@@ -36,7 +36,7 @@ use crate::common::{
     Builder, MAX_IMPORTED_TRACKS, MediaSpec, base_item, db_to_gain, empty_sequence, file_name, gain_to_db, generator_of, item_media, item_path, kind_from_ext,
     param, param_modified, path_to_file_url, resolve_path, resolve_url, scaled, set_param, settings_for, standard_effects, transition_effect, transition_name,
 };
-use crate::xml::{child, children, elements, num};
+use crate::xml::{bounded, child, children, elements, finite, num};
 use crate::{Error, ExportOptions, Format, ImportOptions, Imported, Report, Result};
 
 // ---------------------------------------------------------------------------------------------
@@ -1093,7 +1093,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                 ("adjust-transform", TrackKind::Video) => {
                     let to_px = move |v: &str| {
                         let (x, y) = pair(v);
-                        Vec2::new(fw / 2.0 + x * fh / 100.0, fh / 2.0 - y * fh / 100.0)
+                        Vec2::new(bounded(fw / 2.0 + x * fh / 100.0), bounded(fh / 2.0 - y * fh / 100.0))
                     };
                     if let Some(p) = self.kparam(a, "position", &kt, |v| ParamValue::Vec2(to_px(v)))
                         && (p.is_animated() || p.value.as_vec2().is_some_and(|v| (v.x - fw / 2.0).abs() > 1e-9 || (v.y - fh / 2.0).abs() > 1e-9))
@@ -1104,14 +1104,14 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                     if let Some(p) = self.kparam(a, "scale", &kt, |v| {
                         let (x, y) = pair(v);
                         nonuniform |= (x - y).abs() > 1e-9;
-                        ParamValue::Float(x * 100.0)
+                        ParamValue::Float(bounded(x * 100.0))
                     }) {
                         set_param(ti, "motion", "scale", p);
                     }
                     if nonuniform {
                         self.report.warn("non-uniform scale was imported as uniform scale");
                     }
-                    if let Some(p) = self.kparam(a, "rotation", &kt, |v| ParamValue::Float(-v.trim().parse::<f64>().unwrap_or(0.0))) {
+                    if let Some(p) = self.kparam(a, "rotation", &kt, |v| ParamValue::Float(-finite(v).unwrap_or(0.0))) {
                         set_param(ti, "motion", "rotation", p);
                     }
                     if let Some(p) = self.kparam(a, "anchor", &kt, |v| ParamValue::Vec2(to_px(v)))
@@ -1121,7 +1121,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                     }
                 }
                 ("adjust-blend", TrackKind::Video) => {
-                    if let Some(p) = self.kparam(a, "amount", &kt, |v| ParamValue::Float(v.trim().parse::<f64>().unwrap_or(1.0) * 100.0)) {
+                    if let Some(p) = self.kparam(a, "amount", &kt, |v| ParamValue::Float(bounded(finite(v).unwrap_or(1.0) * 100.0))) {
                         set_param(ti, "opacity", "opacity", p);
                     }
                 }
@@ -1188,7 +1188,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
 fn filter_value(pd: &ParamDef, raw: &str) -> Option<ParamValue> {
     let v = raw.trim();
     match &pd.default {
-        ParamValue::Float(_) => v.parse::<f64>().ok().filter(|x| x.is_finite()).map(ParamValue::Float),
+        ParamValue::Float(_) => finite(v).map(ParamValue::Float),
         ParamValue::Choice(_) => {
             let i = v.parse::<u32>().ok()?;
             // an index past the control's options is none of its choices
@@ -1228,16 +1228,18 @@ fn report_audio_adjustments(element: Node, effects: &HashMap<String, String>, re
     }
 }
 
+/// Two numbers ("x y", or one for both); `NaN` and infinities are no numbers here ([`finite`]).
 fn pair(v: &str) -> (f64, f64) {
-    let mut it = v.split_whitespace().filter_map(|s| s.parse::<f64>().ok());
+    let mut it = v.split_whitespace().filter_map(finite);
     let x = it.next().unwrap_or(0.0);
     (x, it.next().unwrap_or(x))
 }
 
+/// A level in dB ("-6dB"); `NaN` or an infinity reads as 0 dB, like text that is no number.
 fn parse_db(v: &str) -> f64 {
     let s = v.trim();
     let s = s.strip_suffix("dB").or_else(|| s.strip_suffix("db")).unwrap_or(s);
-    s.trim().parse().unwrap_or(0.0)
+    finite(s).unwrap_or(0.0)
 }
 
 /// Whether a retimed element's sound keeps its pitch: `timeMap`'s `preservesPitch` (1 when absent,

@@ -1140,3 +1140,37 @@ fn a_freeze_frame_with_in_and_out_at_the_i64_limits_imports_without_overflow() {
         assert_eq!(s.check_bounds(), Ok(()), "{edges:?}: {rep}");
     }
 }
+
+/// AV482: numbers in FCP7 XML are finite or absent. A Time Remap speed of `NaN` or `inf` gave
+/// the clip that speed, a filter value of `NaN` the effect that value, a colour channel of `1e300`
+/// an infinite colour, and a pan of `1e307` (`1e309` percent) an infinite balance. A saved project
+/// writes each as `null` and could not be opened again.
+#[test]
+fn numbers_that_are_not_finite_do_not_reach_the_project() {
+    const R: &str = "<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>";
+    let remap = |speed: &str| {
+        format!(
+            r#"<filter><effect><name>Time Remap</name><effectid>timeremap</effectid><parameter><parameterid>speed</parameterid><value>{speed}</value></parameter></effect></filter>"#
+        )
+    };
+    let tint = r#"<filter><effect><name>Tint</name><effectid>tint</effectid><parameter><parameterid>black</parameterid><value><red>1e300</red><green>0</green><blue>0</blue><alpha>255</alpha></value></parameter><parameter><parameterid>amount</parameterid><value>NaN</value></parameter></effect></filter>"#;
+    let pan = r#"<filter><effect><name>Audio Pan</name><effectid>audiopan</effectid><parameter><parameterid>pan</parameterid><value>1e307</value></parameter></effect></filter>"#;
+    let video =
+        [take(1, (0, 30), (0, 30), &format!("{TAKES_FILE}{}{tint}", remap("NaN"))), take(2, (30, 60), (100, 130), &format!("{TAKES_REF}{}", remap("inf")))]
+            .concat();
+    let audio = format!(
+        r#"<clipitem id="a1"><name>sound</name>{R}<start>0</start><end>60</end><in>0</in><out>60</out><file id="file-2"><name>sound.wav</name><pathurl>file://localhost/Volumes/S/sound.wav</pathurl>{R}<duration>3000</duration><media><audio><channelcount>2</channelcount></audio></media></file>{pan}</clipitem>"#
+    );
+    let doc = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE xmeml><xmeml version="5"><sequence id="seq-1"><name>Cut</name>{R}<media><video><format><samplecharacteristics>{R}<width>1920</width><height>1080</height></samplecharacteristics></format><track>{video}</track></video><audio><track>{audio}</track></audio></media></sequence></xmeml>"#
+    );
+    let (imp, rep) = fcp7_import(&doc);
+    let s = imp.project.sequence(only_seq(&imp)).unwrap();
+    assert_eq!(s.video_tracks[0].items.iter().map(|c| c.speed).collect::<Vec<_>>(), [1.0, 1.0], "{rep}");
+    let tint = s.video_tracks[0].items[0].effect("tint").unwrap();
+    assert_eq!(tint.param("amount").unwrap().value, ParamValue::Float(0.0), "{rep}");
+    assert_eq!(tint.param("black").unwrap().value, ParamValue::Color([1.0, 0.0, 0.0, 1.0]), "{rep}");
+    let balance = s.audio_tracks[0].items[0].effect("panner").unwrap().param("balance").unwrap().value.as_f64().unwrap();
+    assert!(balance.is_finite(), "{balance}");
+    reopened(&imp.project);
+}

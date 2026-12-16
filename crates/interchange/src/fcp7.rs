@@ -37,7 +37,7 @@ use crate::common::{
     label_from, on_frame, param, param_modified, path_to_file_url, rate_from_timebase, resolve_path, resolve_url, set_param, settings_for, standard_effects,
     timebase, transition_effect, transition_name, unscaled,
 };
-use crate::xml::{XmlWriter, bool_str, child, child_bool, child_f64, child_i64, child_text, children, elements, num, path_text};
+use crate::xml::{XmlWriter, bool_str, bounded, child, child_bool, child_f64, child_i64, child_text, children, elements, num, path_text};
 use crate::{Error, ExportOptions, Format, ImportOptions, Imported, Report, Result};
 
 // ---------------------------------------------------------------------------------------------
@@ -971,17 +971,22 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
 }
 
 fn read_color(v: Node) -> [f32; 4] {
-    let c = |n: &str, d: f64| (child_f64(v, n).unwrap_or(d) / 255.0) as f32;
+    // 0..255 channels; one far out of range overflowed the f32 to infinity, which a saved project
+    // cannot read back
+    let c = |n: &str, d: f64| ((child_f64(v, n).unwrap_or(d) / 255.0) as f32).clamp(0.0, 1.0);
     [c("red", 0.0), c("green", 0.0), c("blue", 0.0), c("alpha", 255.0)]
 }
 
+/// A scalar parameter with its keyframes; `map` turns a document value into ours, and what it
+/// gives is kept finite ([`bounded`]).
 fn read_param(p: Node, rate: FrameRate, map: impl Fn(f64) -> f64) -> Param {
+    let ours = |v: f64| bounded(map(v));
     let v = child_f64(p, "value").unwrap_or(0.0);
-    let mut pr = Param::new(ParamValue::Float(map(v)));
+    let mut pr = Param::new(ParamValue::Float(ours(v)));
     for k in children(p, "keyframe") {
         let when = child_i64(k, "when").unwrap_or(0);
         let kv = child_f64(k, "value").unwrap_or(v);
-        let mut kf = Keyframe::new(rate.tick_of(when), ParamValue::Float(map(kv)));
+        let mut kf = Keyframe::new(rate.tick_of(when), ParamValue::Float(ours(kv)));
         kf.interp = keyframe_interp(k);
         pr.keyframes.push(kf);
     }
