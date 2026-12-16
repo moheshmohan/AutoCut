@@ -35,6 +35,16 @@ const WIPE: &[&str] = &["Video Transitions", "Wipe"];
 
 /// Direction choices (index 3, "From West", moves left → right).
 pub const DIR_OPTS: &[&str] = &["From North", "From East", "From South", "From West"];
+/// Whether a 3D Roll rolls repeated passes (the Roll style, upstream #6363). Only a stored Roll
+/// style does: a 3D Roll saved before the style existed is the original cube.
+pub fn repeated_roll(effect: &crate::EffectInstance) -> bool {
+    matches!(effect.param("style").map(|p| &p.value), Some(crate::ParamValue::Choice(1)))
+}
+
+/// The 3D Roll settings only its Cube style uses (they keep their ids, units and defaults).
+pub fn cube_field(id: &str) -> bool {
+    matches!(id, "direction" | "perspective")
+}
 pub const AA_OPTS: &[&str] = &["Off", "Low", "Medium", "High"];
 pub const AXIS_OPTS: &[&str] = &["Horizontal", "Vertical"];
 pub const CORNER_OPTS: &[&str] = &["Top Left", "Top Right", "Bottom Right", "Bottom Left"];
@@ -246,7 +256,24 @@ pub(crate) fn video_transition_defs() -> Vec<EffectDef> {
         ),
         tr("zoom_blur", "Zoom Blur", LIGHTS, m, vec![centre(), num("strength", "Strength", 50.0, 100.0, "%")]),
         // ---- Slide ----
-        tr("roll_3d", "3D Roll", SLIDE, m, vec![direction(), num("perspective", "Perspective", 50.0, 100.0, "%")]),
+        tr(
+            "roll_3d",
+            "3D Roll",
+            SLIDE,
+            m,
+            vec![
+                ch("style", "Style", &["Cube", "Roll"], 1),
+                angle("angle", "Angle", 90.0),
+                b("reverse_direction", "Reverse Direction", false),
+                range("rolls", "Rolls", 3.0, 1.0, 3.0, ""),
+                range("amplitude", "Amplitude", 100.0, -200.0, 200.0, ""),
+                ch("edge_behavior", "Edge Behavior", &["Repeat", "Mirrored", "Transparent"], 1),
+                b("blur_enabled", "Motion Blur", true),
+                num("motion_blur", "Blur Amount", 25.0, 100.0, "%"),
+                direction(),
+                num("perspective", "Perspective", 50.0, 100.0, "%"),
+            ],
+        ),
         tr(
             "film_roll",
             "Film Roll",

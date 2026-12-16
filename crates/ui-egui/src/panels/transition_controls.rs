@@ -171,11 +171,15 @@ pub fn effect_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, id
             // an iris opens from a point of the picture: its centre is kept on it (upstream #6327)
             let on_picture = x.effect.effect.starts_with("iris_");
             for pd in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
+                if !shown(&x, pd.id) {
+                    continue;
+                }
                 // a setting a saved transition lacks shows the value it renders with
                 let value = x.effect.params.get(pd.id).map_or_else(|| x.effect.missing_value(pd), |p| &p.value);
                 ui.label(crate::i18n::t(pd.label));
                 ui.horizontal(|ui| {
-                    if let Some(v) = param_widget(ui, &mut elems, pd.id, &pd.kind, value, (fw, fh), on_picture) {
+                    let edited = ui.add_enabled_ui(!greyed(&x, pd.id), |ui| param_widget(ui, &mut elems, pd.id, &pd.kind, value, (fw, fh), on_picture)).inner;
+                    if let Some(v) = edited {
                         changes.push(v);
                     }
                     if own_reset(&x, pd.id) {
@@ -486,6 +490,22 @@ fn paint_ruler(p: &egui::Painter, ruler: Rect, view: (Tick, Tick), rate: FrameRa
 }
 
 /// An edited axis of a point kept on the picture: from 0 to the frame's `size` on that axis.
+/// Whether setting `pid` of `x` is shown. A style's own settings show only in that style and
+/// keep their values in the other, as upstream's: 3D Roll's cube and roll settings (#6363).
+fn shown(x: &Transition, pid: &str) -> bool {
+    use filmcraft_project::vtransition::{cube_field, repeated_roll};
+    match x.effect.effect.as_str() {
+        "roll_3d" => pid == "style" || cube_field(pid) != repeated_roll(&x.effect),
+        _ => true,
+    }
+}
+
+/// Whether setting `pid` of `x` is greyed out: Blur Amount with Motion Blur off.
+fn greyed(x: &Transition, pid: &str) -> bool {
+    let blur_off = matches!(x.effect.param("blur_enabled").map(|p| &p.value), Some(ParamValue::Bool(false)));
+    x.effect.effect == "roll_3d" && pid == "motion_blur" && blur_off
+}
+
 /// Whether setting `pid` of `x` has a reset of its own beside it (settings tuned one at a time,
 /// as upstream's: Flicker's Hold Frames and Blend, #6293).
 fn own_reset(x: &Transition, pid: &str) -> bool {

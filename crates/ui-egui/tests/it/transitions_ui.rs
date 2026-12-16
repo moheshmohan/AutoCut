@@ -479,3 +479,33 @@ fn flicker_resets_hold_and_blend_separately() {
     assert_eq!(d.transition(id).unwrap()["params"]["blend"], json!({"Float": 25.0}));
     assert!(d.find("effectControls.transition.param.seed.reset").is_none(), "only Hold Frames and Blend reset on their own");
 }
+
+/// Upstream #6363: a saved 3D Roll is the Cube style, showing the cube's settings only; the
+/// Roll style shows its own, and each style keeps the other's values. Rolls are whole passes.
+#[test]
+fn roll_style_keeps_cube_edits_and_whole_passes() {
+    let (mut d, id) = saved_transition("roll_3d", |k| matches!(k, "direction" | "perspective"));
+    let style = "effectControls.transition.param.style";
+    let cube = "effectControls.transition.param.perspective";
+    let rolls = "effectControls.transition.param.rolls";
+    assert!(d.find(cube).is_some() && d.find(rolls).is_none());
+    assert_eq!(d.label(style), "Cube");
+    assert!(d.transition(id).unwrap()["params"]["style"].is_null());
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"perspective": 73}}));
+    d.click(style);
+    d.click("effectControls.transition.param.style.option.1");
+    assert!(d.find(rolls).is_some() && d.find(cube).is_none());
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"rolls": 1.8, "motion_blur": 37, "blur_enabled": false}}));
+    d.frames(3);
+    d.click(style);
+    d.click("effectControls.transition.param.style.option.0");
+    assert!(d.find(cube).is_some() && d.find(rolls).is_none());
+    let params = &d.transition(id).unwrap()["params"];
+    assert_eq!(params["perspective"], json!({"Float": 73.0}));
+    assert_eq!(params["rolls"], json!({"Float": 2.0}));
+    assert_eq!(params["motion_blur"], json!({"Float": 37.0}));
+    assert_eq!(params["blur_enabled"], json!({"Bool": false}));
+    d.exec("edit.undo", json!({}));
+    d.frames(3);
+    assert!(d.find(rolls).is_some() && d.find(cube).is_none());
+}
