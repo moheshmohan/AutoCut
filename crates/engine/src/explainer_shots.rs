@@ -522,10 +522,8 @@ fn motion_job(
         crate::narration::finish(&prog, &res, status, t0);
     });
     s.jobs.push(job);
-    std::thread::Builder::new()
-        .name("filmcraft-explainer-shots".into())
-        .spawn(body)
-        .map_err(|e| EngineError::Other(format!("{CMD}: could not start the job: {e}")))?;
+    // a thread that can't start fails the job, which would otherwise show as running for good
+    crate::export_tools::spawn_job(s, id, "filmcraft-explainer-shots", body).map_err(|e| EngineError::Other(format!("{CMD}: {e}")))?;
     Ok(id)
 }
 

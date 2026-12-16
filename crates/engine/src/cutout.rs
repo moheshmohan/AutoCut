@@ -612,7 +612,7 @@ pub(crate) fn outline_job(
         crate::masks::poll(s);
         crate::clip_ops::collapse_history(s, n0, o.undo);
     } else {
-        std::thread::Builder::new().name("filmcraft-outline".into()).spawn(run).map_err(|e| EngineError::Other(e.to_string()))?;
+        crate::export_tools::spawn_job(s, id, "filmcraft-outline", run)?;
     }
     let st = s.jobs.iter().find(|j| j.id == id).map(crate::Job::to_json).unwrap_or(Value::Null);
     let outlines = s
