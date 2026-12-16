@@ -510,7 +510,6 @@ fn paint_ruler(p: &egui::Painter, ruler: Rect, view: (Tick, Tick), rate: FrameRa
     }
 }
 
-/// An edited axis of a point kept on the picture: from 0 to the frame's `size` on that axis.
 /// Whether setting `pid` of `x` is shown. A style's own settings show only in that style and
 /// keep their values in the other, as upstream's: 3D Roll's cube and roll settings (#6363),
 /// Radial Wipe's corner and iris settings (#6327), Plateau Wipe's steps and lifts (#6326).
@@ -624,6 +623,7 @@ fn reset_value(pd: &filmcraft_project::ParamDef, frame: (f64, f64)) -> Value {
     }
 }
 
+/// An edited axis of a point kept on the picture: from 0 to the frame's `size` on that axis.
 fn on_frame(v: f64, size: f64) -> f64 {
     v.max(0.0).min(size.max(0.0))
 }
