@@ -442,6 +442,17 @@ fn every_builtin_preset_exports_and_ffprobe_confirms() {
                 assert!(got_profile == p || got_profile == idc, "{name}: profile {got_profile} != {p} ({idc})");
                 assert_eq!(a["codec_name"], "pcm_s24le", "{name}");
             }
+            "uncompressed" => {
+                // ffmpeg names 2vuy and raw RGB both `rawvideo`: the pixel format says which
+                assert!(fmt_name.contains("mov"), "{name}: {fmt_name}");
+                let pix = v["pix_fmt"].as_str().unwrap_or_default();
+                match settings["uncompressedPixelFormat"].as_str().unwrap_or("uyvy8") {
+                    "v210" => assert_eq!(v["codec_name"], "v210", "{name}"),
+                    "rgb24" => assert_eq!(pix, "rgb24", "{name}: {pix}"),
+                    _ => assert_eq!(pix, "uyvy422", "{name}: {pix}"),
+                }
+                assert_eq!(a["codec_name"], "pcm_s24le", "{name}");
+            }
             "mxf-op1a" => {
                 assert_eq!(fmt_name, "mxf", "{name}");
                 let codec = match settings["mxfVideoCodec"].as_str().unwrap() {
@@ -932,6 +943,23 @@ fn default_export_dir_never_needs_a_real_filesystem() {
     // a saved project exports next to itself
     let s = Session { path: Some("/projects/show/edit.fcproj".into()), ..Default::default() };
     assert_eq!(crate::export_tools::default_export_dir(&s), std::path::PathBuf::from("/projects/show"));
+}
+
+/// Uncompressed QuickTime through the commands (upstream FilmCraft #1827): the format by name, its
+/// pixel layout as a flat parameter or in the settings, and a layout it does not have refused.
+#[test]
+fn uncompressed_quicktime_is_a_format_with_a_pixel_layout() {
+    let mut s = demo();
+    let res = s.execute("export.resolve", json!({"format": "uncompressed", "uncompressedPixelFormat": "v210"})).unwrap();
+    assert_eq!(res["settings"]["format"], "uncompressed", "{res}");
+    assert_eq!(res["settings"]["uncompressedPixelFormat"], "v210");
+    assert!(res["summary"]["video"].as_str().unwrap().contains("v210 10-bit 4:2:2"), "{res}");
+    let res = s.execute("export.resolve", json!({"settings": {"format": "uncompressed", "uncompressedPixelFormat": "rgb24"}})).unwrap();
+    assert_eq!(res["settings"]["uncompressedPixelFormat"], "rgb24");
+    for bad in [json!("yuv"), json!(7), json!([])] {
+        let e = s.execute("export.resolve", json!({"format": "uncompressed", "uncompressedPixelFormat": bad})).unwrap_err().to_string();
+        assert!(e.contains("uyvy8 | v210 | rgb24"), "{bad}: {e}");
+    }
 }
 
 #[test]

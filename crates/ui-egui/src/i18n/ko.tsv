@@ -4627,3 +4627,14 @@ sampling	Temperature	온도
 speech	Language	언어
 	Boost quiet audio waveforms	조용한 오디오 파형 확대
 	Could not save the Timeline's setup: {e}	타임라인 설정을 저장할 수 없습니다: {e}
+	Pixel Format	픽셀 형식
+	UYVY 8-bit 4:2:2	UYVY 8비트 4:2:2
+	v210 10-bit 4:2:2	v210 10비트 4:2:2
+	RGB 24-bit	RGB 24비트
+	QuickTime (Uncompressed)	QuickTime (비압축)
+	Uncompressed 8-bit 4:2:2 (UYVY)	비압축 8비트 4:2:2 (UYVY)
+	Uncompressed 10-bit 4:2:2 (v210)	비압축 10비트 4:2:2 (v210)
+	Uncompressed 8-bit RGB	비압축 8비트 RGB
+	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, 비압축 8비트 4:2:2 (2vuy), 24비트 48 kHz PCM
+	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, 8비트 SDR 렌더에서 만든 비압축 10비트 4:2:2 (v210), 24비트 48 kHz PCM
+	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, 비압축 24비트 RGB (raw), 24비트 48 kHz PCM

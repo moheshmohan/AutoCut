@@ -5,7 +5,7 @@
 //! are shared atomics so the UI (Export mode, header progress) and MCP can observe/cancel jobs.
 //!
 //! Video encoders implement [`VideoEncoder`]; codec crates register theirs with
-//! [`register_encoder`] (H.264, ProRes …). Built in: Motion-JPEG (MOV), PNG / TIFF / BMP / JPEG /
+//! [`register_encoder`] (H.264, ProRes …). Built in: Motion-JPEG and uncompressed video (MOV), PNG / TIFF / BMP / JPEG /
 //! Targa / DPX / OpenEXR sequences, GIF, WAV and AIFF.
 //!
 //! [`ExportSettings`] carries every Export-mode setting (frame size, rate, bitrate encoding, audio
@@ -98,6 +98,13 @@ pub enum Format {
     /// QuickTime, Motion-JPEG + PCM.
     #[serde(rename = "mjpeg", alias = "Mjpeg")]
     Mjpeg,
+    /// QuickTime, uncompressed video ([`ExportSettings::uncompressed_pixel_format`]: 8-bit 4:2:2
+    /// `2vuy`, 10-bit 4:2:2 `v210`, or 24-bit RGB `raw `) + PCM. All three are made from an 8-bit
+    /// SDR render (an HDR sequence is tone-mapped). The sample entry's `colr` box signals
+    /// limited-range BT.709 for `2vuy` and `v210`, or full-range sRGB for RGB: uncompressed video
+    /// has no colour description of its own.
+    #[serde(rename = "uncompressed", alias = "Uncompressed")]
+    Uncompressed,
     /// Numbered PNG stills ([`image_sequence_path`]).
     #[serde(rename = "png", alias = "PngSequence")]
     PngSequence,
@@ -157,6 +164,9 @@ impl Format {
             "mxf" | "mxfop1a" | "op1a" => Format::MxfOp1a,
             "mxfopatom" | "opatom" | "mxfatom" | "avidmxf" => Format::MxfOpAtom,
             "mjpeg" | "motionjpeg" | "jpeg" => Format::Mjpeg,
+            // `v210` is not an alias: it names a pixel layout, which a format name cannot set, so it
+            // would export 8-bit `2vuy`; ask for `uncompressed` with `uncompressedPixelFormat`
+            "uncompressed" | "rawvideo" | "2vuy" | "uyvy" => Format::Uncompressed,
             "png" | "pngsequence" => Format::PngSequence,
             "tif" | "tiff" | "tiffsequence" => Format::TiffSequence,
             "bmp" | "bmpsequence" => Format::BmpSequence,
@@ -184,6 +194,7 @@ impl Format {
             Format::DnxHr => "dnxhr",
             Format::Apv => "apv",
             Format::Mjpeg => "mjpeg",
+            Format::Uncompressed => "uncompressed",
             Format::PngSequence => "png",
             Format::TiffSequence => "tiff",
             Format::BmpSequence => "bmp",
@@ -204,7 +215,7 @@ impl Format {
     pub fn extension(self) -> &'static str {
         match self {
             Format::H264 | Format::Hevc | Format::Av1 => "mp4",
-            Format::ProRes | Format::DnxHr | Format::Apv | Format::Mjpeg => "mov",
+            Format::ProRes | Format::DnxHr | Format::Apv | Format::Mjpeg | Format::Uncompressed => "mov",
             Format::PngSequence => "png",
             Format::TiffSequence => "tif",
             Format::BmpSequence => "bmp",
@@ -230,6 +241,7 @@ impl Format {
             Format::DnxHr => "Avid DNxHR",
             Format::Apv => "APV",
             Format::Mjpeg => "QuickTime (Motion JPEG)",
+            Format::Uncompressed => "QuickTime (Uncompressed)",
             Format::PngSequence => "PNG",
             Format::TiffSequence => "TIFF",
             Format::BmpSequence => "BMP",
@@ -285,7 +297,7 @@ impl Format {
     pub fn is_mp4_with(self, mux: Multiplexer) -> bool {
         self == Format::Av1 || (self.is_h26x() && mux == Multiplexer::Mp4)
     }
-    pub const ALL: [Format; 22] = [
+    pub const ALL: [Format; 23] = [
         Format::H264,
         Format::Hevc,
         Format::Av1,
@@ -293,6 +305,7 @@ impl Format {
         Format::DnxHr,
         Format::Apv,
         Format::Mjpeg,
+        Format::Uncompressed,
         Format::PngSequence,
         Format::TiffSequence,
         Format::BmpSequence,
@@ -358,6 +371,9 @@ pub struct ExportSettings {
     /// APV profile: `422-10`, `422-12`, `444-10` or `444-12` (empty = `422-10`).
     #[serde(default)]
     pub apv_profile: String,
+    /// Pixel layout of uncompressed QuickTime ([`Format::Uncompressed`]); other formats ignore it.
+    #[serde(default)]
+    pub uncompressed_pixel_format: UncompressedPixelFormat,
     /// Video codec of the MXF formats (DNxHR unless set; the ProRes / DNxHR profile fields apply).
     #[serde(default)]
     pub mxf_video_codec: MxfVideoCodec,
@@ -679,6 +695,7 @@ impl Default for ExportSettings {
             prores_profile: String::new(),
             dnx_profile: String::new(),
             apv_profile: String::new(),
+            uncompressed_pixel_format: UncompressedPixelFormat::default(),
             mxf_video_codec: MxfVideoCodec::default(),
             sdr: false,
             alpha: false,
@@ -942,7 +959,7 @@ pub type AudioEncoderFactory = fn(format: Format, sample_rate: u32, channels: u3
 
 fn video_factories() -> &'static RwLock<Vec<EncoderFactory>> {
     static F: OnceLock<RwLock<Vec<EncoderFactory>>> = OnceLock::new();
-    F.get_or_init(|| RwLock::new(vec![h264_factory, prores_factory, dnx_factory, apv_factory, mjpeg_factory]))
+    F.get_or_init(|| RwLock::new(vec![h264_factory, prores_factory, dnx_factory, apv_factory, mjpeg_factory, uncompressed_factory]))
 }
 fn audio_factories() -> &'static RwLock<Vec<AudioEncoderFactory>> {
     static F: OnceLock<RwLock<Vec<AudioEncoderFactory>>> = OnceLock::new();
@@ -1430,6 +1447,160 @@ impl VideoEncoder for MjpegEncoder {
 
 fn mjpeg_factory(format: Format, w: u32, h: u32, rate: FrameRate, s: &ExportSettings) -> Option<Result<Box<dyn VideoEncoder>>> {
     (format == Format::Mjpeg).then(|| Ok(Box::new(MjpegEncoder { w: w as u16, h: h as u16, quality: s.quality.clamp(1, 100), rate }) as Box<dyn VideoEncoder>))
+}
+
+/// Uncompressed QuickTime encoder: straight RGBA8 to the chosen pixel layout, one sample per
+/// picture. Nothing is compressed, so every sample is a keyframe and the file is as large as the
+/// picture and its rate say ([`UncompressedPixelFormat::frame_bytes`]). An HDR sequence arrives
+/// tone-mapped here, like Motion-JPEG's: this format does not signal HDR.
+struct UncompressedEncoder {
+    layout: UncompressedPixelFormat,
+    w: u32,
+    h: u32,
+    rate: FrameRate,
+    /// `v210`'s 10-bit 4:2:2 planes, kept between frames.
+    y: Vec<u16>,
+    cb: Vec<u16>,
+    cr: Vec<u16>,
+}
+
+impl VideoEncoder for UncompressedEncoder {
+    fn sample_entry(&self) -> SampleEntry {
+        let fourcc = filmcraft_isobmff::FourCc(self.layout.fourcc());
+        let mut e = SampleEntry::uncompressed(fourcc, u16::try_from(self.w).unwrap_or(u16::MAX), u16::try_from(self.h).unwrap_or(u16::MAX));
+        // Uncompressed video carries no colour description of its own: the `colr` box is the only
+        // place a decoder learns it. The 4:2:2 layouts are BT.709 limited-range Y'CbCr; RGB holds
+        // the render's sRGB bytes as they are (ITU-T H.273 (09/2023), tables 2-4: transfer 13 is
+        // the sRGB curve, matrix 0 is RGB).
+        let (transfer, matrix, full_range) = if self.layout == UncompressedPixelFormat::Rgb24 { (13, 0, true) } else { (1, 1, false) };
+        if let Some(v) = e.video.as_mut() {
+            v.color = Some(filmcraft_isobmff::ColorInfo::Nclx { primaries: 1, transfer, matrix, full_range });
+        }
+        e
+    }
+    fn timescale(&self) -> u32 {
+        u32::try_from(self.rate.num).unwrap_or(u32::MAX)
+    }
+    fn encode(&mut self, f: &EncoderFrame) -> Result<Vec<EncodedPacket>> {
+        if (f.width, f.height) != (self.w, self.h) {
+            return Err(ExportError::Encode(format!("a {}x{} picture for a {}x{} uncompressed movie", f.width, f.height, self.w, self.h)));
+        }
+        let (w, h) = (f.width as usize, f.height as usize);
+        if !covers(f.rgba.len(), w, h, 4) {
+            return Err(ExportError::Encode(format!("a {w}x{h} picture needs w*h*4 bytes")));
+        }
+        let layout = self.layout;
+        let mut data = Vec::new();
+        timed(Stage::Convert, || match layout {
+            UncompressedPixelFormat::Uyvy8 => rgba_to_uyvy8(f.rgba, w, h, &mut data),
+            UncompressedPixelFormat::Rgb24 => rgba_to_rgb24(f.rgba, w, h, &mut data),
+            UncompressedPixelFormat::V210 => {
+                self.y.resize(w * h, 0);
+                self.cb.resize(w.div_ceil(2) * h, 0);
+                self.cr.resize(w.div_ceil(2) * h, 0);
+                // the shared 4:2:2 10-bit conversion, used by the ProRes, DNxHR and APV encoders too
+                rgba_to_yuv422_10(f.rgba, w, h, &mut self.y, &mut self.cb, &mut self.cr);
+                yuv422_10_to_v210(&self.y, &self.cb, &self.cr, w, h, &mut data);
+            }
+        });
+        let duration = u32::try_from(self.rate.den).unwrap_or(1);
+        Ok(vec![EncodedPacket { data, key: true, duration, composition_offset: 0 }])
+    }
+    fn flush(&mut self) -> Result<Vec<EncodedPacket>> {
+        Ok(Vec::new())
+    }
+}
+
+fn uncompressed_factory(format: Format, w: u32, h: u32, rate: FrameRate, s: &ExportSettings) -> Option<Result<Box<dyn VideoEncoder>>> {
+    (format == Format::Uncompressed).then(|| {
+        if w == 0 || h == 0 || w > u32::from(u16::MAX) || h > u32::from(u16::MAX) {
+            return Err(ExportError::Unsupported(format!("uncompressed QuickTime: a {w}x{h} frame does not fit a sample entry")));
+        }
+        Ok(Box::new(UncompressedEncoder { layout: s.uncompressed_pixel_format, w, h, rate, y: Vec::new(), cb: Vec::new(), cr: Vec::new() })
+            as Box<dyn VideoEncoder>)
+    })
+}
+
+/// BT.709 limited-range 8-bit 4:2:2 (`U Y0 V Y1`, QuickTime `2vuy`) from straight RGBA8, rows
+/// tight. The last pair of an odd width pairs the last pixel with itself; rows past what `rgba`
+/// holds stay black. On the encoding thread, not the pool: the encode side of an overlapping
+/// export owns this thread while the pool renders the next batch (`job.rs`), and a 1080p picture
+/// converts in a couple of milliseconds against the megabytes it writes.
+pub fn rgba_to_uyvy8(rgba: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
+    let cw = w.div_ceil(2);
+    out.clear();
+    // black: Cb and Cr 128, Y 16
+    out.extend(std::iter::repeat_n([128u8, 16, 128, 16], cw.saturating_mul(h)).flatten());
+    if w == 0 {
+        return;
+    }
+    let row_bytes = w.saturating_mul(4);
+    for (row, dst) in out.chunks_mut(cw * 4).enumerate() {
+        let Some(src) = rgba.get(row * row_bytes..(row + 1) * row_bytes) else { break };
+        let rgb = |x: usize| match src.get(x * 4..x * 4 + 3) {
+            Some(p) => (f32::from(p[0]) / 255.0, f32::from(p[1]) / 255.0, f32::from(p[2]) / 255.0),
+            None => (0.0, 0.0, 0.0),
+        };
+        for (cx, q) in dst.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (a, b) = (cx * 2, (cx * 2 + 1).min(w - 1));
+            let (r0, g0, b0) = rgb(a);
+            let (r1, g1, b1) = rgb(b);
+            let (y0, y1) = (0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0, 0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1);
+            let u = ((b0 - y0) + (b1 - y1)) * 0.5 / 1.8556;
+            let v = ((r0 - y0) + (r1 - y1)) * 0.5 / 1.5748;
+            q[0] = (128.0 + 224.0 * u).round().clamp(1.0, 254.0) as u8;
+            q[1] = (16.0 + 219.0 * y0).round().clamp(1.0, 254.0) as u8;
+            q[2] = (128.0 + 224.0 * v).round().clamp(1.0, 254.0) as u8;
+            q[3] = (16.0 + 219.0 * y1).round().clamp(1.0, 254.0) as u8;
+        }
+    }
+}
+
+/// Straight 24-bit RGB from straight RGBA8 (the alpha channel is dropped), rows tight; pixels past
+/// what `rgba` holds are black.
+pub fn rgba_to_rgb24(rgba: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
+    let n = w.saturating_mul(h);
+    out.clear();
+    out.reserve(n.saturating_mul(3));
+    for p in rgba.as_chunks::<4>().0.iter().take(n) {
+        out.extend_from_slice(&p[..3]);
+    }
+    out.resize(n.saturating_mul(3), 0);
+}
+
+/// Pack 10-bit 4:2:2 planes into `v210`: six pixels (three chroma pairs) to a 16-byte group in four
+/// little-endian words (`Cb0 Y0 Cr0 | Y1 Cb1 Y2 | Cr1 Y3 Cb2 | Y4 Cr2 Y5`), every row padded to a
+/// multiple of 48 pixels (`v210` never stores a row shorter than that). Each row reads its own span
+/// of every plane, so pixels past the picture's width and the row's padding are zero, never the
+/// next row's samples (upstream FilmCraft ebe4b76f0: a first version repeated row 0 all the way
+/// down).
+pub fn yuv422_10_to_v210(y: &[u16], cb: &[u16], cr: &[u16], w: usize, h: usize, out: &mut Vec<u8>) {
+    let packed = w.div_ceil(48) * 48 / 6 * 16;
+    out.clear();
+    out.resize(packed.saturating_mul(h), 0);
+    if packed == 0 {
+        return;
+    }
+    let cw = w.div_ceil(2);
+    let at = |plane: &[u16], i: usize| u32::from(plane.get(i).copied().unwrap_or(0)) & 0x3FF;
+    let word = |a: u32, b: u32, e: u32| a | (b << 10) | (e << 20);
+    for (row, dst) in out.chunks_mut(packed).enumerate() {
+        let y = y.get(row * w..(row + 1) * w).unwrap_or_default();
+        let cb = cb.get(row * cw..(row + 1) * cw).unwrap_or_default();
+        let cr = cr.get(row * cw..(row + 1) * cw).unwrap_or_default();
+        for (g, d) in dst.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+            let (x, c) = (g * 6, g * 3);
+            let words = [
+                word(at(cb, c), at(y, x), at(cr, c)),
+                word(at(y, x + 1), at(cb, c + 1), at(y, x + 2)),
+                word(at(cr, c + 1), at(y, x + 3), at(cb, c + 2)),
+                word(at(y, x + 4), at(cr, c + 2), at(y, x + 5)),
+            ];
+            for (k, v) in words.iter().enumerate() {
+                d[k * 4..k * 4 + 4].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+    }
 }
 
 /// AAC-LC (our encoder), 320 kbps stereo by default.
@@ -2626,5 +2797,7 @@ mod ten_bit_tests;
 
 #[cfg(test)]
 mod captions_tests;
+#[cfg(test)]
+mod uncompressed_tests;
 #[cfg(test)]
 mod vr_tests;

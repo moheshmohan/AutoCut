@@ -4606,3 +4606,14 @@ sampling	Temperature	Temperatur
 speech	Language	Bahasa
 	Boost quiet audio waveforms	Perkuat bentuk gelombang audio yang pelan
 	Could not save the Timeline's setup: {e}	Tidak dapat menyimpan pengaturan Linimasa: {e}
+	Pixel Format	Format piksel
+	UYVY 8-bit 4:2:2	UYVY 8-bit 4:2:2
+	v210 10-bit 4:2:2	v210 10-bit 4:2:2
+	RGB 24-bit	RGB 24-bit
+	QuickTime (Uncompressed)	QuickTime (tanpa kompresi)
+	Uncompressed 8-bit 4:2:2 (UYVY)	Tanpa kompresi 8-bit 4:2:2 (UYVY)
+	Uncompressed 10-bit 4:2:2 (v210)	Tanpa kompresi 10-bit 4:2:2 (v210)
+	Uncompressed 8-bit RGB	Tanpa kompresi 8-bit RGB
+	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, 4:2:2 8-bit tanpa kompresi (2vuy), PCM 24-bit 48 kHz
+	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, 4:2:2 10-bit tanpa kompresi (v210) dari render SDR 8-bit, PCM 24-bit 48 kHz
+	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, RGB 24-bit tanpa kompresi (raw), PCM 24-bit 48 kHz

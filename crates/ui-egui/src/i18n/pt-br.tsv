@@ -4634,3 +4634,14 @@ sampling	Temperature	Temperatura
 speech	Language	Idioma
 	Boost quiet audio waveforms	Ampliar formas de onda de áudio baixas
 	Could not save the Timeline's setup: {e}	Não foi possível salvar a configuração da Linha do tempo: {e}
+	Pixel Format	Formato de pixel
+	UYVY 8-bit 4:2:2	UYVY 8 bits 4:2:2
+	v210 10-bit 4:2:2	v210 10 bits 4:2:2
+	RGB 24-bit	RGB 24 bits
+	QuickTime (Uncompressed)	QuickTime (sem compressão)
+	Uncompressed 8-bit 4:2:2 (UYVY)	Sem compressão 8 bits 4:2:2 (UYVY)
+	Uncompressed 10-bit 4:2:2 (v210)	Sem compressão 10 bits 4:2:2 (v210)
+	Uncompressed 8-bit RGB	Sem compressão 8 bits RGB
+	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, 4:2:2 de 8 bits sem compressão (2vuy), PCM de 24 bits e 48 kHz
+	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, 4:2:2 de 10 bits sem compressão (v210) a partir de uma renderização SDR de 8 bits, PCM de 24 bits e 48 kHz
+	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, RGB de 24 bits sem compressão (raw), PCM de 24 bits e 48 kHz

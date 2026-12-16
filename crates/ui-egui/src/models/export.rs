@@ -916,7 +916,7 @@ pub fn set_exr_depth(s: &mut ExportSettings, i: usize) {
 /// Video is VR (a 2:1 whole-sphere picture, marked as 360° video in the movie) is offered for
 /// these formats.
 pub fn vr_offered(f: Format) -> bool {
-    matches!(f, Format::H264 | Format::Hevc | Format::Av1 | Format::ProRes | Format::DnxHr | Format::Apv | Format::Mjpeg)
+    matches!(f, Format::H264 | Format::Hevc | Format::Av1 | Format::ProRes | Format::DnxHr | Format::Apv | Format::Mjpeg | Format::Uncompressed)
 }
 
 /// The export is VR: as set, else as the sequence is (`seq_vr`: a 360° sequence).

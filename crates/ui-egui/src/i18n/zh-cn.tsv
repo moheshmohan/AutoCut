@@ -4757,3 +4757,14 @@ sampling	Temperature	温度
 speech	Language	语言
 	Boost quiet audio waveforms	放大安静的音频波形
 	Could not save the Timeline's setup: {e}	无法保存时间轴设置：{e}
+	Pixel Format	像素格式
+	UYVY 8-bit 4:2:2	UYVY 8 位 4:2:2
+	v210 10-bit 4:2:2	v210 10 位 4:2:2
+	RGB 24-bit	RGB 24 位
+	QuickTime (Uncompressed)	QuickTime（未压缩）
+	Uncompressed 8-bit 4:2:2 (UYVY)	未压缩 8 位 4:2:2（UYVY）
+	Uncompressed 10-bit 4:2:2 (v210)	未压缩 10 位 4:2:2（v210）
+	Uncompressed 8-bit RGB	未压缩 8 位 RGB
+	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime，未压缩 8 位 4:2:2（2vuy），24 位 48 kHz PCM
+	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime，由 8 位 SDR 渲染生成的未压缩 10 位 4:2:2（v210），24 位 48 kHz PCM
+	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime，未压缩 24 位 RGB（raw），24 位 48 kHz PCM

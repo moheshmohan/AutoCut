@@ -215,7 +215,9 @@ pub enum CodecConfig {
         dec3: Vec<u8>,
     },
     Timecode(TimecodeConfig),
-    /// Anything else; `raw` is the full sample entry payload (after the 8-byte box header).
+    /// Anything else; `raw` is the full sample entry payload (after the 8-byte box header), written
+    /// back as it is. A video entry with an empty `raw` is written from its video parameters
+    /// instead, with no codec configuration box: uncompressed video ([`SampleEntry::uncompressed`]).
     Unknown {
         fourcc: FourCc,
         raw: Vec<u8>,
@@ -1487,6 +1489,13 @@ impl SampleEntry {
         }
         e
     }
+    /// Uncompressed video entry (QuickTime `2vuy`, `v210`, `raw `): the visual sample entry alone,
+    /// depth 24, with no codec configuration box; colour, pixel aspect and the other descriptive
+    /// boxes come from its video parameters, as for any other video entry. Reading it back gives
+    /// an [`CodecConfig::Unknown`] entry holding the payload written.
+    pub fn uncompressed(format: FourCc, width: u16, height: u16) -> Self {
+        Self::video(format, CodecConfig::Unknown { fourcc: format, raw: Vec::new() }, width, height)
+    }
     /// Motion-JPEG entry (`jpeg`).
     pub fn jpeg(width: u16, height: u16) -> Self {
         let f = FourCc(*b"jpeg");
@@ -1517,7 +1526,11 @@ impl SampleEntry {
         if self.video.as_ref().and_then(|v| v.log_transfer_function.as_deref()).is_some_and(|s| !valid_log_identifier(s)) {
             return Err(Error::Invalid("invalid log transfer-function identifier".into()));
         }
-        if let CodecConfig::Unknown { fourcc, raw } = &self.codec {
+        // an entry read from a file goes back as it was read; one with no payload but video
+        // parameters (uncompressed video) is built from them below
+        if let CodecConfig::Unknown { fourcc, raw } = &self.codec
+            && !(raw.is_empty() && self.video.is_some())
+        {
             let m = b.start(&fourcc.0);
             b.bytes(raw);
             b.end(m);
@@ -2036,6 +2049,36 @@ mod tests {
         let mut b = BoxBuf::new();
         SampleEntry::prores(FourCc(*b"apch"), 64, 64).write(&mut b, true).unwrap();
         assert!(!b.buf.windows(4).any(|w| w == b"logs"));
+    }
+
+    /// An uncompressed entry is the visual sample entry built from its parameters, with the
+    /// `colr` box and no codec configuration; it reads back as an unknown codec whose payload is
+    /// what was written, and that entry is written back byte for byte (a remux).
+    #[test]
+    fn uncompressed_entry_is_written_from_its_parameters() {
+        for fourcc in [*b"2vuy", *b"v210", *b"raw "] {
+            let mut e = SampleEntry::uncompressed(FourCc(fourcc), 320, 180);
+            let v = e.video.as_mut().unwrap();
+            v.color = Some(ColorInfo::Nclx { primaries: 1, transfer: 1, matrix: 1, full_range: false });
+            v.pixel_aspect = Some((4, 3));
+            let mut b = BoxBuf::new();
+            e.write(&mut b, true).unwrap();
+            // 8 bytes of box header, 78 of the visual sample entry, 19 of `colr`, 16 of `pasp`
+            assert_eq!(b.buf.len(), 8 + 78 + 19 + 16, "{fourcc:?}");
+            assert_eq!(&b.buf[4..8], &fourcc);
+            assert!(!b.buf.windows(4).any(|w| w == b"avcC" || w == b"hvcC"));
+            let back = roundtrip(&e, true, b"vide");
+            assert_eq!(back.format, FourCc(fourcc));
+            let bv = back.video.as_ref().unwrap();
+            assert_eq!((bv.width, bv.height, bv.depth), (320, 180, 24));
+            assert_eq!(bv.color, Some(ColorInfo::Nclx { primaries: 1, transfer: 1, matrix: 1, full_range: false }));
+            assert_eq!(bv.pixel_aspect, Some((4, 3)));
+            let CodecConfig::Unknown { raw, .. } = &back.codec else { panic!("{:?}", back.codec) };
+            assert_eq!(raw[..], b.buf[8..], "the payload read is the payload written");
+            let mut again = BoxBuf::new();
+            back.write(&mut again, true).unwrap();
+            assert_eq!(again.buf, b.buf, "an entry read from a file is written back as it was");
+        }
     }
 
     /// The writer refuses an identifier the reader would not accept; it is never truncated.

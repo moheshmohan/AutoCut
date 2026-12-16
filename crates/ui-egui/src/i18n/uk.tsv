@@ -1340,3 +1340,14 @@ sampling	Temperature	Температура
 speech	Language	Мова
 	Boost quiet audio waveforms	Підсилювати тихі осцилограми аудіо
 	Could not save the Timeline's setup: {e}	Не вдалося зберегти налаштування часової шкали: {e}
+	Pixel Format	Формат пікселів
+	UYVY 8-bit 4:2:2	UYVY 8 біт 4:2:2
+	v210 10-bit 4:2:2	v210 10 біт 4:2:2
+	RGB 24-bit	RGB 24 біт
+	QuickTime (Uncompressed)	QuickTime (без стиснення)
+	Uncompressed 8-bit 4:2:2 (UYVY)	Без стиснення, 8 біт 4:2:2 (UYVY)
+	Uncompressed 10-bit 4:2:2 (v210)	Без стиснення, 10 біт 4:2:2 (v210)
+	Uncompressed 8-bit RGB	Без стиснення, 8 біт RGB
+	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, без стиснення 8 біт 4:2:2 (2vuy), PCM 24 біт, 48 кГц
+	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, без стиснення 10 біт 4:2:2 (v210) з 8-бітного SDR-рендера, PCM 24 біт, 48 кГц
+	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, без стиснення RGB 24 біт (raw), PCM 24 біт, 48 кГц

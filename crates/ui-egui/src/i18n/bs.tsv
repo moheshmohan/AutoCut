@@ -4600,3 +4600,14 @@ sampling	Temperature	Temperatura
 speech	Language	Jezik
 	Boost quiet audio waveforms	Pojačaj tihe audio talasne oblike
 	Could not save the Timeline's setup: {e}	Nije moguće sačuvati postavke vremenske linije: {e}
+	Pixel Format	Format piksela
+	UYVY 8-bit 4:2:2	UYVY 8-bitno 4:2:2
+	v210 10-bit 4:2:2	v210 10-bitno 4:2:2
+	RGB 24-bit	RGB 24-bitno
+	QuickTime (Uncompressed)	QuickTime (nekomprimirano)
+	Uncompressed 8-bit 4:2:2 (UYVY)	Nekomprimirano 8-bitno 4:2:2 (UYVY)
+	Uncompressed 10-bit 4:2:2 (v210)	Nekomprimirano 10-bitno 4:2:2 (v210)
+	Uncompressed 8-bit RGB	Nekomprimirano 8-bitno RGB
+	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, nekomprimirano 8-bitno 4:2:2 (2vuy), 24-bit 48 kHz PCM
+	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, nekomprimirano 10-bitno 4:2:2 (v210) iz 8-bitnog SDR renderiranja, 24-bit 48 kHz PCM
+	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, nekomprimirano 24-bitno RGB (raw), 24-bit 48 kHz PCM
