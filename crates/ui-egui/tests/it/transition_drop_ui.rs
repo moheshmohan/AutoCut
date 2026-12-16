@@ -127,3 +127,74 @@ fn incompatible_and_locked_tracks_do_not_offer_a_transition_preview() {
         assert_eq!(h.state().session.project.to_json(), before);
     }
 }
+
+/// Drags `effect` from the Effects panel onto applied transition `id` and drops it there. Returns
+/// the preview shown while hovering, the transition's strip and the project before the drop.
+fn drop_onto_transition(h: &mut Harness<'static, FilmcraftApp>, effect: &str, id: u64) -> (Option<[f32; 4]>, Rect, String) {
+    let strip = rect(h, &format!("timeline.transition.{id}"));
+    let from = rect(h, &format!("effects.item.{effect}")).center();
+    let before = h.state().session.project.to_json();
+    pointer(h, from, Some(true));
+    pointer(h, from + vec2(0.0, 10.0), None);
+    pointer(h, strip.center(), None);
+    let preview = h.state().auto.elements.iter().find(|e| e.id == "timeline.transitionDropPreview").map(|e| e.rect);
+    assert_eq!(h.state().session.project.to_json(), before, "hover must not edit");
+    pointer(h, strip.center(), Some(false));
+    step_repaint(h);
+    (preview, strip, before)
+}
+
+/// #6302 (upstream 5a410c7ca): an Effects-panel transition dropped on an applied one replaces it on
+/// the span it had, with its own defaults and Reverse off, in one undo step; the hover previews
+/// that span.
+#[test]
+fn dropping_on_a_transition_keeps_its_span_and_undo_restores_its_settings() {
+    let mut h = harness("Glitch");
+    let clip = h.state().session.active_sequence().unwrap().video_tracks[0].items[0].id;
+    h.state_mut()
+        .session
+        .execute("sequence.applyVideoTransition", json!({"clip":clip.0,"edge":"out","effect":"glass","frames":6,"reverse":true,"params":{"seed":19}}))
+        .unwrap();
+    step_repaint(&mut h);
+    let id = h.state().session.active_sequence().unwrap().video_tracks[0].transitions[0].id;
+    for align in ["center", "start", "end"] {
+        // an alignment the clips' handles cannot take leaves the span as it was: the drop keeps either
+        let _ = h.state_mut().session.execute("sequence.setTransition", json!({"transition": id.0, "align": align}));
+        step_repaint(&mut h);
+        let old = h.state().session.active_sequence().unwrap().video_tracks[0].transitions[0].clone();
+        let (preview, strip, before) = drop_onto_transition(&mut h, "glitch", id.0);
+        let [left, _, width, _] = preview.expect("a preview over the applied transition");
+        assert!((left - strip.left()).abs() < 1.0 && (width - strip.width()).abs() < 1.0, "{align}: preview {preview:?}, strip {strip:?}");
+        let q = h.state().session.active_sequence().unwrap().clone();
+        let [new] = q.video_tracks[0].transitions.as_slice() else { panic!("expected one replacement") };
+        assert_eq!((new.start, new.duration, new.from, new.to), (old.start, old.duration, old.from, old.to), "{align}: the span is kept");
+        assert_eq!(new.effect, filmcraft_project::find_effect("glitch").unwrap().instance(), "{align}: Glitch with its defaults");
+        assert!(!new.reverse);
+        h.state_mut().session.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(h.state().session.project.to_json(), before, "{align}: one undo step");
+        step_repaint(&mut h);
+    }
+}
+
+/// A video transition offers nothing over an audio transition, and nothing over one on a locked
+/// track; dropping it there changes nothing.
+#[test]
+fn transition_replacement_respects_track_kind_and_lock() {
+    let mut h = harness("Glitch");
+    let q = h.state().session.active_sequence().unwrap().clone();
+    let (video, audio) = (q.video_tracks[0].items[0].id, q.audio_tracks[0].items[0].id);
+    h.state_mut().session.execute("sequence.applyAudioTransition", json!({"clip":audio.0,"edge":"out","effect":"constant_power","frames":6})).unwrap();
+    h.state_mut().session.execute("sequence.applyVideoTransition", json!({"clip":video.0,"edge":"out","effect":"cross_dissolve","frames":6})).unwrap();
+    step_repaint(&mut h);
+    let q = h.state().session.active_sequence().unwrap().clone();
+    let (a, v) = (q.audio_tracks[0].transitions[0].id, q.video_tracks[0].transitions[0].id);
+    let (preview, _, before) = drop_onto_transition(&mut h, "glitch", a.0);
+    assert!(preview.is_none(), "no preview over an audio transition");
+    assert_eq!(h.state().session.project.to_json(), before);
+
+    h.state_mut().session.execute("timeline.setTrack", json!({"track":"V1","locked":true})).unwrap();
+    step_repaint(&mut h);
+    let (preview, _, before) = drop_onto_transition(&mut h, "glitch", v.0);
+    assert!(preview.is_none(), "no preview on a locked track");
+    assert_eq!(h.state().session.project.to_json(), before);
+}

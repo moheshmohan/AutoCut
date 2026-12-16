@@ -3690,6 +3690,38 @@ fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence, layout: &
             }
         }
     }
+    // An Effects-panel transition dropped on an applied one of its kind replaces it on the same
+    // span, with its own defaults (upstream #6302, 5a410c7ca: the drop did nothing). Not on a
+    // locked track, as a drop on a clip there offers nothing either.
+    if let Some(effect) = crate::panels::dragged_effect(ui)
+        && let Some(kind) = filmcraft_project::find_effect(&effect).and_then(|d| match d.kind {
+            filmcraft_project::EffectKind::VideoTransition => Some(TrackKind::Video),
+            filmcraft_project::EffectKind::AudioTransition => Some(TrackKind::Audio),
+            _ => None,
+        })
+        && let Some(p) = ctx.pointer_hover_pos()
+        && layout.content.contains(p)
+        && app.timeline_drop_target(ui.ctx(), p)
+        && let Hit::Transition { track, id, .. } = hit(seq, layout, p)
+        && let Some(row) = layout.rows.iter().find(|r| r.track == track && r.kind == kind)
+        && let Some(applied) = seq.track(track).filter(|t| !t.locked).and_then(|t| t.transitions.iter().find(|x| x.id == id))
+    {
+        let r = Rect::from_min_max(pos2(layout.x_of(applied.start), row.rect.min.y + 1.0), pos2(layout.x_of(applied.end()), row.rect.max.y - 1.0));
+        let painter = ui.painter().with_clip_rect(layout.content);
+        painter.rect_filled(r, 2.0, app.tokens.accent.gamma_multiply(0.35));
+        paint_hatch(&painter, r.intersect(layout.content));
+        painter.rect_stroke(r, 2.0, Stroke::new(2.0, app.tokens.accent), StrokeKind::Inside);
+        app.auto.add("timeline.transitionDropPreview", r.intersect(layout.content), "replace");
+        if ctx.input(|i| i.pointer.any_released()) {
+            match app.session.execute("sequence.setTransition", json!({"transition": id.0, "effect": effect})) {
+                Ok(_) => {
+                    let _ = app.session.execute("timeline.select", json!({"transitions": [id.0]}));
+                }
+                Err(e) => app.ui.status = e.to_string(),
+            }
+            crate::panels::clear_drag(ui);
+        }
+    }
     // ---- OS file drops imported with "drop imports to the timeline": placed at the drop point, one after another
     if let Some((items, p)) = app.pending_timeline_drop.clone()
         && layout.content.contains(p)
