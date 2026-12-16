@@ -1167,3 +1167,76 @@ fn deferred_audio_replay_updates_ordinary_video_partners() {
         assert_eq!(cap_count, 1, "only the final ordinary placement failed: {report}");
     }
 }
+
+/// The video clip imported from a one-clip document whose clip carries `time_map`, the sequence
+/// it is in, and the import report.
+fn retimed_clip(time_map: &str) -> (filmcraft_interchange::Imported, ItemId, Report) {
+    let xml = format!(
+        r#"<fcpxml version="1.10"><resources>
+          <format id="r1" frameDuration="1/24s" width="1920" height="1080"/>
+          <asset id="r2" name="Clip" src="file:///Media/clip.mov" start="0s" duration="10s" hasVideo="1" format="r1"/>
+        </resources><library><event><project name="P"><sequence format="r1"><spine>
+          <asset-clip ref="r2" name="Clip" offset="0s" start="0s" duration="5s"><timeMap>{time_map}</timeMap></asset-clip>
+        </spine></sequence></project></event></library></fcpxml>"#
+    );
+    let (imported, report) = import(xml.as_bytes(), Format::Fcpxml, None).unwrap();
+    let seq = only_seq(&imported);
+    (imported, seq, report)
+}
+
+/// Saves `project` as the model's JSON and reads it back, as a saved project is opened again.
+fn reopened(project: &Project) -> Project {
+    let json = project.to_json();
+    Project::from_json(&json).unwrap_or_else(|e| panic!("the saved project does not open again: {e}"))
+}
+
+/// craft-libs d5d4481f4: a `timeMap` whose first and last points share a time gave the clip an
+/// infinite speed, which a saved project writes as `null` and cannot read back. It imports at
+/// normal speed with a warning, and still exports and reads back.
+#[test]
+fn a_time_map_with_no_time_between_its_ends_imports_at_normal_speed() {
+    for points in [
+        r#"<timept time="0s" value="0s"/><timept time="0s" value="2s"/>"#,
+        r#"<timept time="0s" value="2s"/><timept time="0s" value="0s"/>"#,
+        r#"<timept time="0s" value="0s"/><timept time="1s" value="1s"/><timept time="0s" value="2s"/>"#,
+    ] {
+        let (imported, seq, report) = retimed_clip(points);
+        let clip = &imported.project.sequence(seq).unwrap().video_tracks[0].items[0];
+        assert!(clip.speed.is_finite() && clip.speed > 0.0, "{points}: speed {}", clip.speed);
+        assert!(clip.frame_hold.is_none(), "{points}: not a freeze");
+        assert!(report.mentions("timeMap"), "{points}: the dropped retime is reported: {report}");
+        let again = reopened(&imported.project);
+        let saved = &again.sequence(seq).unwrap().video_tracks[0].items[0];
+        assert_eq!((saved.speed, saved.reverse), (clip.speed, clip.reverse), "{points}: the saved project keeps the clip");
+        let (reimported, text, _) = roundtrip(&imported.project, seq, Format::Fcpxml, &ExportOptions::default());
+        let back = &reimported.project.sequence(only_seq(&reimported)).unwrap().video_tracks[0].items[0];
+        assert_eq!((back.speed, back.reverse), (clip.speed, clip.reverse), "{points}: export reads back\n{text}");
+    }
+}
+
+/// A `timeMap` one tick long is a legitimate, very fast retime: it keeps a finite forward speed
+/// and is not reported as unusable (craft-libs d5d4481f4).
+#[test]
+fn a_one_tick_time_map_keeps_a_finite_forward_speed() {
+    let points = format!(r#"<timept time="0s" value="0s"/><timept time="1/{TICKS_PER_SECOND}s" value="2s"/>"#);
+    let (imported, seq, report) = retimed_clip(&points);
+    let clip = &imported.project.sequence(seq).unwrap().video_tracks[0].items[0];
+    assert!(clip.speed.is_finite() && clip.speed > 1.0, "speed {}", clip.speed);
+    assert!(!clip.reverse && clip.frame_hold.is_none());
+    assert!(!report.mentions("timeMap"), "{report}");
+    reopened(&imported.project);
+}
+
+/// A speed too slow to tell from zero is a freeze frame, as a `timeMap` whose values do not
+/// change is, not a clip that plays at speed 0 (craft-libs d5d4481f4).
+#[test]
+fn a_time_map_too_slow_to_tell_from_zero_is_a_freeze() {
+    for value in [format!("1/{TICKS_PER_SECOND}s"), format!("-1/{TICKS_PER_SECOND}s")] {
+        let points = format!(r#"<timept time="0s" value="0s"/><timept time="4s" value="{value}"/>"#);
+        let (imported, seq, _) = retimed_clip(&points);
+        let clip = &imported.project.sequence(seq).unwrap().video_tracks[0].items[0];
+        assert!(clip.frame_hold.is_some(), "{value}: a freeze, got speed {}", clip.speed);
+        assert!(clip.speed > 0.0, "{value}: speed {}", clip.speed);
+        reopened(&imported.project);
+    }
+}

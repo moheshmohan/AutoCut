@@ -151,3 +151,7 @@ OMF carries no video at all.
   instead of overflowing (an EDL with a record-out timecode of 2147483647 hours and an `M2` speed change panicked).
 - `src/omf/tests.rs`: the Bento label and TOC, the required properties of every OMF class
   written, reference resolution, embedded WAVE data, sequence lengths in samples.
+- `tests/fcpxml.rs` (`a_time_map_with_no_time_between_its_ends_imports_at_normal_speed` and its neighbours): an
+  FCPXML `timeMap` whose first and last points share a time gave the clip an infinite speed, which the saved project
+  wrote as `null` and could not open again. It imports at normal speed with a warning; a speed that rounds to zero is a
+  freeze frame (craft-libs d5d4481f4, AV479).
