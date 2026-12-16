@@ -233,7 +233,7 @@ pub fn handle(app: &mut FilmcraftApp, ctx: &egui::Context, req: &ControlRequest)
             }
             if let Some(t) = s("tool") {
                 match Tool::from_name(t) {
-                    Some(t) => app.ui.tool = t,
+                    Some(t) => app.ui.set_tool(t),
                     None => return err(format!("unknown tool `{t}`")),
                 }
             }

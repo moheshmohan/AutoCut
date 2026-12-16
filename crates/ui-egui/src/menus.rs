@@ -307,6 +307,14 @@ pub fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut params:
     if example_transport && let Some(result) = crate::panels::script::with_example_monitor(app, |preview| invoke(preview, ctx, id, params.clone())) {
         return result;
     }
+    // Export keeps the last Edit panel's focus for the return trip. Select All (⌘A) must not act on
+    // that hidden panel: it selected every clip of the hidden Timeline (upstream #6407). Nor do
+    // Clear, Ripple Delete and Project ▸ Clear (Backspace, Delete) remove what is selected there,
+    // out of sight. A focused text field takes these keys itself; an agent's `engine.execute`
+    // keeps the commands' meaning.
+    if !app.engine_call && app.ui.mode == Mode::Export && matches!(id, "edit.selectAll" | "edit.clear" | "edit.rippleDelete" | "project.delete") {
+        return Ok(Value::Null);
+    }
     if id == "edit.selectAll" && (crate::panels::graphics::select_all_edited_text(app) || crate::panels::effect_controls::select_all_keyframes(app)) {
         return Ok(Value::Null);
     }
@@ -475,7 +483,8 @@ pub fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut params:
     }
     if let Some(t) = id.strip_prefix("tool.") {
         let tool = Tool::from_name(t).ok_or_else(|| format!("unknown tool `{t}`"))?;
-        app.ui.tool = tool;
+        // (its Tools group remembers it, even while Tools is hidden: upstream #6416)
+        app.ui.set_tool(tool);
         return Ok(json!({"tool": tool}));
     }
     if let Some(r) = crate::panels::keyboard::route(app, ctx, id, &params) {

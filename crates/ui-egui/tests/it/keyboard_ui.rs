@@ -56,6 +56,45 @@ impl Driver {
     }
 }
 
+/// Upstream #6407 (c4e34fa22): Export keeps the last Edit panel's focus for the return trip, and ⌘A
+/// there selected every clip of the hidden Timeline. It leaves the hidden selection alone, as do
+/// Backspace and Delete (AutoCut: they cleared the hidden selected clip); a text field in Export
+/// still takes ⌘A, and back in Edit ⌘A selects the clips again.
+#[test]
+fn export_select_all_and_clear_leave_the_hidden_timeline_alone() {
+    use filmcraft_ui_egui::state::Mode;
+
+    let mut d = Driver::new();
+    let clips: Vec<_> = d.app().session.active_sequence().unwrap().video_tracks[0].items.iter().map(|i| i.id).collect();
+    assert!(clips.len() >= 2, "the demo has clips");
+    d.exec("timeline.select", json!({"clips": [clips[1].0], "linked": false}));
+    let selected = d.app().session.state.selection.clone();
+    let project = d.app().session.project.clone();
+    d.focus("Timeline");
+    d.ok("ui.menu.invoke", json!({"id": "mode.export"}));
+    d.frames(3);
+    assert_eq!(d.app().ui.mode, Mode::Export);
+    d.key("Cmd+A");
+    assert_eq!(d.app().session.state.selection, selected, "Select All left the hidden Timeline alone");
+    for key in ["Backspace", "Delete"] {
+        d.key(key);
+        assert!(std::sync::Arc::ptr_eq(&d.app().session.project, &project), "{key} in Export edited the hidden Timeline");
+    }
+
+    d.ok("ui.click", json!({"id": "export.fileName"}));
+    d.frames(3);
+    d.key("Cmd+A");
+    d.ok("ui.type", json!({"text": "New name"}));
+    d.frames(2);
+    assert_eq!(d.app().ui.export.file_name, "New name", "the text field took Select All");
+    d.ok("ui.click", json!({"id": "header.mode.edit"}));
+    d.frames(3);
+    assert_eq!(d.app().ui.mode, Mode::Edit);
+    assert_eq!(d.app().session.state.selection, selected);
+    d.key("Cmd+A");
+    assert!(d.app().session.state.selection.len() > selected.len(), "Select All works again in Edit");
+}
+
 /// Rejected pointer counts must preserve the editor and allow later MCP-default and double clicks.
 #[test]
 fn rejected_pointer_counts_leave_the_ui_usable() {

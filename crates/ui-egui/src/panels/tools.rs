@@ -16,7 +16,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.data_mut(|d| d.remove::<egui::Id>(held_id));
     }
     for group in Tool::groups() {
-        let current = if group.contains(&app.ui.tool) { app.ui.tool } else { group[0] };
+        // the active tool, else the one last used in this group (upstream #6416), else its first
+        let current = app.ui.group_tool(&group);
         let r = Rect::from_min_size(pos2(rect.center().x - size / 2.0, y), vec2(size, size));
         let tip = if current.shortcut().is_empty() {
             app.ui.language.tr(current.label()).to_owned()
@@ -49,7 +50,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         }
         let held = ui.data(|d| d.get_temp::<egui::Id>(held_id)) == Some(resp.id);
         if resp.clicked() && !held {
-            app.ui.tool = current;
+            app.ui.set_tool(current);
         }
         if group.len() > 1 {
             let held_for = resp.is_pointer_button_down_on().then(|| ui.input(|i| i.pointer.press_start_time().map(|s| i.time - s))).flatten();
@@ -79,7 +80,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     // letting go over a row of a flyout this press opened picks that tool
                     let released_on = held && ui.input(|i| i.pointer.primary_released() && i.pointer.interact_pos().is_some_and(|p| row.rect.contains(p)));
                     if row.clicked() || released_on {
-                        app.ui.tool = *tl;
+                        app.ui.set_tool(*tl);
                         ui.close();
                     }
                 }
@@ -153,6 +154,38 @@ mod tests {
         frame(&mut app, &ctx, 2.0, vec![egui::Event::PointerMoved(row), primary(row, true)]);
         frame(&mut app, &ctx, 2.05, vec![primary(row, false)]);
         assert_eq!(app.ui.tool, Tool::VerticalType);
+    }
+
+    /// Upstream #6416 (c94d2d8da, fd5d87ff4): a grouped button shows the tool last used in its
+    /// group while another group's tool is active, also when that tool was picked by its shortcut
+    /// while Tools was not drawn; a click on the button picks it again.
+    #[test]
+    fn a_grouped_button_shows_the_last_tool_used_in_its_group() {
+        let mut app = FilmcraftApp::new(filmcraft_engine::Session::default());
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx, &app.tokens);
+        assert_eq!(app.ui.group_tool(&[Tool::Pen, Tool::Rectangle, Tool::Ellipse]), Tool::Pen, "unused: the group's first");
+        // picked by their shortcut commands, with Tools not drawn
+        for id in ["tool.ellipse", "tool.rolling", "tool.selection"] {
+            crate::menus::invoke(&mut app, &ctx, id, serde_json::json!({})).unwrap();
+        }
+        assert_eq!(app.ui.tool, Tool::Selection);
+        frame(&mut app, &ctx, 0.0, vec![]);
+        frame(&mut app, &ctx, 0.1, vec![]);
+        let shown = |app: &FilmcraftApp, id: &str| app.auto.elements.iter().any(|w| w.id == id && w.widget_id.is_some());
+        assert!(shown(&app, "tools.Ellipse") && !shown(&app, "tools.Pen"), "the shape group shows Ellipse");
+        assert!(shown(&app, "tools.Rolling") && !shown(&app, "tools.Ripple"), "the trim group shows Rolling");
+        assert!(shown(&app, "tools.Hand"), "an unused group shows its first tool");
+        let at = center_of(&app, "tools.Ellipse").unwrap();
+        frame(&mut app, &ctx, 1.0, vec![egui::Event::PointerMoved(at), primary(at, true)]);
+        frame(&mut app, &ctx, 1.05, vec![primary(at, false)]);
+        frame(&mut app, &ctx, 1.1, vec![]);
+        assert_eq!(app.ui.tool, Tool::Ellipse, "a click picks the shown tool");
+        // a tool set over the control channel is remembered as well
+        app.ui.set_tool(Tool::Rectangle);
+        app.ui.set_tool(Tool::Razor);
+        assert_eq!(app.ui.group_tool(&[Tool::Pen, Tool::Rectangle, Tool::Ellipse]), Tool::Rectangle);
+        assert_eq!(app.ui.group_tool(&[Tool::Razor]), Tool::Razor);
     }
 
     #[test]

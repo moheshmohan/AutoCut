@@ -455,6 +455,11 @@ pub struct UiState {
     #[serde(default)]
     pub language: crate::i18n::Language,
     pub tool: Tool,
+    /// The tool last used in each Tools panel group, newest last (upstream #6416): a grouped button
+    /// shows it while a tool of another group is active, as Premiere's does. Change the tool with
+    /// [`UiState::set_tool`] so the group remembers it, whether or not Tools is showing.
+    #[serde(default)]
+    pub last_tools: Vec<Tool>,
     pub mode: Mode,
     pub workspace: String,
     pub dock: DockNode,
@@ -1034,6 +1039,26 @@ fn yes() -> bool {
     true
 }
 
+impl UiState {
+    /// Choose `tool` and remember it as the last one used in its Tools panel group.
+    pub fn set_tool(&mut self, tool: Tool) {
+        self.tool = tool;
+        let groups = Tool::groups();
+        let Some(group) = groups.iter().find(|g| g.contains(&tool)) else { return };
+        self.last_tools.retain(|t| !group.contains(t));
+        self.last_tools.push(tool);
+    }
+
+    /// The tool a Tools panel group's button shows: the active tool when it is in the group, else
+    /// the one last used there, else the group's first.
+    pub fn group_tool(&self, group: &[Tool]) -> Tool {
+        if group.contains(&self.tool) {
+            return self.tool;
+        }
+        self.last_tools.iter().rev().find(|t| group.contains(t)).or(group.first()).copied().unwrap_or(self.tool)
+    }
+}
+
 impl Default for UiState {
     fn default() -> Self {
         Self {
@@ -1043,6 +1068,7 @@ impl Default for UiState {
             custom_label_color: None,
             language: crate::i18n::Language::default(),
             tool: Tool::Selection,
+            last_tools: Vec::new(),
             mode: Mode::Edit,
             workspace: "Editing".into(),
             floating: vec![],
