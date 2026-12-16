@@ -969,7 +969,7 @@ pub(super) fn defs() -> Vec<EffectDef> {
             "Gaussian Blur (Legacy)",
             LEGACY,
             vec![
-                fs("blurriness", "Blurriness", 0.0, (0.0, 3000.0), (0.0, 100.0), "", 1),
+                fs("blurriness", "Blurriness", 0.0, (0.0, 10_000.0), (0.0, 100.0), "", 1),
                 ch("dimensions", "Blur Dimensions", &["Horizontal and Vertical", "Horizontal", "Vertical"], 0),
             ],
         ),
@@ -1352,5 +1352,14 @@ mod tests {
         assert_eq!((v("upper_left").x, v("upper_left").y), (0.0, 0.0));
         assert_eq!((v("lower_right").x, v("lower_right").y), (1920.0, 1080.0));
         assert_eq!((v("upper_right").x, v("upper_right").y), (1920.0, 0.0));
+    }
+
+    /// #6260: Gaussian Blur (Legacy) keys typed above 3000 keep distinct values. A command clamps a
+    /// typed number to the parameter's range, and the old 3000 maximum collapsed them all to 3000.
+    #[test]
+    fn legacy_gaussian_blur_keeps_distinct_strengths_above_3000() {
+        let def = find_effect("gaussian_blur_legacy").unwrap();
+        let ParamKind::Float { min, max, .. } = def.param("blurriness").unwrap().kind else { panic!("Blurriness is a number") };
+        assert_eq!([3001.0, 9999.0, -1.0].map(|v: f64| v.clamp(min, max)), [3001.0, 9999.0, 0.0]);
     }
 }
