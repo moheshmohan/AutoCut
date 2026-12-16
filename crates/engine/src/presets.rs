@@ -391,6 +391,22 @@ pub fn instantiate(p: &EffectPreset, target: &TrackItem, size: (u32, u32)) -> Ve
     out
 }
 
+/// Give the "auto" (NaN) points of instantiated preset effects the positions `effects.apply` gives
+/// a new instance: a preset that leaves a point out (a reference preset without it, or one that
+/// does not list it at all) means the effect's default. A standard effect's points are measured
+/// in the clip's `source` picture, an intrinsic one's in the sequence `frame`. `anchor` stays
+/// "auto", centred by the renderer in the media's real size even when that is not known yet.
+fn resolve_new_points(effects: &mut [EffectInstance], frame: (u32, u32), source: (u32, u32)) {
+    for e in effects {
+        let Some(def) = e.def() else { continue };
+        // a point the preset leaves out entirely starts "auto" too, as on a new instance
+        for p in def.params.iter().filter(|p| matches!(p.default, ParamValue::Vec2(_))) {
+            e.params.entry(p.id.to_string()).or_insert_with(|| Param::new(p.default.clone()));
+        }
+        filmcraft_project::resolve_frame_auto_points(e, if def.intrinsic { frame } else { source });
+    }
+}
+
 /// Keep `old`'s keyframes that lie outside the span `new` animates, so presets keyframing the same
 /// parameter at different times (Fade In, then Fade Out) add up instead of replacing each other.
 fn merge_keyframes(new: &mut EffectInstance, old: &EffectInstance) {
@@ -526,13 +542,15 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
     let label = format!("Apply Preset {}", preset.name);
     let n = s.edit_sequence(&label, |q, _, _| {
         let mut n = 0;
+        let frame = (q.settings.width, q.settings.height);
         for t in q.all_tracks_mut() {
             if (t.kind == TrackKind::Audio) != audio {
                 continue;
             }
             for it in t.items.iter_mut().filter(|i| clips.contains(&i.id)) {
                 let size = sizes.iter().find(|(c, _)| *c == it.id).map(|x| x.1).unwrap_or(hd());
-                let fx = instantiate(&preset, it, size);
+                let mut fx = instantiate(&preset, it, size);
+                resolve_new_points(&mut fx, frame, size);
                 put_effects(it, fx);
                 n += 1;
             }

@@ -260,3 +260,55 @@ fn export_and_import_go_through_host_services() {
     assert_eq!(s2.presets.user.len(), 1);
     assert!(s2.execute("presets.import", json!({"path": "/exports/missing.prfpset"})).is_err());
 }
+
+/// A preset that leaves a point "auto" (a reference preset without it), or leaves it out
+/// altogether, gives the clip the position a newly applied effect gets (upstream FilmCraft
+/// d4857a110 and c5af2c583, #6370; AutoCut has no presets.applyEffect).
+#[test]
+fn a_preset_without_a_point_places_it_like_a_new_effect() {
+    let (mut s, clips) = demo();
+    let ids = ["lens_flare", "ramp", "simple_text"];
+    // stored "auto" points, and a point left out of the preset altogether (Lens Flare's centre,
+    // the Ramp's end)
+    let fresh: Vec<_> = ids
+        .map(|id| {
+            let mut e = filmcraft_project::find_effect(id).unwrap().instance();
+            match id {
+                "lens_flare" => e.params.remove("center"),
+                "ramp" => e.params.remove("end"),
+                _ => None,
+            };
+            e
+        })
+        .into();
+    s.presets.user.push(crate::presets::EffectPreset {
+        name: "auto points".into(),
+        description: String::new(),
+        keyframes: KeyframeMode::Scale,
+        source_duration: secs(10.0),
+        source_size: (1920, 1080),
+        effects: fresh,
+        builtin: false,
+    });
+    let (a, b) = (clips[0], clips[1]);
+    assert_eq!(s.project.source_size(item(&s, b).item), s.project.source_size(item(&s, a).item), "the clips show pictures of one size");
+    s.state.selection = vec![a];
+    for id in ids {
+        s.execute("effects.apply", json!({"effect": id})).unwrap();
+    }
+    s.execute("presets.apply", json!({"preset": "auto points", "clips": [b.0]})).unwrap();
+    let points = |clip: ClipId| -> Vec<(String, ParamValue)> {
+        let it = item(&s, clip);
+        let mut v: Vec<_> = it
+            .effects
+            .iter()
+            .filter(|e| ids.contains(&e.effect.as_str()))
+            .flat_map(|e| e.params.iter().filter(|(_, p)| matches!(p.value, ParamValue::Vec2(_))).map(|(k, p)| (format!("{}.{k}", e.effect), p.value.clone())))
+            .collect();
+        v.sort_by(|x, y| x.0.cmp(&y.0));
+        v
+    };
+    let applied = points(a);
+    assert!(applied.iter().all(|(_, v)| v.as_vec2().is_some_and(|p| !p.x.is_nan() && !p.y.is_nan())), "{applied:?}");
+    assert_eq!(points(b), applied, "presets.apply");
+}
