@@ -4616,3 +4616,12 @@ speech	Language	Jezik
 	A Packet on Every Frame	Paket na svakom kadru
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Za SDI i MXF s omotanim kadrovima: paket na svakom kadru izvoza od 29,97 fps, ne samo na kadrovima s titlovima
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Za SDI i MXF s omotanim kadrovima: paket na svakom kadru sekvence od 29,97 fps, ne samo na kadrovima s titlovima
+	From:	Od:
+	To:	Na:
+	Keyframes:	Ključni kadrovi:
+	Maintain Timing	Zadrži vrijeme
+	Stretch to Fit	Rastegni da stane
+	Ticked attributes are removed from the selected clips.	Označeni atributi uklanjaju se s odabranih klipova.
+	Label Color	Boja oznake
+	Don't show until next copy	Ne prikazuj do sljedećeg kopiranja
+	Attributes pasted with the last choice. Copy a clip to choose again.	Atributi su zalijepljeni s posljednjim izborom. Kopirajte klip da biste ponovo birali.

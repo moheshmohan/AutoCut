@@ -4773,3 +4773,11 @@ speech	Language	语言
 	A Packet on Every Frame	每帧一个数据包
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	用于 SDI 和按帧封装的 MXF：在 29.97 fps 导出的每一帧都写入数据包，而不只是有字幕的帧
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	用于 SDI 和按帧封装的 MXF：在 29.97 fps 序列的每一帧都写入数据包，而不只是有字幕的帧
+	To:	目标：
+	Keyframes:	关键帧：
+	Maintain Timing	保持时间
+	Stretch to Fit	拉伸以适合
+	Ticked attributes are removed from the selected clips.	勾选的属性将从所选剪辑中移除。
+	Label Color	标签颜色
+	Don't show until next copy	下次复制前不再显示
+	Attributes pasted with the last choice. Copy a clip to choose again.	已按上次的选择粘贴属性。复制一个剪辑即可重新选择。

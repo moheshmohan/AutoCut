@@ -4622,3 +4622,12 @@ speech	Language	Bahasa
 	A Packet on Every Frame	Satu paket di setiap frame
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Untuk SDI dan MXF terbungkus per frame: satu paket di setiap frame ekspor 29,97 fps, tidak hanya pada frame yang berteks
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Untuk SDI dan MXF terbungkus per frame: satu paket di setiap frame sequence 29,97 fps, tidak hanya pada frame yang berteks
+	From:	Dari:
+	To:	Ke:
+	Keyframes:	Keyframe:
+	Maintain Timing	Pertahankan waktu
+	Stretch to Fit	Regangkan agar pas
+	Ticked attributes are removed from the selected clips.	Atribut yang dicentang dihapus dari klip yang dipilih.
+	Label Color	Warna label
+	Don't show until next copy	Jangan tampilkan sampai salinan berikutnya
+	Attributes pasted with the last choice. Copy a clip to choose again.	Atribut ditempel dengan pilihan terakhir. Salin klip untuk memilih lagi.

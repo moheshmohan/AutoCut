@@ -4643,3 +4643,12 @@ speech	Language	언어
 	A Packet on Every Frame	모든 프레임에 패킷
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	SDI와 프레임 래핑 MXF용: 캡션이 있는 프레임뿐 아니라 29.97fps 내보내기의 모든 프레임에 패킷을 씁니다
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	SDI와 프레임 래핑 MXF용: 캡션이 있는 프레임뿐 아니라 29.97fps 시퀀스의 모든 프레임에 패킷을 씁니다
+	From:	원본:
+	To:	대상:
+	Keyframes:	키프레임:
+	Maintain Timing	타이밍 유지
+	Stretch to Fit	길이에 맞게 늘이기
+	Ticked attributes are removed from the selected clips.	체크한 속성이 선택한 클립에서 제거됩니다.
+	Label Color	레이블 색상
+	Don't show until next copy	다음 복사까지 표시 안 함
+	Attributes pasted with the last choice. Copy a clip to choose again.	마지막 선택으로 속성을 붙여 넣었습니다. 다시 선택하려면 클립을 복사하세요.

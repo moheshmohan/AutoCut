@@ -5131,3 +5131,11 @@ speech	Language	言語
 	A Packet on Every Frame	すべてのフレームにパケット
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	SDI とフレームラップ MXF 用：キャプションのあるフレームだけでなく、29.97 fps の書き出しのすべてのフレームにパケットを書き込みます
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	SDI とフレームラップ MXF 用：キャプションのあるフレームだけでなく、29.97 fps のシーケンスのすべてのフレームにパケットを書き込みます
+	To:	適用先:
+	Keyframes:	キーフレーム:
+	Maintain Timing	タイミングを維持
+	Stretch to Fit	長さに合わせて伸縮
+	Ticked attributes are removed from the selected clips.	チェックした属性が選択したクリップから削除されます。
+	Label Color	ラベルカラー
+	Don't show until next copy	次にコピーするまで表示しない
+	Attributes pasted with the last choice. Copy a clip to choose again.	前回の選択で属性をペーストしました。選び直すにはクリップをコピーしてください。

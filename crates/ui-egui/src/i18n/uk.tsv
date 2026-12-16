@@ -1358,3 +1358,25 @@ speech	Language	Мова
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Для SDI та MXF з покадровим пакуванням: пакет на кожному кадрі послідовності 29,97 кадр/с, а не лише на кадрах із субтитрами
 	SubRip Subtitle (.srt)	Субтитри SubRip (.srt)
 	WebVTT (.vtt)	WebVTT (.vtt)
+	From:	Звідки:
+	To:	Куди:
+	Keyframes:	Ключові кадри:
+	Maintain Timing	Зберегти таймінг
+	Stretch to Fit	Розтягнути за довжиною
+	Ticked attributes are removed from the selected clips.	Позначені атрибути видаляються з вибраних кліпів.
+	Label Color	Колір мітки
+	Don't show until next copy	Не показувати до наступного копіювання
+	Attributes pasted with the last choice. Copy a clip to choose again.	Атрибути вставлено за останнім вибором. Скопіюйте кліп, щоб вибрати знову.
+	Position	Положення
+	Scale	Масштаб
+	Rotation	Обертання
+	Anchor Point	Опорна точка
+	Anti-flicker Filter	Фільтр мерехтіння
+	Opacity	Непрозорість
+	Blend Mode	Режим накладання
+	Masks	Маски
+	Volume	Гучність
+	Channel Volume	Гучність каналів
+	Panner	Панорамування
+	Motion	Рух
+	Time Remapping	Перепризначення часу

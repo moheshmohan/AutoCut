@@ -5132,3 +5132,11 @@ speech	Language	Idioma
 	A Packet on Every Frame	Un paquete en cada fotograma
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Para SDI y MXF envuelto por fotograma: un paquete en cada fotograma de una exportación a 29,97 fps, no solo en los fotogramas con subtítulos
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Para SDI y MXF envuelto por fotograma: un paquete en cada fotograma de una secuencia a 29,97 fps, no solo en los fotogramas con subtítulos
+	To:	A:
+	Keyframes:	Fotogramas clave:
+	Maintain Timing	Mantener la temporización
+	Stretch to Fit	Estirar para ajustar
+	Ticked attributes are removed from the selected clips.	Los atributos marcados se quitan de los clips seleccionados.
+	Label Color	Color de etiqueta
+	Don't show until next copy	No mostrar hasta la próxima copia
+	Attributes pasted with the last choice. Copy a clip to choose again.	Atributos pegados con la última elección. Copie un clip para volver a elegir.

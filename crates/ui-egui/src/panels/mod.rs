@@ -2,6 +2,7 @@
 //! effects) is carried in egui temp data so the timeline/monitors can accept drops.
 
 pub mod aim360;
+mod attributes_dialog;
 pub mod audio_fx_editor;
 pub mod caption_export;
 pub mod clip_dialogs;

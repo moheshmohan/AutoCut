@@ -10,9 +10,12 @@
 //!
 //! Automation ids (`<p>` = the dialog prefix below, `<key>` = a parameter):
 //! - every dialog: `<p>.ok`, `<p>.cancel`, and `<p>.<key>` for each control;
-//! - Paste Attributes `pasteAttributes.*`: `motion`, `opacity`, `timeRemapping`, `volume`,
-//!   `channelVolume`, `panner`, `effects`, `effect.<id>`, `scaleTimes`;
-//! - Remove Attributes `removeAttributes.*`: the same without `scaleTimes`;
+//! - Paste Attributes `pasteAttributes.*` and Remove Attributes `removeAttributes.*`: the attributes
+//!   in categories, see `attributes_dialog` (`category.<video|audio|effects|clip>`, `motion`,
+//!   `motion.position`…, `opacity`, `opacity.opacity`…, `timeRemapping`, `volume`, `channelVolume`,
+//!   `panner`, `effect.<id>`, `label`, `markers`; Paste also `keyframes.<maintain|stretch>` and
+//!   `skipUntilCopy`). With "Don't show until next copy" ticked, the next Paste Attributes from the
+//!   menu pastes the same choice without the dialog, until a clip is copied or cut;
 //! - Offline File `offlineFile.*`: `fileName`, `name`, `tapeName`, `video`, `audio`, `width`,
 //!   `height`, `fps`, `timecode`, `seconds`, `description`;
 //! - Nested Sequence Name `nest.*`: `name`;
@@ -38,9 +41,10 @@
 
 use crate::widgets::CenteredDialog as _;
 use egui::RichText;
-use filmcraft_project::{AudioChannelMap, AudioChannels, ItemKind, TrackKind};
+use filmcraft_project::{AudioChannelMap, AudioChannels, ItemKind};
 use serde_json::{Value, json};
 
+use super::attributes_dialog;
 use crate::FilmcraftApp;
 use crate::state::ClipDialogDraft;
 
@@ -87,12 +91,6 @@ fn is_save_prompt(command: &str) -> bool {
     matches!(command, "file.closeProject" | "app.quit") || REPLACES_PROJECT.contains(&command)
 }
 
-fn intrinsic_video() -> [(&'static str, &'static str); 3] {
-    [("motion", tl!("Motion")), ("opacity", tl!("Opacity")), ("timeRemapping", tl!("Time Remapping"))]
-}
-fn intrinsic_audio() -> [(&'static str, &'static str); 3] {
-    [("volume", tl!("Volume")), ("channelVolume", tl!("Channel Volume")), ("panner", tl!("Panner"))]
-}
 fn formats() -> [(&'static str, &'static str); 4] {
     [("mono", tl!("Mono")), ("stereo", tl!("Stereo")), ("5.1", "5.1"), ("adaptive", tl!("Adaptive"))]
 }
@@ -128,6 +126,18 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
     if let Err(e) = filmcraft_engine::find_command(id).map_or(Ok(()), |c| (c.enabled)(&app.session)) {
         app.ui.status = e.clone();
         return Some(Err(e));
+    }
+    // "Don't show until next copy": paste the choice kept for the copied clip (upstream FilmCraft
+    // 6ed8e4daa)
+    if id == attributes_dialog::PASTE
+        && let Some(choice) = app.session.state.attribute_choice.clone()
+    {
+        let pasted = app.session.execute(id, choice).map_err(|e| e.to_string());
+        app.ui.status = match &pasted {
+            Ok(_) => tl!("Attributes pasted with the last choice. Copy a clip to choose again.").to_string(),
+            Err(e) => e.clone(),
+        };
+        return Some(pasted);
     }
     let (params, info) = defaults(app, id);
     app.ui.clip_dialog = Some(ClipDialogDraft { command: id.into(), params, info, error: String::new() });
@@ -166,41 +176,7 @@ pub fn intercept_quit(app: &mut FilmcraftApp) -> bool {
 fn defaults(app: &FilmcraftApp, id: &str) -> (Value, Value) {
     let s = &app.session;
     match id {
-        "edit.pasteAttributes" | "edit.removeAttributes" => {
-            // effects offered: the copied clips' (Paste) or the selected clips' (Remove) standard effects
-            let mut names: Vec<(String, String)> = Vec::new();
-            let mut add = |e: &filmcraft_project::EffectInstance| {
-                if let Some(d) = e.def().filter(|d| !d.intrinsic && !filmcraft_project::graphic::is_layer_id(d.id))
-                    && !names.iter().any(|n| n.0 == d.id)
-                {
-                    names.push((d.id.to_string(), d.name.to_string()));
-                }
-            };
-            let mut has_v = false;
-            let mut has_a = false;
-            if id == "edit.pasteAttributes" {
-                for (k, _, it) in &s.state.clipboard {
-                    has_v |= *k == TrackKind::Video;
-                    has_a |= *k == TrackKind::Audio;
-                    it.effects.iter().for_each(&mut add);
-                }
-            } else if let Some(q) = s.active_sequence() {
-                for c in &s.state.selection {
-                    if let Some((tid, it)) = q.find_item(*c) {
-                        let v = q.video_tracks.iter().any(|t| t.id == tid);
-                        has_v |= v;
-                        has_a |= !v;
-                        it.effects.iter().for_each(&mut add);
-                    }
-                }
-            }
-            let mut p = json!({"motion": has_v, "opacity": has_v, "timeRemapping": has_v, "volume": has_a, "channelVolume": has_a, "panner": has_a,
-                "effects": names.iter().map(|n| n.0.clone()).collect::<Vec<_>>()});
-            if id == "edit.pasteAttributes" {
-                p["scaleTimes"] = json!(true);
-            }
-            (p, json!({"video": has_v, "audio": has_a, "effects": names}))
-        }
+        attributes_dialog::PASTE | attributes_dialog::REMOVE => attributes_dialog::defaults(app, id),
         "file.newOfflineFile" => {
             let st = s.active_sequence().map(|q| q.settings.clone()).unwrap_or_default();
             (
@@ -391,42 +367,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let mut body = |ui: &mut egui::Ui| {
         let p = &mut d.params;
         match d.command.as_str() {
-            "edit.pasteAttributes" | "edit.removeAttributes" => {
-                let (v, a) = (d.info["video"].as_bool().unwrap_or(true), d.info["audio"].as_bool().unwrap_or(true));
-                ui.label(RichText::new(tl!("Video Attributes")).strong());
-                for (k, l) in intrinsic_video() {
-                    check(ui, &mut elems, pre, p, k, l, v);
-                }
-                ui.label(RichText::new(tl!("Audio Attributes")).strong());
-                for (k, l) in intrinsic_audio() {
-                    check(ui, &mut elems, pre, p, k, l, a);
-                }
-                let effects: Vec<(String, String)> = d.info["effects"]
-                    .as_array()
-                    .map(|x| x.iter().filter_map(|e| Some((e[0].as_str()?.to_string(), e[1].as_str()?.to_string()))).collect())
-                    .unwrap_or_default();
-                ui.label(RichText::new(tl!("Effects")).strong());
-                if effects.is_empty() {
-                    ui.label(RichText::new(tl!("No effects")).weak());
-                }
-                for (id, name) in &effects {
-                    let mut on = p["effects"].as_array().is_some_and(|x| x.iter().any(|e| e.as_str() == Some(id)));
-                    let r = ui.checkbox(&mut on, crate::i18n::t(name));
-                    push(&mut elems, format!("{pre}.effect.{id}"), &r, name.as_str());
-                    if r.changed() {
-                        let mut list: Vec<Value> = p["effects"].as_array().cloned().unwrap_or_default();
-                        list.retain(|e| e.as_str() != Some(id));
-                        if on {
-                            list.push(json!(id));
-                        }
-                        p["effects"] = Value::Array(list);
-                    }
-                }
-                if d.command == "edit.pasteAttributes" {
-                    ui.separator();
-                    check(ui, &mut elems, pre, p, "scaleTimes", tl!("Scale Attribute Times"), true);
-                }
-            }
+            attributes_dialog::PASTE | attributes_dialog::REMOVE => attributes_dialog::body(ui, &mut elems, pre, &d.command, p, &d.info),
             "file.newOfflineFile" => {
                 text(ui, &mut elems, pre, p, "fileName", tl!("File Name:"), 220.0);
                 text(ui, &mut elems, pre, p, "name", tl!("Clip Name:"), 220.0);
@@ -679,7 +620,8 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
             if r.clicked() {
                 action = Some("cancel");
             }
-            let r = ui.button(tl!("OK"));
+            // Paste Attributes says what its OK does
+            let r = ui.button(if d.command == attributes_dialog::PASTE { tl!("Paste") } else { tl!("OK") });
             push(&mut elems, format!("{pre}.ok"), &r, "OK");
             if r.clicked() {
                 action = Some("ok");
@@ -734,7 +676,17 @@ pub(crate) fn act(app: &mut FilmcraftApp, ctx: &egui::Context, mut d: ClipDialog
     match action {
         "cancel" => app.ui.clip_dialog = None,
         "ok" => match app.session.execute(&d.command, finish(&d)) {
-            Ok(_) => app.ui.clip_dialog = None,
+            Ok(_) => {
+                // the choice is kept for the copy the dialog was opened for, not one made while it
+                // was open, of any clip and in any project (upstream FilmCraft 1804945bb, fc57ffdb1)
+                if d.command == attributes_dialog::PASTE
+                    && attributes_dialog::keeps_choice(&d.params)
+                    && d.info["copied"] == attributes_dialog::copied(&app.session)
+                {
+                    app.session.state.attribute_choice = Some(finish(&d));
+                }
+                app.ui.clip_dialog = None;
+            }
             Err(e) => {
                 d.error = e.to_string();
                 app.ui.clip_dialog = Some(d);
@@ -831,6 +783,7 @@ fn leave(app: &mut FilmcraftApp, ctx: &egui::Context, prompt: &ClipDialogDraft) 
 fn finish(d: &ClipDialogDraft) -> Value {
     let mut p = d.params.clone();
     match d.command.as_str() {
+        attributes_dialog::PASTE | attributes_dialog::REMOVE => return attributes_dialog::finish(&d.command, &p),
         "file.newOfflineFile" if p["name"].as_str().is_some_and(str::is_empty) => {
             p.as_object_mut().map(|m| m.remove("name"));
         }

@@ -88,9 +88,18 @@ fn paste_attributes_dialog() {
     d.exec("edit.copy", json!({}));
     d.exec("timeline.select", json!({"clips": [b.id.0]}));
     assert_eq!(d.menu("edit.pasteAttributes")["dialog"], "pasteAttributes");
-    for id in
-        ["pasteAttributes.motion", "pasteAttributes.opacity", "pasteAttributes.volume", "pasteAttributes.effect.gaussian_blur", "pasteAttributes.scaleTimes"]
-    {
+    // the attributes in categories (the Keyframes choice replaced Scale Attribute Times)
+    for id in [
+        "pasteAttributes.category.video",
+        "pasteAttributes.motion",
+        "pasteAttributes.motion.scale",
+        "pasteAttributes.opacity",
+        "pasteAttributes.category.audio",
+        "pasteAttributes.volume",
+        "pasteAttributes.effect.gaussian_blur",
+        "pasteAttributes.keyframes.stretch",
+        "pasteAttributes.skipUntilCopy",
+    ] {
         assert!(d.has(id), "{id}");
     }
     // untick Opacity and the blur, then OK
@@ -109,6 +118,187 @@ fn paste_attributes_dialog() {
     assert_eq!(d.v1(2).effect("motion").unwrap().param("rotation").unwrap().value.as_f64(), Some(45.0));
     d.exec("edit.removeAttributes", json!({"opacity": false}));
     assert_eq!(d.v1(2).effect("motion").unwrap().param("rotation").unwrap().value.as_f64(), Some(0.0));
+}
+
+impl Driver {
+    /// Copy V1's first clip, turned and at half scale, and select the third, with Paste Attributes
+    /// open on it.
+    fn open_paste_attributes(&mut self) -> (u64, u64) {
+        let (source, target) = (self.v1(0).id.0, self.v1(2).id.0);
+        self.exec("effects.setParam", json!({"clip": source, "effect": "motion", "param": "rotation", "value": 45.0}));
+        self.exec("effects.setParam", json!({"clip": source, "effect": "motion", "param": "scale", "value": 50.0}));
+        self.copy_and_open(source, target);
+        (source, target)
+    }
+
+    fn copy_and_open(&mut self, source: u64, target: u64) {
+        self.exec("timeline.select", json!({"clips": [source]}));
+        self.exec("edit.copy", json!({}));
+        self.exec("timeline.select", json!({"clips": [target]}));
+        self.menu("edit.pasteAttributes");
+        assert!(self.paste_attributes_open());
+    }
+
+    fn paste_attributes_open(&mut self) -> bool {
+        self.app().ui.clip_dialog.as_ref().is_some_and(|d| d.command == "edit.pasteAttributes")
+    }
+
+    /// The open dialog's values.
+    fn fields(&mut self) -> Value {
+        self.app().ui.clip_dialog.as_ref().map(|d| d.params.clone()).unwrap_or_default()
+    }
+
+    /// V1's third clip's Motion `param`.
+    fn motion(&mut self, param: &str) -> f64 {
+        self.v1(2).effect("motion").unwrap().param(param).unwrap().value.as_f64().unwrap()
+    }
+
+    /// What the check box labelled `label` shows: `None` while only some of its attributes are
+    /// ticked (mixed).
+    fn check_box(&mut self, label: &str) -> Option<bool> {
+        use egui::accesskit::{Role, Toggled};
+        use egui_kittest::kittest::{NodeT, Queryable};
+        let node = self.harness.query_all_by_label(label).find(|n| n.accesskit_node().role() == Role::CheckBox).expect("a check box");
+        match node.accesskit_node().toggled() {
+            Some(Toggled::True) => Some(true),
+            Some(Toggled::False) => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// A category's check box ticks all of its attributes, shows mixed when only some are, and is set
+/// by an agent as one attribute is; OK pastes what is ticked (upstream FilmCraft 6ed8e4daa).
+#[test]
+fn a_category_ticks_all_its_attributes_and_shows_when_only_some_are() {
+    const VIDEO: [&str; 8] =
+        ["motion.position", "motion.scale", "motion.rotation", "motion.anchor", "motion.antiFlicker", "opacity.opacity", "opacity.blend", "timeRemapping"];
+    let mut d = Driver::new();
+    d.open_paste_attributes();
+    let ticks = |d: &mut Driver| {
+        let fields = d.fields();
+        VIDEO.map(|key| fields[key].as_bool().unwrap_or_else(|| panic!("no {key} in {fields}")))
+    };
+    assert_eq!((ticks(&mut d), d.check_box("Video")), ([true; 8], Some(true)));
+    d.click("pasteAttributes.category.video");
+    assert_eq!((ticks(&mut d), d.check_box("Video")), ([false; 8], Some(false)));
+    d.click("pasteAttributes.motion.scale");
+    assert_eq!((d.check_box("Video"), d.check_box("Motion")), (None, None), "some are ticked");
+    d.click("pasteAttributes.category.video");
+    assert_eq!((ticks(&mut d), d.check_box("Video")), ([true; 8], Some(true)), "a click on a mixed category ticks the rest");
+    // an agent sets a category as it sets one attribute
+    d.ok("ui.dialog.set", json!({"dialog": "top", "field": "category.video", "value": false}));
+    d.ok("ui.dialog.set", json!({"dialog": "top", "field": "motion.scale", "value": true}));
+    d.frames(2);
+    assert_eq!(d.check_box("Video"), None);
+    d.ok("ui.dialog.confirm", json!({"dialog": "top"}));
+    d.frames(3);
+    assert_eq!((d.motion("scale"), d.motion("rotation")), (50.0, 0.0), "only Scale was pasted");
+}
+
+/// Only what the copied clip has is offered: no masks or markers it lacks, no picture for a
+/// copied sound; the label is offered and left alone unless asked for.
+#[test]
+fn paste_attributes_lists_only_what_was_copied() {
+    let mut d = Driver::new();
+    d.open_paste_attributes();
+    let fields = d.fields();
+    assert!(fields.get("opacity.masks").is_none() && fields.get("markers").is_none(), "the clip has no masks and no markers: {fields}");
+    assert_eq!(fields["label"], false, "the label is left alone unless asked for");
+    d.ok("ui.dialog.cancel", json!({"dialog": "top"}));
+    d.frames(3);
+
+    d.exec("sequence.linkedSelection", json!({"on": false}));
+    let sounds = d.app().session.active_sequence().unwrap().audio_tracks[0].items.clone();
+    d.copy_and_open(sounds[0].id.0, sounds[1].id.0);
+    let fields = d.fields();
+    assert!(fields.get("volume").is_some() && fields.get("motion.position").is_none(), "{fields}");
+    assert!(!d.has("pasteAttributes.category.video"), "no picture was copied");
+}
+
+/// A copied clip without masks offers none, so pasting all that is listed leaves the other clip's
+/// masks as they are; one with masks offers them, and pasting them replaces the other clip's
+/// (upstream FilmCraft 900d69a87).
+#[test]
+fn paste_attributes_leaves_masks_alone_unless_some_were_copied() {
+    let mut d = Driver::new();
+    let (source, target) = (d.v1(0).id.0, d.v1(2).id.0);
+    d.exec("effects.setParam", json!({"clip": source, "effect": "opacity", "param": "opacity", "value": 25.0}));
+    for _ in 0..2 {
+        d.exec("masks.add", json!({"clip": target, "effect": "opacity", "shape": "ellipse"}));
+    }
+    let opacity = |d: &mut Driver| {
+        let effect = d.v1(2).effect("opacity").unwrap().clone();
+        (effect.param("opacity").unwrap().value.as_f64().unwrap(), effect.masks.len())
+    };
+    d.copy_and_open(source, target);
+    d.ok("ui.dialog.confirm", json!({"dialog": "top"}));
+    d.frames(3);
+    assert_eq!(opacity(&mut d), (25.0, 2), "the opacity is pasted and the masks stay");
+
+    d.exec("masks.add", json!({"clip": source, "effect": "opacity", "shape": "ellipse"}));
+    d.copy_and_open(source, target);
+    assert_eq!(d.fields()["opacity.masks"], true, "the copied clip has a mask now");
+    d.ok("ui.dialog.confirm", json!({"dialog": "top"}));
+    d.frames(3);
+    assert_eq!(opacity(&mut d).1, 1, "the copied mask replaces them");
+}
+
+/// "Don't show until next copy" keeps the choice: the menu pastes it without the dialog until a
+/// clip is copied again. Cancel keeps nothing, and a copy made while the window is open (of any
+/// clip, or in another project opened under it) forgets the choice (upstream FilmCraft 6ed8e4daa,
+/// 9477aeb47, 1804945bb, fc57ffdb1).
+#[test]
+fn paste_attributes_stays_away_until_the_next_copy() {
+    let mut d = Driver::new();
+    let (source, target) = d.open_paste_attributes();
+    let skip = json!({"dialog": "top", "fields": [{"field": "motion.scale", "value": false}, {"field": "skipUntilCopy", "value": true}]});
+    d.ok("ui.dialog.set", skip.clone());
+    d.ok("ui.dialog.cancel", json!({"dialog": "top"}));
+    d.frames(3);
+    d.menu("edit.pasteAttributes");
+    assert!(d.paste_attributes_open(), "Cancel keeps nothing");
+
+    d.ok("ui.dialog.set", skip);
+    d.ok("ui.dialog.confirm", json!({"dialog": "top"}));
+    d.frames(3);
+    assert_eq!((d.motion("scale"), d.motion("rotation")), (100.0, 45.0));
+    d.exec("effects.setParam", json!({"clip": target, "effect": "motion", "param": "rotation", "value": 0.0}));
+    d.menu("edit.pasteAttributes");
+    assert!(!d.paste_attributes_open(), "the window stays away");
+    assert_eq!((d.motion("scale"), d.motion("rotation")), (100.0, 45.0), "pasted with the same ticks");
+
+    d.copy_and_open(source, target);
+    assert_eq!(d.fields()["motion.scale"], true, "a new copy starts afresh");
+
+    // a copy made while the window is open, as an agent can, even of the same clip: the ticks were
+    // not chosen for it
+    d.ok("ui.dialog.cancel", json!({"dialog": "top"}));
+    d.frames(3);
+    for copied in [target, source] {
+        d.copy_and_open(source, target);
+        d.ok("ui.dialog.set", json!({"dialog": "top", "field": "skipUntilCopy", "value": true}));
+        d.exec("timeline.select", json!({"clips": [copied]}));
+        d.exec("edit.copy", json!({}));
+        d.ok("ui.dialog.confirm", json!({"dialog": "top"}));
+        d.frames(3);
+        assert_eq!(d.app().session.state.attribute_choice, None, "copied {copied}");
+    }
+
+    // another project opened under the window, as an agent can, starts counting copies anew: the
+    // same count there is not the same copy
+    d.copy_and_open(source, target);
+    let copies = d.app().session.state.clipboard_copies;
+    d.ok("ui.dialog.set", json!({"dialog": "top", "field": "skipUntilCopy", "value": true}));
+    d.exec("file.openDemoProject", json!({"force": true}));
+    d.app().session.state.clipboard_copies = copies;
+    let target = d.v1(2).id.0;
+    d.exec("timeline.select", json!({"clips": [target]}));
+    if d.paste_attributes_open() {
+        d.ok("ui.dialog.confirm", json!({"dialog": "top"}));
+        d.frames(3);
+    }
+    assert_eq!(d.app().session.state.attribute_choice, None, "copied in another project");
 }
 
 #[test]

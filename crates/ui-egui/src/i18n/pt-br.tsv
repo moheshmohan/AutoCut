@@ -4650,3 +4650,12 @@ speech	Language	Idioma
 	A Packet on Every Frame	Um pacote em cada quadro
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Para SDI e MXF encapsulado por quadro: um pacote em cada quadro de uma exportação a 29,97 fps, não só nos quadros com legendas
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Para SDI e MXF encapsulado por quadro: um pacote em cada quadro de uma sequência a 29,97 fps, não só nos quadros com legendas
+	From:	De:
+	To:	Para:
+	Keyframes:	Quadros-chave:
+	Maintain Timing	Manter o tempo
+	Stretch to Fit	Esticar para caber
+	Ticked attributes are removed from the selected clips.	Os atributos marcados são removidos dos clipes selecionados.
+	Label Color	Cor do rótulo
+	Don't show until next copy	Não mostrar até a próxima cópia
+	Attributes pasted with the last choice. Copy a clip to choose again.	Atributos colados com a última escolha. Copie um clipe para escolher de novo.

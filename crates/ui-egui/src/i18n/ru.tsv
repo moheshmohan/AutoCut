@@ -4611,3 +4611,12 @@ speech	Language	Язык
 	A Packet on Every Frame	Пакет на каждом кадре
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Для SDI и MXF с покадровой упаковкой: пакет на каждом кадре экспорта 29,97 кадр/с, а не только на кадрах с субтитрами
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Для SDI и MXF с покадровой упаковкой: пакет на каждом кадре эпизода 29,97 кадр/с, а не только на кадрах с субтитрами
+	From:	Откуда:
+	To:	Куда:
+	Keyframes:	Ключевые кадры:
+	Maintain Timing	Сохранить тайминг
+	Stretch to Fit	Растянуть по длине
+	Ticked attributes are removed from the selected clips.	Отмеченные атрибуты удаляются из выбранных клипов.
+	Label Color	Цвет метки
+	Don't show until next copy	Не показывать до следующего копирования
+	Attributes pasted with the last choice. Copy a clip to choose again.	Атрибуты вставлены по последнему выбору. Скопируйте клип, чтобы выбрать заново.

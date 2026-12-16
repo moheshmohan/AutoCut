@@ -4645,3 +4645,12 @@ speech	Language	Langue
 	A Packet on Every Frame	Un paquet sur chaque image
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Pour le SDI et le MXF encapsulé par image : un paquet sur chaque image d'un export à 29,97 i/s, pas seulement sur les images avec sous-titres
 	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Pour le SDI et le MXF encapsulé par image : un paquet sur chaque image d'une séquence à 29,97 i/s, pas seulement sur les images avec sous-titres
+	From:	De :
+	To:	Vers :
+	Keyframes:	Images clés :
+	Maintain Timing	Conserver le minutage
+	Stretch to Fit	Étirer pour ajuster
+	Ticked attributes are removed from the selected clips.	Les attributs cochés sont retirés des clips sélectionnés.
+	Label Color	Couleur de libellé
+	Don't show until next copy	Ne plus afficher jusqu'à la prochaine copie
+	Attributes pasted with the last choice. Copy a clip to choose again.	Attributs collés avec le dernier choix. Copiez un clip pour choisir à nouveau.
