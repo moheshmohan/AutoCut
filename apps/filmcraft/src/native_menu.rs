@@ -32,8 +32,72 @@ fn quit_item(app: &FilmcraftApp) -> (&'static str, Option<Accelerator>) {
     ("app.quit", accel(&keys))
 }
 
-/// Updates native item labels, key equivalents and enablement when the menu tree changes.
+/// Updates native item labels, key equivalents and enablement when the menu tree changes, and
+/// the entries of a submenu when items come or go there (a workspace saved, renamed or deleted).
 pub type MenuUpdater = Box<dyn FnMut(&[Item])>;
+
+/// The most entries a submenu is emptied of before it is filled again (a bound on the loop).
+const MAX_SUBMENU_ENTRIES: usize = 4096;
+
+/// What a submenu holds, in order: a command's item or a nested submenu (by its English name).
+#[derive(Clone, Debug, PartialEq)]
+enum Child {
+    Item(String),
+    Menu(String),
+}
+
+/// Whether the menu bar's menus (not the app menu's Settings) show `it`.
+fn in_menu_bar(it: &Item) -> bool {
+    it.path.first().is_some_and(|top| MENUS.contains(&top.as_str())) && !it.id.starts_with("app.settings.")
+}
+
+/// Every submenu path of the menu bar, in the order the menus show them, each before its own
+/// submenus (`["Window"]`, `["Window", "Workspaces"]`, …).
+fn menu_paths(items: &[Item]) -> Vec<Vec<String>> {
+    let mut paths: Vec<Vec<String>> = Vec::new();
+    for it in items.iter().filter(|i| in_menu_bar(i)) {
+        for depth in 1..=it.path.len() {
+            let Some(path) = it.path.get(..depth) else { break };
+            if !paths.iter().any(|known| known.as_slice() == path) {
+                paths.push(path.to_vec());
+            }
+        }
+    }
+    paths
+}
+
+/// The entries of the submenu at `path`, in order: its own items, and each nested submenu where
+/// its first item appears (as the bar is built).
+fn children(items: &[Item], path: &[String]) -> Vec<Child> {
+    let mut out = Vec::new();
+    for it in items.iter().filter(|i| in_menu_bar(i) && i.path.starts_with(path)) {
+        let child = match it.path.get(path.len()) {
+            None => Child::Item(it.id.clone()),
+            Some(name) => Child::Menu(name.clone()),
+        };
+        if matches!(child, Child::Item(_)) || !out.contains(&child) {
+            out.push(child);
+        }
+    }
+    out
+}
+
+/// The submenu at `path`, made (with its English title kept for language changes) when it is new.
+fn submenu(
+    menus: &mut Vec<(Vec<String>, Submenu)>,
+    titles: &mut Vec<(String, Submenu)>,
+    path: &[String],
+    language: filmcraft_ui_egui::i18n::Language,
+) -> Option<Submenu> {
+    if let Some((_, s)) = menus.iter().find(|(p, _)| p.as_slice() == path) {
+        return Some(s.clone());
+    }
+    let name = path.last()?;
+    let s = Submenu::new(language.tr(name), true);
+    titles.push((name.clone(), s.clone()));
+    menus.push((path.to_vec(), s.clone()));
+    Some(s)
+}
 
 /// Swap only Edit while a native color window owns keyboard focus. Native predefined
 /// actions go to AppKit's first responder, rather than FilmCraft's timeline inbox.
@@ -89,26 +153,31 @@ pub fn install(app: &FilmcraftApp, ctx: egui::Context) -> (Receiver<String>, Men
     ]);
     let _ = bar.append(&app_menu);
     let mut edit_menu = None;
+    // every submenu of the menu bar by its path (the top menus too), and the item each command
+    // shows there: what a later change of entries rebuilds (#6225)
+    let mut menus: Vec<(Vec<String>, Submenu)> = Vec::new();
+    let mut bar_items: Vec<(String, MenuItem)> = Vec::new();
     for top in MENUS {
         let sub = Submenu::new(app.ui.language.tr(top), true);
         titles.push((top.into(), sub.clone()));
+        menus.push((vec![top.to_string()], sub.clone()));
         let mine: Vec<&Item> = items.iter().filter(|i| i.path.first().map(String::as_str) == Some(top) && !i.id.starts_with("app.settings.")).collect();
         // submenus by path prefix (e.g. Clip ▸ Video Options ▸ Time Interpolation), created where
         // their first item appears
-        let mut subs: Vec<(Vec<String>, Submenu)> = Vec::new();
         for it in mine {
             let mi = MenuItem::with_id(it.id.clone(), &it.label, it.enabled, it.shortcut.as_deref().and_then(accel));
             native.push(((*it).clone(), mi.clone()));
+            bar_items.push((it.id.clone(), mi.clone()));
             let mut parent = sub.clone();
             for depth in 1..it.path.len() {
-                let key = it.path[..=depth].to_vec();
-                parent = match subs.iter().find(|(k, _)| *k == key) {
+                let (Some(key), Some(name)) = (it.path.get(..=depth), it.path.get(depth)) else { break };
+                parent = match menus.iter().find(|(k, _)| k.as_slice() == key) {
                     Some((_, s)) => s.clone(),
                     None => {
-                        let s = Submenu::new(app.ui.language.tr(&it.path[depth]), true);
-                        titles.push((it.path[depth].clone(), s.clone()));
+                        let s = Submenu::new(app.ui.language.tr(name), true);
+                        titles.push((name.clone(), s.clone()));
                         let _ = parent.append(&s);
-                        subs.push((key, s.clone()));
+                        menus.push((key.to_vec(), s.clone()));
                         s
                     }
                 };
@@ -120,6 +189,8 @@ pub fn install(app: &FilmcraftApp, ctx: egui::Context) -> (Receiver<String>, Men
         }
         let _ = bar.append(&sub);
     }
+    // the entries each submenu was built with
+    let mut layout: Vec<(Vec<String>, Vec<Child>)> = menu_paths(&items).into_iter().map(|path| (path.clone(), children(&items, &path))).collect();
     let native_edit = Submenu::new(app.ui.language.tr("Edit"), true);
     let text_items = [
         ("Undo", PredefinedMenuItem::undo(Some(app.ui.language.tr("Undo")))),
@@ -209,6 +280,50 @@ pub fn install(app: &FilmcraftApp, ctx: egui::Context) -> (Receiver<String>, Men
             item.set_text(language.tr(label));
         }
         quit.set_text(language.tr(quit_label));
+        // Items that came or went since the bar was built (#6225: a workspace saved with Save as
+        // New only showed after a restart): each submenu whose entries changed is emptied and
+        // filled again in the menu tree's order, with new items made for new commands.
+        for path in menu_paths(items) {
+            let kids = children(items, &path);
+            if layout.iter().any(|(p, k)| *p == path && *k == kids) {
+                continue;
+            }
+            let Some(sub) = submenu(&mut menus, &mut titles, &path, language) else { continue };
+            for _ in 0..MAX_SUBMENU_ENTRIES {
+                if sub.remove_at(0).is_none() {
+                    break;
+                }
+            }
+            for kid in &kids {
+                match kid {
+                    Child::Item(id) => {
+                        let Some(it) = items.iter().find(|i| i.id == *id) else { continue };
+                        let mi = match bar_items.iter().find(|(known, _)| known == id) {
+                            Some((_, mi)) => mi.clone(),
+                            None => {
+                                let mi = MenuItem::with_id(it.id.clone(), &it.label, it.enabled, it.shortcut.as_deref().and_then(accel));
+                                native.push((it.clone(), mi.clone()));
+                                bar_items.push((it.id.clone(), mi.clone()));
+                                mi
+                            }
+                        };
+                        let _ = sub.append(&mi);
+                    }
+                    Child::Menu(name) => {
+                        let mut inner = path.clone();
+                        inner.push(name.clone());
+                        if let Some(s) = submenu(&mut menus, &mut titles, &inner, language) {
+                            let _ = sub.append(&s);
+                        }
+                    }
+                }
+            }
+            layout.retain(|(p, _)| *p != path);
+            layout.push((path, kids));
+        }
+        // what left the menu tree is no longer updated
+        bar_items.retain(|(id, _)| items.iter().any(|i| i.id == *id));
+        native.retain(|(shown, _)| items.iter().any(|i| i.id == shown.id));
         for (shown, mi) in &mut native {
             let Some(it) = items.iter().find(|i| i.id == shown.id) else { continue };
             if it.label != shown.label {
@@ -231,6 +346,50 @@ pub fn install(app: &FilmcraftApp, ctx: egui::Context) -> (Receiver<String>, Men
 mod tests {
     use super::*;
     use filmcraft_engine::Session;
+
+    /// Upstream #6225 (9323ff4bd): saving workspaces changes what Window ▸ Workspaces holds, which
+    /// is what makes the native bar rebuild that submenu (it used to update only the items it was
+    /// built with, so a saved workspace showed only after a restart); other submenus keep theirs.
+    #[test]
+    fn saved_workspaces_change_only_the_workspaces_submenu() {
+        let ctx = egui::Context::default();
+        let mut app = FilmcraftApp::new(Session::default());
+        let before = filmcraft_ui_egui::menus::menu_items(&app);
+        let paths = menu_paths(&before);
+        let window = vec!["Window".to_string()];
+        let workspaces = vec!["Window".to_string(), "Workspaces".to_string()];
+        let (window_at, workspaces_at) = (paths.iter().position(|p| *p == window), paths.iter().position(|p| *p == workspaces));
+        assert!(window_at.is_some() && workspaces_at.is_some() && window_at < workspaces_at, "a menu comes before its submenus");
+        assert!(children(&before, &window).contains(&Child::Menu("Workspaces".into())));
+        for name in ["Interviews", "Reels"] {
+            filmcraft_ui_egui::menus::invoke(&mut app, &ctx, "window.workspace.saveAs", serde_json::json!({"name": name})).unwrap();
+        }
+        let after = filmcraft_ui_egui::menus::menu_items(&app);
+        let (old, new) = (children(&before, &workspaces), children(&after, &workspaces));
+        assert_ne!(old, new, "the Workspaces submenu changed");
+        for id in ["window.workspace.interviews", "window.workspace.reels"] {
+            assert!(new.contains(&Child::Item(id.into())), "{id} in {new:?}");
+            assert!(!old.contains(&Child::Item(id.into())));
+        }
+        for path in paths.iter().filter(|p| **p != workspaces) {
+            assert_eq!(children(&before, path), children(&after, path), "{path:?} kept its entries");
+        }
+        // a saved workspace picked from the rebuilt menu switches to it
+        filmcraft_ui_egui::menus::invoke(&mut app, &ctx, "window.workspace.interviews", serde_json::json!({})).unwrap();
+        assert_eq!(app.ui.workspace, "Interviews");
+    }
+
+    /// The App menu's Settings entries are not part of the menu bar's menus.
+    #[test]
+    fn settings_entries_stay_out_of_the_menu_bar_layout() {
+        let app = FilmcraftApp::new(Session::default());
+        let items = filmcraft_ui_egui::menus::menu_items(&app);
+        for path in menu_paths(&items) {
+            for kid in children(&items, &path) {
+                assert!(!matches!(&kid, Child::Item(id) if id.starts_with("app.settings.")), "{path:?}: {kid:?}");
+            }
+        }
+    }
 
     /// #1943: Cmd+Q must reach the `app.quit` command, which closes the window through the unsaved
     /// changes prompt, instead of the predefined Quit item's `terminate:`.

@@ -257,29 +257,29 @@ fn app_creator(launch: Launch, graphics: graphics::GraphicsStart, created: Arc<A
         // Window ▸ Recipes: steps that are AutoCut intents are planned by AutoCut's planner
         session.recipes.planner = Some(filmcraft_autocut::recipes::planner());
         let (project, media) = args::project_and_media(&files);
+        // what failed to open at launch: logged, and shown on the status bar once the app is up
+        // (upstream #6319: the demo project and the media were dropped silently)
+        let mut startup_errors: Vec<String> = Vec::new();
         if let Some(p) = project {
-            if let Err(e) = session.execute("file.open", json!({"path": p})) {
-                log::error!("{e}");
-            }
+            startup_errors.extend(startup_error(session.execute("file.open", json!({"path": p}))));
         } else if !startup_flag && session.prefs.general.at_startup == "openMostRecent" {
             // Settings ▸ General ▸ At Startup ▸ Open Most Recent
             let recent = session.prefs.general.recent_projects.iter().find(|p| std::path::Path::new(p).exists()).cloned();
             match recent {
                 Some(p) => {
-                    if let Err(e) = session.execute("file.open", json!({"path": p})) {
-                        log::error!("{e}");
-                    }
+                    startup_errors.extend(startup_error(session.execute("file.open", json!({"path": p}))));
                 }
                 None => {
-                    let _ = session.execute("file.openDemoProject", json!({}));
+                    startup_errors.extend(startup_error(session.execute("file.openDemoProject", json!({}))));
                 }
             }
         } else if !startup_flag && session.prefs.general.at_startup == "emptyProject" {
         } else if demo {
-            let _ = session.execute("file.openDemoProject", json!({}));
+            startup_errors.extend(startup_error(session.execute("file.openDemoProject", json!({}))));
         }
         if !media.is_empty() {
-            let _ = session.import_startup_media(&media);
+            // a partly failed import succeeds with an `errors` list: those files are reported
+            startup_errors.extend(startup_error(session.import_startup_media(&media)));
         }
         if recover == Some(true) && !session.recovery_candidates().is_empty() {
             let id = session.recovery_candidates()[0].id.clone();
@@ -289,6 +289,9 @@ fn app_creator(launch: Launch, graphics: graphics::GraphicsStart, created: Arc<A
             }
         }
         let mut app = FilmcraftApp::new(session);
+        if !startup_errors.is_empty() {
+            app.ui.status = startup_errors.join("; ");
+        }
         app.graphics_notice = notice;
         if recover == Some(false) {
             app.dialog = None;
@@ -404,6 +407,25 @@ fn app_creator(launch: Launch, graphics: graphics::GraphicsStart, created: Arc<A
         }
         Ok(Box::new(app))
     })
+}
+
+/// The message for the status bar (and the log) when a start-up step failed (upstream #6319); the
+/// launch goes on with what it has, but never silently. A step that partly worked (an import where
+/// some files came in and others did not) reports the ones that failed, from its `errors` list.
+fn startup_error(result: filmcraft_engine::Result<serde_json::Value>) -> Option<String> {
+    let message = match result {
+        Err(e) => e.to_string(),
+        Ok(value) => {
+            let errors: Vec<&str> =
+                value.get("errors").and_then(serde_json::Value::as_array).map(|a| a.iter().filter_map(serde_json::Value::as_str).collect()).unwrap_or_default();
+            if errors.is_empty() {
+                return None;
+            }
+            errors.join("; ")
+        }
+    };
+    log::error!("{message}");
+    Some(message)
 }
 
 /// Files copied in the file manager, else an image, on the system clipboard (Paste, #611).
@@ -751,5 +773,65 @@ mod tests {
             assert_eq!(super::save_name_parts(name), (None, name.to_string()), "{name:?}");
         }
         assert_eq!(super::save_name_parts("src/clip.mp4"), (None, "clip.mp4".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod startup_error_tests {
+    use serde_json::json;
+
+    /// Upstream #6319 (0212985de): `filmcraft --empty bad.mp4 missing.mov` opened an empty project
+    /// with no message at all.
+    #[test]
+    fn media_that_cannot_be_imported_at_launch_is_reported() {
+        let mut session = filmcraft_engine::Session::default();
+        let bad = std::env::temp_dir().join(format!("filmcraft-startup-missing-{}.mov", std::process::id()));
+        let paths = vec![bad.to_string_lossy().to_string()];
+        let message = super::startup_error(session.import_startup_media(&paths));
+        assert!(message.is_some_and(|m| !m.is_empty()));
+        assert!(super::startup_error(Ok(json!({}))).is_none());
+        assert!(super::startup_error(Ok(json!({"errors": []}))).is_none());
+        assert!(super::startup_error(Ok(json!({"errors": "not a list"}))).is_none());
+        assert_eq!(super::startup_error(Ok(json!({"errors": ["a", 5, "b"]}))).as_deref(), Some("a; b"));
+    }
+
+    /// A 16-bit mono PCM WAV file of `samples` silent samples.
+    fn wav(samples: u32) -> Vec<u8> {
+        let data = samples * 2;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + data).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&48_000u32.to_le_bytes());
+        b.extend_from_slice(&96_000u32.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&data.to_le_bytes());
+        b.resize(b.len() + data as usize, 0);
+        b
+    }
+
+    /// `filmcraft --empty good.wav missing.mov`: the good file came in, `file.import` succeeded
+    /// with an `errors` list, and the missing file was never mentioned.
+    #[test]
+    fn a_launch_import_that_partly_fails_reports_the_files_that_failed() {
+        let dir = std::env::temp_dir().join(format!("filmcraft-startup-partial-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("good.wav");
+        std::fs::write(&good, wav(4800)).unwrap();
+        let missing = dir.join("missing.mov");
+        let paths = vec![good.to_string_lossy().to_string(), missing.to_string_lossy().to_string()];
+        let mut session = filmcraft_engine::Session::default();
+        let result = session.import_startup_media(&paths);
+        let _ = std::fs::remove_dir_all(&dir);
+        let imported = result.as_ref().map(|r| r["items"].as_array().map_or(0, Vec::len)).unwrap_or(0);
+        assert_eq!(imported, 1, "the good file imports: {result:?}");
+        let message = super::startup_error(result).expect("the failed file is reported");
+        assert!(message.contains("missing.mov"), "{message}");
+        assert!(!message.contains("good.wav"), "{message}");
     }
 }
