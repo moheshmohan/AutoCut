@@ -42,7 +42,10 @@ struct Crossing {
 
 impl Driver {
     fn demo() -> Self {
-        let session = demo_session();
+        Self::open(demo_session())
+    }
+
+    fn open(session: filmcraft_engine::Session) -> Self {
         let (tx, rx) = channel();
         let app = FilmcraftApp::new(session).with_control(rx);
         let snapshots = std::env::var_os("FILMCRAFT_UI_SNAPSHOT_DIR").map(std::path::PathBuf::from);
@@ -399,4 +402,39 @@ fn the_cut_is_grabbed_over_the_clips_and_stops_at_the_rolls_limit() {
     assert!(0 < limit.0 && limit < far, "the roll has a limit: {limit:?}");
     drag_cut(&mut d, limit.0 as f64 / moved as f64 * 20.0 + 200.0);
     assert_eq!(cut_of(&mut d), cut1 + limit.0, "stopped at the limit");
+}
+
+/// #6327 (upstream 206fba32c): an iris opens from a point of the picture, so its centre edited in
+/// Effect Controls stays on it: the axis dragged stops at the frame's edge, and the other axis is
+/// left as it is stored.
+#[test]
+fn an_iris_centre_edited_in_effect_controls_stays_on_the_picture() {
+    use filmcraft_engine::project::{EffectKind, vtransition::find_transition};
+    let mut session = demo_session();
+    let seq = std::sync::Arc::make_mut(&mut session.project).sequence_mut(session.state.active_sequence.unwrap()).unwrap();
+    let (width, height) = (f64::from(seq.settings.width), f64::from(seq.settings.height));
+    let tr = seq.video_tracks.iter_mut().flat_map(|t| &mut t.transitions).find(|t| t.from.is_some() && t.to.is_some()).unwrap();
+    let id = tr.id.0;
+    tr.effect = find_transition("iris_round", EffectKind::VideoTransition).unwrap().instance();
+    let mut d = Driver::open(session);
+    d.click(&format!("timeline.transition.{id}"));
+    let point = |d: &mut Driver| d.transition(id).unwrap()["params"]["center"]["Vec2"].clone();
+    let drag_axis = |d: &mut Driver, axis: &str, by: f64| {
+        let (x, y, w, h, _) = d.find(&format!("effectControls.transition.param.center.{axis}")).unwrap_or_else(|| panic!("no centre {axis} field"));
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        d.ok("ui.drag", json!({"from": {"x": cx, "y": cy}, "to": {"x": cx + by, "y": cy}, "steps": 8}));
+        d.frames(3);
+    };
+
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"center": [12, -1]}}));
+    d.frames(3);
+    drag_axis(&mut d, "x", -200.0);
+    assert_eq!(point(&mut d), json!({"x": 0.0, "y": -1.0}), "x stops at the left edge, y is left as it was");
+
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"center": [width - 12.0, height + 5.0]}}));
+    d.frames(3);
+    drag_axis(&mut d, "x", 200.0);
+    assert_eq!(point(&mut d), json!({"x": width, "y": height + 5.0}), "x stops at the right edge");
+    drag_axis(&mut d, "y", 200.0);
+    assert_eq!(point(&mut d), json!({"x": width, "y": height}), "y stops at the bottom edge");
 }

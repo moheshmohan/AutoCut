@@ -166,10 +166,12 @@ pub fn effect_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, id
             ui.end_row();
             row_line(ui);
 
+            // an iris opens from a point of the picture: its centre is kept on it (upstream #6327)
+            let on_picture = x.effect.effect.starts_with("iris_");
             for pd in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
                 let value = x.effect.params.get(pd.id).map_or(&pd.default, |p| &p.value);
                 ui.label(crate::i18n::t(pd.label));
-                if let Some(v) = param_widget(ui, &mut elems, pd.id, &pd.kind, value, (fw, fh)) {
+                if let Some(v) = param_widget(ui, &mut elems, pd.id, &pd.kind, value, (fw, fh), on_picture) {
                     changes.push(v);
                 }
                 ui.end_row();
@@ -469,8 +471,15 @@ fn paint_ruler(p: &egui::Painter, ruler: Rect, view: (Tick, Tick), rate: FrameRa
     }
 }
 
+/// An edited axis of a point kept on the picture: from 0 to the frame's `size` on that axis.
+fn on_frame(v: f64, size: f64) -> f64 {
+    v.max(0.0).min(size.max(0.0))
+}
+
 /// One of a transition's own settings. Returns the change, as `sequence.setTransition` params.
-fn param_widget(ui: &mut egui::Ui, elems: &mut Elems, pid: &str, kind: &ParamKind, value: &ParamValue, frame: (f64, f64)) -> Option<Value> {
+/// `on_picture`: a point's axis that is edited is kept on the picture (an iris's centre); the
+/// other axis is sent as it is stored.
+fn param_widget(ui: &mut egui::Ui, elems: &mut Elems, pid: &str, kind: &ParamKind, value: &ParamValue, frame: (f64, f64), on_picture: bool) -> Option<Value> {
     let eid = format!("effectControls.transition.param.{pid}");
     let drag = |r: &egui::Response| json!({"merge": true, "begin": r.drag_started() || !r.dragged()});
     match (kind, value) {
@@ -539,6 +548,12 @@ fn param_widget(ui: &mut egui::Ui, elems: &mut Elems, pid: &str, kind: &ParamKin
             ui.horizontal(|ui| {
                 let rx = ui.add(crate::widgets::number_drag(&mut px).speed(1.0).prefix("x "));
                 let ry = ui.add(crate::widgets::number_drag(&mut py).speed(1.0).prefix("y "));
+                if on_picture && rx.changed() {
+                    px = on_frame(px, frame.0);
+                }
+                if on_picture && ry.changed() {
+                    py = on_frame(py, frame.1);
+                }
                 elems.push((format!("{eid}.x"), rx.rect, format!("{px}")));
                 elems.push((format!("{eid}.y"), ry.rect, format!("{py}")));
                 for r in [&rx, &ry] {
@@ -632,5 +647,18 @@ mod tests {
     fn durations_read_as_timecode() {
         assert_eq!(timecode(24.0, FrameRate::FPS_24, false), "00:00:01:00");
         assert_eq!(timecode(30.0, FrameRate::FPS_29_97, true), "00;00;01;00");
+    }
+
+    /// #6327: an edited axis of an iris's centre stays between the picture's edges, whatever is
+    /// typed (NaN included) and whatever the frame (a zero or damaged size gives 0).
+    #[test]
+    fn an_edited_axis_stays_on_the_picture() {
+        assert_eq!(on_frame(-20.0, 1920.0), 0.0);
+        assert_eq!(on_frame(99_999.0, 1920.0), 1920.0);
+        assert_eq!(on_frame(640.5, 1920.0), 640.5);
+        assert_eq!(on_frame(f64::NAN, 1080.0), 0.0);
+        assert_eq!(on_frame(f64::INFINITY, 1080.0), 1080.0);
+        assert_eq!(on_frame(5.0, 0.0), 0.0);
+        assert_eq!(on_frame(5.0, f64::NAN), 0.0);
     }
 }
