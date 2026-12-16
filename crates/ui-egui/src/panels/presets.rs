@@ -6,6 +6,7 @@
 //! `savePreset.keyframes.<scale|anchorIn|anchorOut|none>`, `savePreset.ok`, `savePreset.cancel`.
 
 use egui::{Align2, Rect, Sense, pos2, vec2};
+use filmcraft_engine::presets::EffectPreset;
 use serde_json::json;
 
 use crate::FilmcraftApp;
@@ -13,6 +14,19 @@ use crate::icons::{self, Icon};
 use crate::native_dialogs::FileDialog;
 use crate::state::SavePresetDraft;
 use crate::theme::Tokens;
+
+/// What the Presets folder shows for `p`: a built-in preset's name in the interface language, a
+/// user or imported preset's name as it was written, even when it happens to be a catalog entry
+/// (a preset named "Export" showed as "Exporter" in French; upstream cdad0ccd5).
+fn shown_name(p: &EffectPreset) -> &str {
+    if p.builtin { crate::i18n::t(&p.name) } else { &p.name }
+}
+
+/// Its tooltip: the description (else the name), translated only for a built-in preset.
+fn tooltip(p: &EffectPreset) -> &str {
+    let text = if p.description.is_empty() { &p.name } else { &p.description };
+    if p.builtin { crate::i18n::t(text) } else { text }
+}
 
 /// The rows of the Presets folder (inside the Effects panel's scroll area).
 pub fn folder_rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<(String, String)> {
@@ -34,10 +48,9 @@ pub fn folder_rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> O
             Icon::Sparkle,
             if p.builtin { t.text_dim } else { t.accent },
         );
-        ui.painter().text(pos2(x + 12.0, r.center().y), Align2::LEFT_CENTER, crate::i18n::t(&p.name), Tokens::ui(12.0), t.text);
+        ui.painter().text(pos2(x + 12.0, r.center().y), Align2::LEFT_CENTER, shown_name(&p), Tokens::ui(12.0), t.text);
         app.auto.add(&format!("effects.preset.{}", p.name), r, &p.name);
-        let tip = crate::i18n::t(if p.description.is_empty() { &p.name } else { &p.description }).to_string();
-        let resp = resp.on_hover_text(tip);
+        let resp = resp.on_hover_text(tooltip(&p).to_string());
         if resp.drag_started() {
             crate::panels::start_drag_effect(ui, &format!("preset:{}", p.name));
         }
@@ -150,5 +163,35 @@ pub fn save_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
             Ok(_) => app.ui.status = tlf!("Saved preset “{name}”", name = d.name.trim()),
             Err(e) => app.ui.status = e.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{Language, set_current};
+
+    /// Upstream cdad0ccd5: a user or imported preset whose name or description happens to be a
+    /// catalog entry keeps it as written in a translated interface; a built-in preset's are
+    /// translated.
+    #[test]
+    fn user_preset_names_stay_verbatim_in_a_translated_interface() {
+        struct English;
+        impl Drop for English {
+            fn drop(&mut self) {
+                set_current(Language::En);
+            }
+        }
+        let _english = English;
+        set_current(Language::Fr);
+        assert_eq!(crate::i18n::t("Export"), "Exporter", "Export is a French catalog entry");
+        let blur_in = filmcraft_engine::presets::builtin_presets().into_iter().find(|p| p.name == "Blur In").expect("a built-in preset");
+        assert_eq!(shown_name(&blur_in), "Entrée floue");
+        let builtin = EffectPreset { name: "Export".into(), description: String::new(), ..blur_in.clone() };
+        assert_eq!((shown_name(&builtin), tooltip(&builtin)), ("Exporter", "Exporter"));
+        let user = EffectPreset { name: "Export".into(), description: "Export".into(), builtin: false, ..blur_in };
+        assert_eq!((shown_name(&user), tooltip(&user)), ("Export", "Export"));
+        let unnamed = EffectPreset { description: String::new(), ..user };
+        assert_eq!(tooltip(&unnamed), "Export");
     }
 }
