@@ -11,6 +11,12 @@
 //!   sample from the one above and the rest with the selected predictor. Differences are added
 //!   modulo 2^16 (H.1.2.2) and the SSSS = 16 category is 32768 with no extra bits.
 //! - Restart intervals (DRI, RSTn) that span whole lines.
+//! - Category-16 payloads: some 16-bit DNG tiles (YI action cameras) instead follow SSSS = 16 with
+//!   a full signed 16-bit difference. A 16-bit scan whose tables can signal that category and
+//!   that fails, or runs past its entropy data, is decoded again that way, with strict checks
+//!   (every sample from real bits, at most one byte of one-bits before each marker, the restart
+//!   markers in order, EOI at the end, no difference that leaves the sample range); the standard
+//!   reading stands when the retry fails.
 
 use crate::{Error, Result};
 
@@ -137,11 +143,13 @@ struct Bits<'a> {
     n: u32,
     /// The marker that ended the data (after 0xFF), if one was met.
     marker: Option<u8>,
+    /// Zero bits fed in after the marker or the end of the data.
+    overrun: u32,
 }
 
 impl<'a> Bits<'a> {
     fn new(data: &'a [u8], pos: usize) -> Self {
-        Bits { data, pos, acc: 0, n: 0, marker: None }
+        Bits { data, pos, acc: 0, n: 0, marker: None, overrun: 0 }
     }
 
     fn fill(&mut self) {
@@ -181,9 +189,23 @@ impl<'a> Bits<'a> {
                     None => self.marker = Some(0xD9),
                 }
             }
+            if self.marker.is_some() {
+                self.overrun = self.overrun.saturating_add(8);
+            }
             self.acc |= u64::from(byte) << (56 - self.n);
             self.n += 8;
         }
+    }
+
+    /// On a category-16 retry, at a marker: every sample came from real bits, and what is left
+    /// before the marker is at most one byte of one-bits (byte-aligned YI tiles carry eight).
+    fn check_padding(&mut self) -> Result<()> {
+        self.peek(16);
+        let remaining = self.n.checked_sub(self.overrun).ok_or(Error::Malformed("lossless JPEG: truncated difference"))?;
+        if remaining > 8 || self.bits(remaining) != (1u32 << remaining) - 1 {
+            return Err(Error::Malformed("lossless JPEG: invalid entropy padding"));
+        }
+        Ok(())
     }
 
     fn peek(&mut self, k: u32) -> u32 {
@@ -365,7 +387,22 @@ pub fn decode(data: &[u8], max_samples: usize) -> Result<Decoded> {
                 if n.div_ceil(8) > data.len().saturating_sub(pos.saturating_add(len)) {
                     return Err(Error::Truncated);
                 }
-                let samples = scan(data, pos + len, &hufs, width, height, precision, predictor, pt, restart_interval)?;
+                let params = ScanParams { width, height, precision, predictor, pt, restart: restart_interval };
+                let samples = match scan::<false>(data, pos + len, &hufs, &params) {
+                    Ok((samples, false)) => samples,
+                    standard => {
+                        // T.81 Table H.2 gives category 16 no extra bits; some 16-bit DNG tiles
+                        // extend a full 16-bit difference instead. Only a scan that failed or ran
+                        // past its data, and whose tables can signal that category, is tried
+                        // again that way; the standard reading stands when the retry fails.
+                        let eligible =
+                            precision == 16 && pt == 0 && hufs.iter().any(|t| t.values.contains(&16)) && matches!(standard, Ok(_) | Err(Error::Malformed(_)));
+                        match (eligible.then(|| scan::<true>(data, pos + len, &hufs, &params)), standard) {
+                            (Some(Ok((samples, _))), _) | (_, Ok((samples, _))) => samples,
+                            (_, Err(e)) => return Err(e),
+                        }
+                    }
+                };
                 return Ok(Decoded { width, height, components: comps.len(), precision, predictor, samples });
             }
             0xC0..=0xC2 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
@@ -378,9 +415,10 @@ pub fn decode(data: &[u8], max_samples: usize) -> Result<Decoded> {
 }
 
 /// The next difference (F.2.2.1 and H.1.2.2): category and extra bits from the combined table
-/// when they fit, else symbol by symbol.
+/// when they fit, else symbol by symbol. With `RETRY`, category 16 is followed by a signed 16-bit
+/// difference, which must keep the sample predicted as `px` in range.
 #[inline(always)]
-fn difference(bits: &mut Bits, h: &Huffman) -> Result<i32> {
+fn difference<const RETRY: bool>(bits: &mut Bits, h: &Huffman, px: i32) -> Result<i32> {
     let e = h.full.get(bits.peek(FULL_BITS) as usize).copied().unwrap_or(0);
     if e & FULL_VALID != 0 {
         bits.skip(e & 0xFF);
@@ -388,16 +426,44 @@ fn difference(bits: &mut Bits, h: &Huffman) -> Result<i32> {
     }
     Ok(match u32::from(bits.decode(h)?) {
         0 => 0,
-        16 => 32768,
-        s => {
-            let v = bits.bits(s) as i32;
-            if v < (1 << (s - 1)) { v - (1 << s) + 1 } else { v }
+        16 if RETRY => {
+            // an actual signed difference: wrapping an impossible one would turn a damaged
+            // sample into a plausible one
+            let d = extend(bits, 16);
+            u16::try_from(px + d).map_err(|_| Error::Malformed("lossless JPEG: category-16 sample out of range"))?;
+            d
         }
+        16 => 32768,
+        s => extend(bits, s),
     })
 }
 
-/// Decode the entropy-coded data of one scan (H.1.2).
-fn scan(data: &[u8], start: usize, hufs: &[&Huffman], width: usize, height: usize, precision: u8, predictor: u8, pt: u8, restart: usize) -> Result<Vec<u16>> {
+/// The difference of category `s` (1–16) from its `s` extra bits (F.2.2.1).
+#[inline(always)]
+fn extend(bits: &mut Bits, s: u32) -> i32 {
+    let v = bits.bits(s) as i32;
+    if v < (1 << (s - 1)) { v - (1 << s) + 1 } else { v }
+}
+
+/// What one scan needs besides its data and tables.
+struct ScanParams {
+    width: usize,
+    height: usize,
+    precision: u8,
+    predictor: u8,
+    pt: u8,
+    restart: usize,
+}
+
+/// Zero bits a scan may read past its data before it counts as exhausted: the lookahead allowance
+/// of a decoder that reads ahead. Past it, a standard scan has lost alignment and may need the
+/// category-16 retry.
+const OVERRUN_ALLOWANCE: u32 = 64 * 8;
+
+/// Decode the entropy-coded data of one scan (H.1.2), and whether it ran past its data (a
+/// standard scan; a `RETRY` scan fails instead).
+fn scan<const RETRY: bool>(data: &[u8], start: usize, hufs: &[&Huffman], params: &ScanParams) -> Result<(Vec<u16>, bool)> {
+    let ScanParams { width, height, precision, predictor, pt, restart } = *params;
     let nc = hufs.len();
     let row_len = width * nc;
     if restart != 0 && !restart.is_multiple_of(width) {
@@ -408,8 +474,17 @@ fn scan(data: &[u8], start: usize, hufs: &[&Huffman], width: usize, height: usiz
     let mut bits = Bits::new(data, start);
     let initial = 1i32 << (precision - pt - 1);
     let mut line_in_interval = 0usize;
+    let mut next_rst = 0xD0u8;
+    let mut exhausted = false;
     for y in 0..height {
         if line_in_interval == lines_per_interval {
+            if RETRY {
+                bits.check_padding()?;
+                if bits.marker != Some(next_rst) {
+                    return Err(Error::Malformed("lossless JPEG: missing restart marker"));
+                }
+                next_rst = if next_rst == 0xD7 { 0xD0 } else { next_rst + 1 };
+            }
             bits.restart()?;
             line_in_interval = 0;
         }
@@ -417,29 +492,41 @@ fn scan(data: &[u8], start: usize, hufs: &[&Huffman], width: usize, height: usiz
         let cur = cur.get_mut(..row_len).ok_or(Error::TooLarge)?;
         let above = if line_in_interval == 0 { None } else { above.get((y - 1) * row_len..) };
         match predictor {
-            1 => line::<1>(&mut bits, hufs, cur, above, initial)?,
-            2 => line::<2>(&mut bits, hufs, cur, above, initial)?,
-            3 => line::<3>(&mut bits, hufs, cur, above, initial)?,
-            4 => line::<4>(&mut bits, hufs, cur, above, initial)?,
-            5 => line::<5>(&mut bits, hufs, cur, above, initial)?,
-            6 => line::<6>(&mut bits, hufs, cur, above, initial)?,
-            _ => line::<7>(&mut bits, hufs, cur, above, initial)?,
+            1 => line::<1, RETRY>(&mut bits, hufs, cur, above, initial)?,
+            2 => line::<2, RETRY>(&mut bits, hufs, cur, above, initial)?,
+            3 => line::<3, RETRY>(&mut bits, hufs, cur, above, initial)?,
+            4 => line::<4, RETRY>(&mut bits, hufs, cur, above, initial)?,
+            5 => line::<5, RETRY>(&mut bits, hufs, cur, above, initial)?,
+            6 => line::<6, RETRY>(&mut bits, hufs, cur, above, initial)?,
+            _ => line::<7, RETRY>(&mut bits, hufs, cur, above, initial)?,
+        }
+        if bits.overrun > OVERRUN_ALLOWANCE {
+            if RETRY {
+                return Err(Error::Malformed("lossless JPEG: entropy data exhausted"));
+            }
+            exhausted = true;
         }
         line_in_interval += 1;
+    }
+    if RETRY {
+        bits.check_padding()?;
+        if bits.marker != Some(0xD9) {
+            return Err(Error::Malformed("lossless JPEG: missing EOI"));
+        }
     }
     if pt > 0 {
         for s in &mut out {
             *s <<= pt;
         }
     }
-    Ok(out)
+    Ok((out, exhausted))
 }
 
 /// One line of samples (H.1.2.1): the first line of a restart interval (`above` is `None`)
 /// predicts from the left with `initial` for its first sample; other lines predict their first
 /// sample from above and the rest with predictor `P`.
 #[inline(always)]
-fn line<const P: u8>(bits: &mut Bits, hufs: &[&Huffman], cur: &mut [u16], above: Option<&[u16]>, initial: i32) -> Result<()> {
+fn line<const P: u8, const RETRY: bool>(bits: &mut Bits, hufs: &[&Huffman], cur: &mut [u16], above: Option<&[u16]>, initial: i32) -> Result<()> {
     let nc = hufs.len();
     let row_len = cur.len();
     let above = match above {
@@ -447,11 +534,11 @@ fn line<const P: u8>(bits: &mut Bits, hufs: &[&Huffman], cur: &mut [u16], above:
         None => None,
     };
     for (c, h) in hufs.iter().enumerate() {
-        let d = difference(bits, h)?;
         let px = match above {
             Some(a) => i32::from(a[c]),
             None => initial,
         };
+        let d = difference::<RETRY>(bits, h, px)?;
         cur[c] = ((px + d) & 0xFFFF) as u16;
     }
     let mut i = nc;
@@ -459,8 +546,9 @@ fn line<const P: u8>(bits: &mut Bits, hufs: &[&Huffman], cur: &mut [u16], above:
         None => {
             while i < row_len {
                 for h in hufs {
-                    let d = difference(bits, h)?;
-                    cur[i] = ((i32::from(cur[i - nc]) + d) & 0xFFFF) as u16;
+                    let px = i32::from(cur[i - nc]);
+                    let d = difference::<RETRY>(bits, h, px)?;
+                    cur[i] = ((px + d) & 0xFFFF) as u16;
                     i += 1;
                 }
             }
@@ -468,8 +556,8 @@ fn line<const P: u8>(bits: &mut Bits, hufs: &[&Huffman], cur: &mut [u16], above:
         Some(a) => {
             while i < row_len {
                 for h in hufs {
-                    let d = difference(bits, h)?;
                     let px = predict(P, i32::from(cur[i - nc]), i32::from(a[i]), i32::from(a[i - nc]));
+                    let d = difference::<RETRY>(bits, h, px)?;
                     cur[i] = ((px + d) & 0xFFFF) as u16;
                     i += 1;
                 }
@@ -490,5 +578,159 @@ pub fn predict(p: u8, ra: i32, rb: i32, rc: i32) -> i32 {
         5 => ra + ((rb - rc) >> 1),
         6 => rb + ((ra - rc) >> 1),
         _ => (ra + rb) >> 1,
+    }
+}
+
+/// The category-16 retry (craft-libs 282a114d4, bbd1153fd and 6504859bd).
+#[cfg(test)]
+mod category_16_tests {
+    use super::*;
+
+    struct BitWriter {
+        out: Vec<u8>,
+        acc: u64,
+        n: u32,
+    }
+
+    impl BitWriter {
+        fn put(&mut self, v: u32, bits: u32) {
+            if bits == 0 {
+                return;
+            }
+            self.acc = (self.acc << bits) | (u64::from(v) & ((1u64 << bits) - 1));
+            self.n += bits;
+            while self.n >= 8 {
+                let b = (self.acc >> (self.n - 8)) as u8;
+                self.out.push(b);
+                if b == 0xFF {
+                    self.out.push(0);
+                }
+                self.n -= 8;
+            }
+        }
+        fn flush(&mut self) {
+            if self.n > 0 {
+                let pad = 8 - self.n;
+                self.put((1 << pad) - 1, pad);
+            }
+        }
+    }
+
+    /// A hand-built 16-bit SOF3 scan of one line, `width` samples. The two-bit codes 00, 01 and
+    /// 10 are categories 0, 16 and 1.
+    fn category_16_scan(width: u8, fields: &[(u32, u32)]) -> Vec<u8> {
+        let mut out = vec![0xff, 0xd8, 0xff, 0xc3, 0, 11, 16, 0, 1, 0, width, 1, 1, 0x11, 0];
+        out.extend_from_slice(&[0xff, 0xc4, 0, 22, 0, 0, 3]);
+        out.extend([0; 14]);
+        out.extend_from_slice(&[0, 16, 1, 0xff, 0xda, 0, 8, 1, 1, 0, 1, 0, 0]);
+        let mut bits = BitWriter { out, acc: 0, n: 0 };
+        for &(value, len) in fields {
+            bits.put(value, len);
+        }
+        bits.flush();
+        bits.out.extend_from_slice(&[0xff, 0xd9]);
+        bits.out
+    }
+
+    /// Where the entropy-coded data starts (after the scan header).
+    fn entropy_start(j: &[u8]) -> usize {
+        let sos = j.windows(2).position(|b| b == [0xFF, 0xDA]).unwrap();
+        sos + 2 + usize::from(u16::from_be_bytes([j[sos + 2], j[sos + 3]]))
+    }
+
+    #[test]
+    fn category_16_prefers_standard_even_when_payload_would_decode() {
+        let standard = category_16_scan(2, &[(1, 2), (0, 2)]);
+        assert_eq!(decode(&standard, 2).unwrap().samples, [0, 0]);
+        // The 01 prefix of 0x7fff gives another category 16 under T.81. A payload would give [0, 0].
+        let ambiguous = category_16_scan(2, &[(1, 2), (0x7fff, 16), (0, 2)]);
+        assert_eq!(decode(&ambiguous, 2).unwrap().samples, [0, 32768]);
+    }
+
+    /// The samples of a YI-style tile used to fail ("bad Huffman code").
+    #[test]
+    fn category_16_payloads_restore_alignment_and_sign() {
+        // 0, -32768, +65535, 0. Without the payloads, 0x7fff starts with 01 then the invalid code 11.
+        let scan = category_16_scan(4, &[(0, 2), (1, 2), (0x7fff, 16), (1, 2), (0xffff, 16), (0, 2)]);
+        assert_eq!(decode(&scan, 4).unwrap().samples, [32768, 0, 65535, 65535]);
+    }
+
+    #[test]
+    fn category_16_retry_rejects_truncated_payload() {
+        // The invalid prefix 11 triggers a retry, but only six real payload bits precede EOI.
+        let scan = category_16_scan(2, &[(1, 2), (3, 2)]);
+        assert!(decode(&scan, 2).is_err());
+    }
+
+    #[test]
+    fn category_16_retry_checks_padding_at_restarts_and_eoi() {
+        // Two identical three-pixel rows, each starting from the initial predictor.
+        let mut scan = category_16_scan(3, &[(1, 2), (0x7fff, 16), (0, 4)]);
+        scan[8] = 2; // SOF3 height
+        let start = entropy_start(&scan);
+        let second = scan[start..].to_vec();
+        scan.truncate(scan.len() - 2);
+        scan.extend([0xff, 0xd0]);
+        scan.extend(second);
+        scan.splice(2..2, [0xff, 0xdd, 0, 4, 0, 3]);
+        assert_eq!(decode(&scan, 6).unwrap().samples, [0; 6]);
+        // restart markers in order: RST0 becoming RST1 is refused by the retry, and the standard
+        // reading's error stands
+        let mut flipped = scan.clone();
+        let rst = flipped.windows(2).position(|w| w == [0xff, 0xd0]).unwrap();
+        flipped[rst + 1] ^= 1;
+        assert_eq!(decode(&flipped, 6).err(), Some(Error::Malformed("lossless JPEG: bad Huffman code")));
+        let end = scan.len() - 3;
+        scan[end] &= !1;
+        assert!(decode(&scan, 6).is_err());
+    }
+
+    #[test]
+    fn category_16_retry_rejects_extra_bytes_after_partial_padding() {
+        let mut scan = category_16_scan(3, &[(1, 2), (0x7fff, 16), (0, 4)]);
+        // Two fill bits already complete the byte. Another stuffed byte is excess data.
+        let end = scan.len() - 2;
+        scan.splice(end..end, [0xff, 0]);
+        assert!(decode(&scan, 3).is_err());
+    }
+
+    #[test]
+    fn category_16_retry_rejects_impossible_signed_payload() {
+        // Flipping the low bit of 0x7fff changes -32768 to -32769. From the initial predictor
+        // this would produce -1, silently wrapping to 65535.
+        let scan = category_16_scan(3, &[(1, 2), (0x7ffe, 16), (0, 4)]);
+        assert!(decode(&scan, 3).is_err());
+    }
+
+    /// A standard reading that loses alignment runs on into the zero bits past the data instead
+    /// of failing; that also starts the retry.
+    #[test]
+    fn category_16_line_retry_after_entropy_exhaustion() {
+        // Canonical codes 0, 10, 110, 1110 for categories 14, 16, 0, 1.
+        let mut out = vec![0xff, 0xd8, 0xff, 0xc3, 0, 11, 16, 0, 1, 0, 48, 1, 1, 0x11, 0];
+        out.extend([0xff, 0xc4, 0, 23, 0, 1, 1, 1, 1]);
+        out.extend([0; 12]);
+        out.extend([14, 16, 0, 1, 0xff, 0xda, 0, 8, 1, 1, 0, 1, 0, 0]);
+        let mut bits = BitWriter { out, acc: 0, n: 0 };
+        bits.put(1216, 15);
+        bits.put(2, 2);
+        bits.put(47934, 16);
+        for _ in 0..46 {
+            bits.put(6, 3);
+        }
+        bits.flush();
+        bits.out.extend([0xff, 0xd9]);
+        let samples = decode(&bits.out, 48).unwrap().samples;
+        assert_eq!(&samples[..2], &[17601, 65535]);
+        assert!(samples[2..].iter().all(|&s| s == 65535));
+    }
+
+    /// Only a 16-bit scan takes the retry: a 12-bit one fails as before.
+    #[test]
+    fn other_precisions_keep_the_standard_reading() {
+        let mut scan = category_16_scan(3, &[(1, 2), (0x7fff, 16), (0, 4)]);
+        assert_eq!(decode(&scan, 3).unwrap().samples, [0; 3]);
+        scan[6] = 12; // SOF3 precision
+        assert_eq!(decode(&scan, 3).err(), Some(Error::Malformed("lossless JPEG: bad Huffman code")));
     }
 }
