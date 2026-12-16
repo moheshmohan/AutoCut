@@ -673,7 +673,29 @@ pub fn dec3_channels(dec3: &[u8]) -> Option<u32> {
 
 /// Decode (audio object type, sampling frequency, channel configuration) from an AudioSpecificConfig.
 pub fn parse_asc(asc: &[u8]) -> Option<(u8, u32, u8)> {
-    let mut r = BitReader::new(asc);
+    asc_header(&mut BitReader::new(asc))
+}
+
+impl AacConfig {
+    /// Sample frames in one AAC-LC packet: its GASpecificConfig starts with frameLengthFlag (1024
+    /// or 960). 0 (variable) for other object types, which can change the output rate or frame
+    /// size, and for an AudioSpecificConfig that doesn't read.
+    pub(crate) fn lc_frames_per_packet(&self) -> u32 {
+        let mut r = BitReader::new(&self.asc);
+        match asc_header(&mut r) {
+            Some((2, _, _)) => match r.read_bits(1) {
+                Ok(0) => 1024,
+                Ok(_) => 960,
+                Err(_) => 0,
+            },
+            _ => 0,
+        }
+    }
+}
+
+/// The (audio object type, sampling frequency, channel configuration) an AudioSpecificConfig
+/// starts with, leaving `r` after them.
+fn asc_header(r: &mut BitReader<'_>) -> Option<(u8, u32, u8)> {
     let aot = |r: &mut BitReader| -> Option<u8> {
         let t = r.read_bits(5).ok()? as u8;
         if t == 31 { Some(32 + r.read_bits(6).ok()? as u8) } else { Some(t) }
@@ -682,8 +704,8 @@ pub fn parse_asc(asc: &[u8]) -> Option<(u8, u32, u8)> {
         let i = r.read_bits(4).ok()? as usize;
         if i == 15 { r.read_bits(24).ok() } else { AAC_RATES.get(i).copied() }
     };
-    let t = aot(&mut r)?;
-    let sr = rate(&mut r)?;
+    let t = aot(r)?;
+    let sr = rate(r)?;
     let ch = r.read_bits(4).ok()? as u8;
     Some((t, sr, ch))
 }
@@ -1329,6 +1351,36 @@ fn put_descriptor(b: &mut BoxBuf, tag: u8, body: &[u8]) {
     b.bytes(body);
 }
 
+/// AAC in a QuickTime file: set the sound description's packet fields as QuickTime expects them
+/// for MPEG-4 audio (variable-size packets: compression id -2, no bytes per packet) and choose its
+/// version, 1, or 2 when the rate or channels don't fit version 1's fields. A known packet
+/// duration (from a remuxed QuickTime entry) is kept; otherwise it comes from the AAC-LC
+/// configuration.
+fn quicktime_aac(a: &mut AudioParams, c: &AacConfig) -> u16 {
+    let frames = match a.qt_version {
+        1 => a.samples_per_packet,
+        2 => a.const_frames_per_packet,
+        _ => 0,
+    };
+    a.samples_per_packet = if frames == 0 { c.lc_frames_per_packet() } else { frames };
+    a.compression_id = -2;
+    a.bytes_per_packet = 0;
+    a.bytes_per_frame = 0;
+    a.bytes_per_sample = 2;
+    // An ISO entry can't carry a rate from 65536 Hz up in 16.16, and can say stereo for
+    // surround: keep the AAC-LC configuration's own on MP4 -> MOV.
+    if c.object_type == 2 {
+        if c.sample_rate >= 65536 || a.sample_rate == 0.0 {
+            a.sample_rate = f64::from(c.sample_rate);
+        }
+        if c.channels() > 2 {
+            a.channels = c.channels();
+        }
+    }
+    let extended = a.qt_version == 2 || a.channels > 2 || a.sample_rate >= 65536.0;
+    if extended { 2 } else { 1 }
+}
+
 pub(crate) fn esds_payload(oti: u8, asc: &[u8], max_bitrate: u32, avg_bitrate: u32, buffer_size: u32) -> Vec<u8> {
     let mut dcd = BoxBuf::new();
     dcd.u8(oti);
@@ -1597,9 +1649,10 @@ impl SampleEntry {
             b.end(m);
             return Ok(());
         }
-        let a = self.audio.clone().ok_or_else(|| Error::Mux("sample entry has neither video nor audio params".into()))?;
+        let mut a = self.audio.clone().ok_or_else(|| Error::Mux("sample entry has neither video nor audio params".into()))?;
         // Choose the on-disk format and sound description version.
         let (format, version, pcm) = match &self.codec {
+            CodecConfig::Aac(c) if qt => (*b"mp4a", quicktime_aac(&mut a, c), None),
             CodecConfig::Pcm(p) => {
                 if qt {
                     if p.bits == 16 && !p.float {
@@ -1619,7 +1672,6 @@ impl SampleEntry {
         b.zeros(6);
         b.u16(self.data_reference_index);
         if version == 2 {
-            let p = pcm.unwrap_or_default();
             b.u16(2);
             b.u16(0);
             b.u32(0);
@@ -1629,14 +1681,23 @@ impl SampleEntry {
             b.u16(0);
             b.u32(65536);
             b.u32(72);
-            b.f64(p.sample_rate);
-            b.u32(p.channels);
-            b.u32(0x7F00_0000);
-            b.u32(p.bits as u32);
-            let flags = (p.float as u32) | ((p.big_endian as u32) << 1) | (((p.signed && !p.float) as u32) << 2) | 8;
-            b.u32(flags);
-            b.u32(p.bytes_per_frame());
-            b.u32(1);
+            if matches!(self.codec, CodecConfig::Aac(_)) {
+                b.f64(a.sample_rate);
+                b.u32(a.channels);
+                b.u32(0x7F00_0000);
+                b.zeros(12); // no constant bit depth, LPCM flags or constant packet size
+                b.u32(a.samples_per_packet);
+            } else {
+                let p = pcm.unwrap_or_default();
+                b.f64(p.sample_rate);
+                b.u32(p.channels);
+                b.u32(0x7F00_0000);
+                b.u32(p.bits as u32);
+                let flags = (p.float as u32) | ((p.big_endian as u32) << 1) | (((p.signed && !p.float) as u32) << 2) | 8;
+                b.u32(flags);
+                b.u32(p.bytes_per_frame());
+                b.u32(1);
+            }
         } else {
             b.u16(version);
             b.u16(0);
@@ -1665,7 +1726,19 @@ impl SampleEntry {
         }
         match &self.codec {
             CodecConfig::Aac(c) => {
-                b.leaf(b"esds", &esds_payload(0x40, &c.asc, c.max_bitrate, c.avg_bitrate, c.buffer_size));
+                let esds = esds_payload(0x40, &c.asc, c.max_bitrate, c.avg_bitrate, c.buffer_size);
+                if qt {
+                    // QuickTime keeps the descriptor in a `wave` box after `frma`, ended by a
+                    // terminator box
+                    let wave = b.start(b"wave");
+                    b.leaf(b"frma", b"mp4a");
+                    b.leaf(b"mp4a", &[0; 4]);
+                    b.leaf(b"esds", &esds);
+                    b.leaf(&[0; 4], &[]);
+                    b.end(wave);
+                } else {
+                    b.leaf(b"esds", &esds);
+                }
             }
             CodecConfig::Mp3 if format == *b"mp4a" => {
                 b.leaf(b"esds", &esds_payload(0x6B, &[], 0, 0, 0));
@@ -1830,7 +1903,12 @@ mod tests {
             _ => panic!(),
         }
         assert_eq!(roundtrip(&e, false, b"soun"), e);
-        assert_eq!(roundtrip(&e, true, b"soun"), e);
+        // a MOV gets the version 1 sound description QuickTime expects for AAC, with 1024 frames
+        // a packet (craft-libs 76d58b324; it used to be version 0, as in an MP4)
+        let qt = roundtrip(&e, true, b"soun");
+        assert_eq!(qt.codec, e.codec);
+        let a = qt.audio.expect("audio params");
+        assert_eq!((a.qt_version, a.channels, a.sample_rate, a.compression_id, a.samples_per_packet), (1, 2, 44100.0, -2, 1024));
     }
 
     /// QuickTime's `.mp2` entry (what ffmpeg writes for MP2 in MOV) is MPEG audio, as `.mp3` is,

@@ -221,3 +221,76 @@ fn all_empty_samples_roundtrip() {
         assert!(f.tracks[0].samples.iter().all(|s| s.size == 0));
     }
 }
+
+/// The sample description of a one-track AAC file written with `brand`, after checking that the
+/// samples and the AudioSpecificConfig read back (our reader takes the descriptor direct or
+/// wrapped in `wave`).
+fn aac_description(brand: Brand, asc: &[u8], channels: u32, rate: u32) -> Vec<u8> {
+    aac_entry_bytes(brand, SampleEntry::aac(asc.to_vec(), channels, rate), rate, asc)
+}
+
+fn aac_entry_bytes(brand: Brand, entry: SampleEntry, rate: u32, asc: &[u8]) -> Vec<u8> {
+    let mut w = Mp4Writer::new(Cursor::new(Vec::new()), WriterOptions::new(brand)).unwrap();
+    let id = w.add_track(TrackConfig::new(entry, rate)).unwrap();
+    for data in [&[1, 2, 3][..], &[4, 5]] {
+        w.write_sample(id, WriteSample { data, duration: 1024, composition_offset: 0, is_sync: true }).unwrap();
+    }
+    let bytes = w.finish().unwrap().into_inner();
+    let file = open(bytes.as_slice()).unwrap();
+    let track = &file.tracks[0];
+    assert_eq!(track.samples[1].dts, 1024);
+    assert_eq!(file.read_sample(bytes.as_slice(), 0, 1).unwrap(), [4, 5]);
+    let CodecConfig::Aac(config) = &track.entries[0].codec else { panic!("missing AAC") };
+    assert_eq!(config.asc, asc);
+    let start = bytes.windows(4).position(|b| b == b"stsd").unwrap() + 12;
+    let size = u32::from_be_bytes(bytes[start..start + 4].try_into().unwrap()) as usize;
+    bytes[start..start + size].to_vec()
+}
+
+/// AAC in a MOV gets the sound description QuickTime expects: version 1 with compression id -2
+/// and 1024 frames a packet, and the descriptor in a `wave` box after `frma`. MP4 is unchanged
+/// (craft-libs 76d58b324).
+#[test]
+fn quicktime_aac_wraps_the_mp4_descriptor_in_wave() {
+    let mp4 = aac_description(Brand::Mp4, &[0x11, 0x90], 2, 48000);
+    assert_eq!(&mp4[4..8], b"mp4a");
+    assert_eq!(&mp4[16..24], &[0; 8]);
+    assert_eq!(&mp4[24..36], &[0, 2, 0, 16, 0, 0, 0, 0, 0xbb, 0x80, 0, 0]);
+    assert_eq!(&mp4[40..44], b"esds");
+    let mov = aac_description(Brand::Mov, &[0x11, 0x90], 2, 48000);
+    assert_eq!(&mov[16..18], &1u16.to_be_bytes());
+    assert_eq!(&mov[24..36], &[0, 2, 0, 16, 0xff, 0xfe, 0, 0, 0xbb, 0x80, 0, 0]);
+    assert_eq!(&mov[36..52], &[0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+    assert_eq!(&mov[52..56], &((mov.len() - 52) as u32).to_be_bytes());
+    assert_eq!(&mov[56..84], b"wave\0\0\0\x0cfrmamp4a\0\0\0\x0cmp4a\0\0\0\0");
+    assert_eq!(&mov[84..mov.len() - 8], &mp4[36..]);
+    assert_eq!(&mov[mov.len() - 8..], &[0, 0, 0, 8, 0, 0, 0, 0]);
+}
+
+/// A rate from 65536 Hz up or more than two channels take the version 2 sound description.
+#[test]
+fn quicktime_aac_high_rate_and_surround_use_extended_sound_fields() {
+    for (asc, channels, rate) in [([0x10, 0x10], 2u32, 96000), ([0x11, 0xb0], 6, 48000)] {
+        let mov = aac_description(Brand::Mov, &asc, channels, rate);
+        assert_eq!(&mov[16..18], &2u16.to_be_bytes());
+        assert_eq!(&mov[28..30], &(-2i16).to_be_bytes());
+        assert_eq!(&mov[40..48], &f64::from(rate).to_be_bytes());
+        assert_eq!(&mov[48..52], &channels.to_be_bytes());
+        assert_eq!(&mov[56..68], &[0; 12]);
+        assert_eq!(&mov[68..72], &1024u32.to_be_bytes());
+        assert_eq!(&mov[76..80], b"wave");
+    }
+}
+
+/// 960-sample AAC-LC keeps its packet length, and an ISO entry's missing rate and stereo
+/// channel count are taken from the AAC-LC configuration.
+#[test]
+fn quicktime_aac_keeps_short_frames_and_recovers_high_rates_from_iso_entries() {
+    let short = aac_description(Brand::Mov, &[0x11, 0x94], 2, 48000);
+    assert_eq!(&short[36..40], &960u32.to_be_bytes());
+    let asc = [0x10, 0x30]; // AAC-LC, 96 kHz, six channels
+    let entry = SampleEntry::aac(asc.to_vec(), 2, 0);
+    let mov = aac_entry_bytes(Brand::Mov, entry, 96000, &asc);
+    assert_eq!(&mov[40..48], &96000f64.to_be_bytes());
+    assert_eq!(&mov[48..52], &6u32.to_be_bytes());
+}
