@@ -1602,6 +1602,9 @@ impl Exp<'_, '_> {
     /// channels are clamped to 0..1, the range the importer accepts, so a tint a little out of it
     /// still reads back (craft-libs a0405b1ed).
     fn filter_xml(&mut self, e: &EffectInstance, kind: TrackKind) -> String {
+        // the reference's directions, which an instance saved before FilmCraft took them doesn't have
+        let written = crate::reference::as_written(e);
+        let e: &EffectInstance = &written;
         let def = e.def();
         let name = def.map_or(e.effect.as_str(), |d| d.name);
         let r = self.effect(name, &e.effect);

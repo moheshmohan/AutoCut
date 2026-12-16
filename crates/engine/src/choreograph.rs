@@ -730,12 +730,17 @@ fn apply(q: &mut Sequence, plan: &Plan) -> Result<Value> {
                 e.params.insert(t.prop.clone(), filmcraft_project::Param::new(d.default.clone()));
             }
             let effect_id = e.effect.clone();
+            // an effect with a definition hands out only the parameters it declares: a hidden flag
+            // such as `reference_sign` is neither named nor tweened
+            let declared = |k: &str| e.def().is_none_or(|d| d.param(k).is_some());
             let names: Vec<String> = match mask {
                 Some(_) => filmcraft_project::mask::MASK_PARAMS.iter().map(|p| (*p).to_string()).collect(),
-                None => e.params.keys().cloned().collect(),
+                None => e.params.keys().filter(|k| declared(k)).cloned().collect(),
             };
+            let hidden = mask.is_none() && !declared(&t.prop);
             let prm = match mask {
                 Some(m) => e.masks.get_mut(m).and_then(|m| m.param_mut(&t.prop)),
+                None if hidden => None,
                 None => e.params.get_mut(&t.prop),
             }
             .ok_or_else(|| {

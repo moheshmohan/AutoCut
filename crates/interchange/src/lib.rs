@@ -36,6 +36,7 @@ pub mod otio;
 
 mod common;
 mod comp;
+mod reference;
 pub mod wav;
 mod xml;
 

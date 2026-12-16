@@ -613,6 +613,48 @@ mod tests {
         assert_eq!(loaded.project.sequence(seq).unwrap().video_tracks[0].items.len(), 3);
     }
 
+    /// Effects that act like the reference only on new instances (upstream FilmCraft 351ca1073 and
+    /// the series after it): open → save → reopen keeps each instance as it was. One from a project
+    /// saved before the change (no hidden flag) comes back without the flag and with its keyframes,
+    /// so it renders as before; a new instance keeps the flag. No schema step is involved.
+    #[test]
+    fn hidden_reference_flags_survive_save_and_reopen() {
+        use filmcraft_project::{Keyframe, ParamValue, SequenceSettings, TrackKind};
+        use filmcraft_time::{FrameRate, Tick, TimeRange};
+        // (effect, a keyframed parameter, the flag's name as files store it)
+        const FLAGGED: &[(&str, &str, &str)] = &[("vr_projection", "pan", "reference_sign")];
+
+        let mut p = Project::new("Reference flags");
+        let rate = FrameRate::FPS_25;
+        let source = p.new_sequence("Source", SequenceSettings::default(), 1, 1, None);
+        let seq = p.new_sequence("Sequence 01", SequenceSettings::default(), 1, 1, None);
+        let mut clip = p.make_track_item(source, TrackKind::Video, Tick::ZERO, TimeRange::new(Tick::ZERO, rate.tick_of(50)), rate).unwrap();
+        for (effect, param, flag) in FLAGGED {
+            let mut new = filmcraft_project::find_effect(effect).unwrap().instance();
+            new.param_mut(param).unwrap().keyframes =
+                vec![Keyframe::new(Tick::ZERO, ParamValue::Float(0.0)), Keyframe::new(rate.tick_of(25), ParamValue::Float(30.0))];
+            assert_eq!(new.param(flag).map(|p| &p.value), Some(&ParamValue::Bool(true)), "a new {effect} has no `{flag}`");
+            let mut old = new.clone();
+            old.params.remove(*flag);
+            clip.effects.extend([old, new]);
+        }
+        // the clip's own effects (Motion's auto points are NaN, which never compares equal)
+        let flagged = |fx: &[filmcraft_project::EffectInstance]| fx.iter().filter(|e| FLAGGED.iter().any(|f| f.0 == e.effect)).cloned().collect::<Vec<_>>();
+        let effects = flagged(&clip.effects);
+        p.sequence_mut(seq).unwrap().video_tracks[0].items.push(clip);
+
+        let opened = decode(&encode(&p, true)).unwrap();
+        assert!(!opened.migrated());
+        let reopened = decode(&encode(&opened.project, true)).unwrap().project;
+        let after = flagged(&reopened.sequence(seq).unwrap().video_tracks[0].items[0].effects);
+        assert_eq!(after, effects);
+        for (i, (effect, _, flag)) in FLAGGED.iter().enumerate() {
+            let (old, new) = (&after[2 * i], &after[2 * i + 1]);
+            assert!(old.param(flag).is_none(), "the saved {effect} keeps its earlier behaviour");
+            assert_eq!(new.param(flag).map(|p| &p.value), Some(&ParamValue::Bool(true)), "the new {effect} keeps the reference behaviour");
+        }
+    }
+
     #[test]
     fn roundtrip_current() {
         let p = Project::new("Round Trip");

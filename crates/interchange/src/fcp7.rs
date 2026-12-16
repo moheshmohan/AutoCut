@@ -1638,6 +1638,9 @@ impl Exp<'_, '_> {
             self.report.warn(format!("unknown effect \"{}\" was not exported", e.effect));
             return;
         };
+        // the reference's directions, which an instance saved before FilmCraft took them doesn't have
+        let written = crate::reference::as_written(e);
+        let e: &EffectInstance = &written;
         let media = if kind == TrackKind::Video { "video" } else { "audio" };
         self.open_effect(def.name, def.id, def.category.get(1).copied().unwrap_or("Filter"), "filter", media, e.enabled);
         for pd in &def.params {

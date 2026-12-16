@@ -350,3 +350,23 @@ fn reversed_clips_are_refused() {
     let e = s.execute("keyframes.choreograph", json!({"target": {"clip": c}, "tweens": [{"prop": "scale", "to": 150}]})).unwrap_err();
     assert!(e.to_string().contains("reversed"), "{e}");
 }
+
+/// A hidden per-instance flag (`reference_sign` on a new VR Projection) is not a parameter: a tween
+/// can't reach it, the refusal doesn't list it, and the flag stays as it was.
+#[test]
+fn hidden_reference_flags_are_not_tweened() {
+    let mut s = demo();
+    let c = clips(&s)[0];
+    s.execute("effects.apply", json!({"clips": [c], "effect": "vr_projection"})).unwrap();
+    let before = s.project.clone();
+    for to in [json!(false), json!(0), json!(1)] {
+        let e = s
+            .execute("keyframes.choreograph", json!({"target": {"clip": c, "effect": "vr_projection"}, "tweens": [{"prop": "reference_sign", "to": to}]}))
+            .unwrap_err()
+            .to_string();
+        let listed = e.rsplit("(it has ").next().unwrap_or_default();
+        assert!(e.contains("has no `reference_sign`") && listed.contains("pan") && !listed.contains("reference_sign"), "{e}");
+    }
+    assert_eq!(s.project, before, "a refused tween changed the project");
+    assert_eq!(param(&s, c, "vr_projection", "reference_sign").value, filmcraft_project::ParamValue::Bool(true));
+}
