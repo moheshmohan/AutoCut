@@ -71,6 +71,13 @@ fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// The diagnostic for a failed browser call: `op` and the JS error's bounded name
+/// ([`crate::diag::js_failure`]), never its message, which can repeat a file name or path.
+pub fn js_failure(op: &str, e: &wasm_bindgen::JsValue) -> String {
+    let name = js_sys::Reflect::get(e, &"name".into()).ok().and_then(|n| n.as_string());
+    crate::diag::js_failure(op, name.as_deref())
+}
+
 /// Register a browser `File` (or named `Blob`) at an unused virtual path; collisions get numbered names.
 /// Name + size do not identify content: replacing an occupied path changes every project item referencing it.
 pub fn register_blob(name: &str, blob: web_sys::Blob) -> String {
@@ -127,7 +134,13 @@ pub fn blob(path: &str) -> Option<web_sys::Blob> {
         let fs = fs.borrow();
         match fs.entries.get(path)? {
             Entry::Blob { id, .. } => fs.blobs.get(id).cloned(),
-            Entry::Mem(b) => bytes_to_blob(b, "application/octet-stream").ok(),
+            Entry::Mem(b) => match bytes_to_blob(b, "application/octet-stream") {
+                Ok(blob) => Some(blob),
+                Err(e) => {
+                    log::warn!("{}", js_failure("creating a blob from memory", &e));
+                    None
+                }
+            },
         }
     })
 }
@@ -447,7 +460,6 @@ pub fn download(name: &str, data: &[u8]) -> Result<(), wasm_bindgen::JsValue> {
     a.set_download(file_name(name));
     a.style().set_property("display", "none")?;
     let delay = DOWNLOADS.with(|d| d.borrow_mut().reserve(js_sys::Date::now()));
-    let name = name.to_owned();
     wasm_bindgen_futures::spawn_local(async move {
         if delay > 0.0 {
             sleep(delay as i32).await;
@@ -458,7 +470,7 @@ pub fn download(name: &str, data: &[u8]) -> Result<(), wasm_bindgen::JsValue> {
         };
         a.remove();
         if let Err(e) = clicked {
-            log::warn!("download {name}: {e:?}");
+            log::warn!("{}", js_failure("download", &e));
         }
         sleep(60_000).await;
         let _ = web_sys::Url::revoke_object_url(&url);

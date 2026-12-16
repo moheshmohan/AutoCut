@@ -89,7 +89,7 @@ impl Handle {
                     crate::set_info("audioWorklet", serde_json::json!(true));
                 }
                 Err(e) => {
-                    log::warn!("audio worklet unavailable: {e:?}");
+                    log::warn!("{}", crate::fs::js_failure("starting the audio worklet", &e));
                     crate::set_info("audioWorklet", serde_json::json!(false));
                 }
             }

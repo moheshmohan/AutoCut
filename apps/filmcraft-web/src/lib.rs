@@ -20,6 +20,7 @@
 
 pub mod api;
 pub mod audio;
+pub mod diag;
 pub mod download_pacing;
 pub mod fs;
 pub mod import;
@@ -164,7 +165,7 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
                 fs::set_on_data(move || ctx.request_repaint());
                 fs::set_on_write(|path, data| {
                     if let Err(e) = fs::download(path, data) {
-                        log::warn!("download {path}: {e:?}");
+                        log::warn!("{}", fs::js_failure("download", &e));
                     }
                 });
                 webcodecs::install();
@@ -179,7 +180,8 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
                             session.saved_revision = 0;
                             toast = Some(format!("Recovered unsaved changes to {name}"));
                         }
-                        Err(e) => log::warn!("recovery failed: {e}"),
+                        // not the error's text: it names the project's file
+                        Err(_) => log::warn!("opening the recovered project failed"),
                     }
                 } else if demo {
                     let _ = session.execute("file.openDemoProject", json!({}));

@@ -149,7 +149,13 @@ pub async fn probe() {
     let mut ok = Vec::new();
     for (family, codec) in [("avc", "avc1.640028"), ("hevc", "hvc1.1.6.L120.90"), ("vp9", "vp09.00.40.08"), ("av1", "av01.0.08M.08")] {
         let cfg = obj(&[("codec", codec.into()), ("codedWidth", 1920.into()), ("codedHeight", 1080.into())]);
-        let Ok(p) = call(&vd, "isConfigSupported", &[&cfg]).and_then(|p| p.dyn_into::<js_sys::Promise>()) else { continue };
+        let p = match call(&vd, "isConfigSupported", &[&cfg]).and_then(|p| p.dyn_into::<js_sys::Promise>()) {
+            Ok(p) => p,
+            Err(e) => {
+                log::warn!("{}", crate::fs::js_failure(&format!("WebCodecs isConfigSupported({family})"), &e));
+                continue;
+            }
+        };
         if let Ok(r) = JsFuture::from(p).await
             && get(&r, "supported").as_bool() == Some(true)
         {
@@ -227,7 +233,8 @@ pub fn reader_opener(name: &str, head: &[u8], reader: &SharedReader) -> Option<R
         id
     });
     SOURCES.with(|c| c.set(c.get() + 1));
-    log::info!("{name}: video decoded with WebCodecs ({codec})");
+    // the source's number, not the file's name (no user file names in the logs)
+    log::info!("source {id}: video decoded with WebCodecs ({codec})");
     let color = info.video.as_ref().map(|v| v.color).unwrap_or_default();
     let par = info.video.as_ref().map(|v| v.par).unwrap_or((1, 1));
     Some(Ok(Arc::new(WcSource {
@@ -299,8 +306,17 @@ fn to_rgba(frame: &JsValue) -> Option<VideoFrame> {
             canvas.set_width(w);
             canvas.set_height(h);
         }
-        call(ctx, "drawImage", &[frame, &0.into(), &0.into(), &w.into(), &h.into()]).ok()?;
-        let img = ctx.get_image_data(0.0, 0.0, w as f64, h as f64).ok()?;
+        if let Err(e) = call(ctx, "drawImage", &[frame, &0.into(), &0.into(), &w.into(), &h.into()]) {
+            log::debug!("{}", crate::fs::js_failure("WebCodecs frame readback", &e));
+            return None;
+        }
+        let img = match ctx.get_image_data(0.0, 0.0, w as f64, h as f64) {
+            Ok(img) => img,
+            Err(e) => {
+                log::debug!("{}", crate::fs::js_failure("WebCodecs frame pixel read", &e));
+                return None;
+            }
+        };
         Some(VideoFrame::rgba8(w, h, img.data().0))
     })
 }
@@ -348,7 +364,9 @@ impl Session {
                         f
                     }
                 };
-                let _ = call(&frame, "close", &[]);
+                if let Err(e) = call(&frame, "close", &[]) {
+                    log::debug!("{}", crate::fs::js_failure("WebCodecs frame close", &e));
+                }
                 copies.set(copies.get().saturating_sub(1));
                 TRANSFERS.with(|s| {
                     let mut s = s.borrow_mut();
@@ -374,7 +392,7 @@ impl Session {
         });
         let e = errored.clone();
         let on_error = Closure::<dyn FnMut(JsValue)>::new(move |err: JsValue| {
-            log::warn!("WebCodecs decoder error: {err:?}");
+            log::warn!("{}", crate::fs::js_failure("WebCodecs decoding", &err));
             e.set(true);
             crate::repaint();
         });
@@ -422,7 +440,9 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.alive.set(false);
         self.generation.set(self.generation.get().wrapping_add(1));
-        let _ = call(&self.decoder, "close", &[]);
+        if let Err(e) = call(&self.decoder, "close", &[]) {
+            log::warn!("{}", crate::fs::js_failure("WebCodecs decoder close", &e));
+        }
     }
 }
 
@@ -457,7 +477,7 @@ impl WcSource {
                 std::collections::hash_map::Entry::Vacant(v) => match Session::new(&self.config) {
                     Ok(s) => v.insert(s),
                     Err(e) => {
-                        log::warn!("WebCodecs: {e:?}");
+                        log::warn!("{}", crate::fs::js_failure("WebCodecs decoder start", &e));
                         return Drive::Failed;
                     }
                 },
@@ -482,7 +502,9 @@ impl WcSource {
                 }
                 if !s.needs_key || s.next > 0 {
                     s.generation.set(s.generation.get().wrapping_add(1));
-                    let _ = call(&s.decoder, "reset", &[]);
+                    if let Err(e) = call(&s.decoder, "reset", &[]) {
+                        log::debug!("{}", crate::fs::js_failure("WebCodecs decoder reset", &e));
+                    }
                     if s.configure(&self.config).is_err() {
                         return Drive::Failed;
                     }
@@ -606,7 +628,7 @@ impl MediaSource for WcSource {
                 Err(MediaError::Decode("WebCodecs: decoding".into()))
             }
             Drive::Failed => {
-                log::warn!("{}: WebCodecs failed, using FilmCraft's decoder", self.info.name);
+                log::warn!("source {}: WebCodecs failed, using FilmCraft's decoder", self.id);
                 FALLBACKS.with(|f| f.set(f.get() + 1));
                 c.failed = true;
                 drop(c);
