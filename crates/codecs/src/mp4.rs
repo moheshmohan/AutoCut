@@ -630,7 +630,9 @@ impl Mp4Source {
                     }
                 }
                 let result = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data, pk_start.max(0) as u64);
-                st.last_decoded = Some(i);
+                // A failed packet may have advanced the decoder: its position is forgotten, so the
+                // next packet resets and primes it instead of decoding on from a half-consumed state.
+                st.last_decoded = result.is_ok().then_some(i);
                 match result {
                     Ok(samples) => (samples, false),
                     Err(_) => (Vec::new(), true),

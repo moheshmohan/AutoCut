@@ -118,6 +118,9 @@ pub fn opus_packet_samples(data: &[u8]) -> Option<usize> {
 pub struct PacketDecoder {
     inner: Inner,
     pub channels: usize,
+    /// Test hook (see `fail_next_decode`): when set, the next decode fails without touching the
+    /// inner decoder, as a corrupt packet would.
+    fail_next: bool,
 }
 
 impl PacketDecoder {
@@ -128,7 +131,7 @@ impl PacketDecoder {
             p.with_extra_data(x.into_boxed_slice());
         }
         let dec = symphonia::default::get_codecs().make(&p, &DecoderOptions::default()).map_err(|e| CodecError::Unsupported(e.to_string()))?;
-        Ok(Self { inner: Inner::Symphonia(dec), channels: 0 })
+        Ok(Self { inner: Inner::Symphonia(dec), channels: 0, fail_next: false })
     }
     /// AAC: our decoder for AAC-LC and the AAC-LC core of HE-AAC (v1/v2); symphonia for other
     /// object types. `sample_rate` is the stream's output rate: when it is twice the core rate
@@ -136,7 +139,7 @@ impl PacketDecoder {
     pub fn aac(asc: &[u8], sample_rate: u32) -> Result<Self> {
         if let Ok(dec) = filmcraft_aac::Decoder::new(asc) {
             let up = upsamples_core(dec.sample_rate(), sample_rate).then(|| Box::new(Upsample2x::new(dec.channels())));
-            return Ok(Self { inner: Inner::Aac { dec: Box::new(dec), asc: asc.to_vec(), up }, channels: 0 });
+            return Ok(Self { inner: Inner::Aac { dec: Box::new(dec), asc: asc.to_vec(), up }, channels: 0, fail_next: false });
         }
         Self::new(CODEC_TYPE_AAC, sample_rate, Some(asc.to_vec()))
     }
@@ -146,14 +149,14 @@ impl PacketDecoder {
         let dec = filmcraft_opus::Decoder::from_head(head, OPUS_RATE).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?;
         let channels = dec.channels();
         let order = if dec.head().mapping_family == 1 { vorbis_to_wav_order(channels) } else { None };
-        Ok(Self { inner: Inner::Opus { dec: Box::new(dec), order }, channels })
+        Ok(Self { inner: Inner::Opus { dec: Box::new(dec), order }, channels, fail_next: false })
     }
     /// MPEG-1/2 audio layer I, II (our decoder: symphonia rejects the bit rate / mode
     /// combinations ISO/IEC 11172-3 does not allow, such as ffmpeg's default 384 kbit/s mono MP2)
     /// or III (symphonia).
     pub fn mpeg_audio(layer: u8, sample_rate: u32) -> Result<Self> {
         let codec = match layer {
-            1 | 2 => return Ok(Self { inner: Inner::Mpa(Box::default()), channels: 0 }),
+            1 | 2 => return Ok(Self { inner: Inner::Mpa(Box::default()), channels: 0, fail_next: false }),
             _ => CODEC_TYPE_MP3,
         };
         Self::new(codec, sample_rate, None)
@@ -162,11 +165,11 @@ impl PacketDecoder {
     /// `esds` object types 0x69 / 0x6B and QuickTime's `.mp3` / `.mp2` cover layers I–III alike
     /// (ffmpeg stores MP2 as `mp4a` + 0x6B).
     pub fn lazy_mpeg_audio(sample_rate: u32) -> Self {
-        Self { inner: Inner::MpegPending(sample_rate), channels: 0 }
+        Self { inner: Inner::MpegPending(sample_rate), channels: 0, fail_next: false }
     }
     /// AAC configured by [`Self::ensure_aac`] from in-band headers (ADTS, LATM).
     pub fn lazy_aac() -> Self {
-        Self { inner: Inner::AacPending, channels: 0 }
+        Self { inner: Inner::AacPending, channels: 0, fail_next: false }
     }
     /// (Re)configure for the AudioSpecificConfig `asc` unless it is the current one.
     pub fn ensure_aac(&mut self, asc: &[u8]) -> Result<()> {
@@ -181,12 +184,12 @@ impl PacketDecoder {
     }
     /// AC-3 and E-AC-3 (ATSC A/52, Annex E).
     pub fn ac3() -> Result<Self> {
-        Ok(Self { inner: Inner::Ac3(Box::new(filmcraft_ac3::Decoder::new())), channels: 0 })
+        Ok(Self { inner: Inner::Ac3(Box::new(filmcraft_ac3::Decoder::new())), channels: 0, fail_next: false })
     }
     /// An E-AC-3 7.1 track (see [`eac3_programme_7_1`]): eight channels in WAV order, L R C LFE,
     /// Lrs Rrs (back), Ls Rs (side).
     pub fn eac3_7_1() -> Self {
-        Self { inner: Inner::Eac3Programme { programme: Box::default(), core: Box::default(), core_last: false }, channels: 8 }
+        Self { inner: Inner::Eac3Programme { programme: Box::default(), core: Box::default(), core_last: false }, channels: 8, fail_next: false }
     }
     /// Whether this decodes Opus (which needs [`OPUS_PRE_ROLL`] of pre-roll after a seek).
     pub fn is_opus(&self) -> bool {
@@ -205,8 +208,19 @@ impl PacketDecoder {
             other => Err(CodecError::Unsupported(format!("{} audio", other.name()))),
         }
     }
+    /// Test hook: make the next [`decode`](Self::decode) call return an ordinary decode error, as
+    /// a corrupt packet would. The inner decoder is not advanced.
+    #[cfg(test)]
+    pub(crate) fn fail_next_decode(&mut self) {
+        self.fail_next = true;
+    }
+
     /// Decode one packet into planar channels.
     pub fn decode(&mut self, data: &[u8], ts: u64) -> Result<Vec<Vec<f32>>> {
+        if self.fail_next {
+            self.fail_next = false;
+            return Err(CodecError::Decode("injected test failure".into()));
+        }
         if let Inner::MpegPending(rate) = self.inner {
             let layer = mpeg_audio_layer(data).ok_or_else(|| CodecError::Decode("MPEG audio: no frame header".into()))?;
             self.inner = Self::mpeg_audio(layer, rate)?.inner;
@@ -1265,6 +1279,15 @@ pub(crate) fn cache_packet<P: PacketBytes>(packets: &mut HashMap<usize, Arc<P>>,
     }
 }
 
+/// The indices of a `len`-sample read window starting at sample `window_start` that samples
+/// `start..end` cover (empty when they miss it), for silencing a packet that failed to decode in
+/// place. Any positions, however hostile, give a range inside `0..len`.
+pub(crate) fn window_span(start: i64, end: i64, window_start: i64, len: usize) -> std::ops::Range<usize> {
+    let at = |x: i64| usize::try_from((i128::from(x) - i128::from(window_start)).max(0)).unwrap_or(usize::MAX).min(len);
+    let begin = at(start);
+    begin..at(end).max(begin)
+}
+
 /// Most samples (all channels together) a standalone ADTS file decodes into memory: 4 GiB of f32,
 /// about three hours of 48 kHz stereo. Longer files are refused rather than allocated.
 const MAX_ADTS_SAMPLES: usize = 1 << 30;
@@ -1428,6 +1451,20 @@ mod resample_bounds_tests {
         assert!(read_resampled(&src, 48_000, 0, filmcraft_media::MAX_AUDIO_BUFFER_BYTES, 48_000).is_err());
         assert_eq!(read_resampled(&src, 48_000, 0, 24, 48_000).unwrap().channels[0].len(), 24);
         assert!(read_resampled(&src, 48_000, 0, 24, 0).is_err(), "a zero output rate must not divide");
+    }
+
+    /// The span a failed packet silences stays inside the window, whatever the positions.
+    #[test]
+    fn window_span_stays_inside_the_window() {
+        assert_eq!(window_span(10, 20, 0, 100), 10..20);
+        assert_eq!(window_span(10, 20, 15, 100), 0..5, "a packet that started before the window");
+        assert_eq!(window_span(10, 20, 30, 100), 0..0, "a packet that ended before the window");
+        assert_eq!(window_span(90, 200, 0, 100), 90..100);
+        assert_eq!(window_span(20, 10, 0, 100), 20..20, "an end before the start covers nothing");
+        for (start, end, at) in [(i64::MIN, i64::MAX, 0), (i64::MAX, i64::MIN, i64::MIN), (0, i64::MAX, i64::MIN), (i64::MIN, i64::MIN, i64::MAX)] {
+            let span = window_span(start, end, at, 64);
+            assert!(span.start <= span.end && span.end <= 64, "{start} {end} {at}: {span:?}");
+        }
     }
 }
 

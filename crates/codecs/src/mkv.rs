@@ -643,10 +643,13 @@ impl MkvSource {
         }
     }
 
-    /// Decoded packet `i` of audio stream `a` (`ainfo` is its `AudioStreamInfo`; `st` its decoder state).
-    fn audio_packet(&self, a: &MkvAudio, ainfo: &AudioStreamInfo, st: &mut AudioState, i: usize) -> crate::Result<Arc<Vec<Vec<f32>>>> {
+    /// Decoded packet `i` of audio stream `a` (`ainfo` is its `AudioStreamInfo`; `st` its decoder
+    /// state). `None`: the packet failed to decode. It isn't cached, so a later read tries it
+    /// again, and the decoder's position is forgotten: it may have advanced, so the next packet
+    /// resets and primes it instead of decoding on from a half-consumed state.
+    fn audio_packet(&self, a: &MkvAudio, ainfo: &AudioStreamInfo, st: &mut AudioState, i: usize) -> crate::Result<Option<Arc<Vec<Vec<f32>>>>> {
         if let Some(p) = st.packets.get(&i) {
-            return Ok(p.clone());
+            return Ok(Some(p.clone()));
         }
         let ti = a.track;
         let track = self.file.tracks.get(ti).ok_or_else(|| CodecError::Unsupported("no audio track".into()))?;
@@ -685,13 +688,22 @@ impl MkvSource {
                     }
                 }
                 let r = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data, pk_start.max(0) as u64);
-                st.last_decoded = Some(i);
-                r.unwrap_or_default()
+                match r {
+                    Ok(samples) => {
+                        st.last_decoded = Some(i);
+                        samples
+                    }
+                    Err(e) => {
+                        log::debug!("audio packet {i} of track {ti} failed to decode: {e}");
+                        st.last_decoded = None;
+                        return Ok(None);
+                    }
+                }
             }
         };
         let p = Arc::new(decoded);
         crate::audio::cache_packet(&mut st.packets, &mut st.order, &mut st.bytes, i, &p);
-        Ok(p)
+        Ok(Some(p))
     }
 }
 
@@ -786,7 +798,19 @@ impl MediaSource for MkvSource {
             if pk_start >= s0.saturating_add(need_i64) {
                 break;
             }
-            let pk = self.audio_packet(a, ainfo, &mut st, i)?;
+            let Some(pk) = self.audio_packet(a, ainfo, &mut st, i)? else {
+                // A packet that fails to decode is silence in its place (as MP4 plays one), up to
+                // the next packet's start, whichever packet's sound ran into it before.
+                let end = a.starts.get(i + 1).copied().unwrap_or(i64::MAX);
+                let span = crate::audio::window_span(pk_start, end, s0, src.first().map_or(0, Vec::len));
+                for dst in &mut src {
+                    if let Some(span) = dst.get_mut(span.clone()) {
+                        span.fill(0.0);
+                    }
+                }
+                i += 1;
+                continue;
+            };
             for (c, dst) in src.iter_mut().enumerate() {
                 let Some(chan) = pk.get(c.min(pk.len().saturating_sub(1))) else { continue };
                 for (k, v) in chan.iter().enumerate() {
@@ -824,6 +848,45 @@ pub fn reader_opener(name: &str, head: &[u8], reader: &filmcraft_media::SharedRe
 mod multi_audio_tests {
     use filmcraft_matroska::{MkvWriter, MuxOptions, TrackKind, TrackSpec};
     use filmcraft_media::MediaSource;
+
+    /// Upstream #5870 (beecb2bfb, 1f146c059, b3b30c633), adapted: a packet that fails to decode
+    /// after the decoder has made progress plays as silence in its place, as MP4 plays one, rather
+    /// than failing the read. It isn't cached (empty, as it used to be), the decoder's position is
+    /// forgotten, and a later read decodes it again from reset, like a fresh source.
+    #[test]
+    fn a_failed_packet_is_silence_not_cached_and_retries_from_reset() {
+        use std::sync::Arc;
+        let head = b"OpusHead\x01\x01\x00\x00\x80\xbb\x00\x00\x00\x00\x00";
+        let mut data = vec![0xF8];
+        data.extend(filmcraft_testkit::cuts::noise(120, 6).iter().map(|v| (v * 127.0 + 128.0) as u8));
+        let mut track = TrackSpec::new(TrackKind::Audio, "A_OPUS");
+        track.codec_private = head.to_vec();
+        track.audio = Some((48_000.0, 1, None));
+        let mut w = MkvWriter::new(std::io::Cursor::new(Vec::new()), vec![track], MuxOptions::default()).unwrap();
+        for k in 0..2 {
+            w.write_frame(0, k * 20_000_000, true, &data, Some(20_000_000)).unwrap();
+        }
+        let bytes: Arc<[u8]> = w.finish().unwrap().into_inner().into();
+        let src = super::MkvSource::open("fail-once.mkv", bytes.clone()).unwrap();
+        let fresh = super::MkvSource::open("fresh.mkv", bytes).unwrap().audio(960, 480, 48_000).unwrap();
+        assert!(fresh.channels[0].iter().any(|&v| v != 0.0), "packet 1 sounds");
+        // packet 0 decodes first, so the decoder has progress (and a position) to lose
+        src.audio(0, 480, 48_000).unwrap();
+        {
+            let mut st = src.audios[0].state.lock().unwrap();
+            assert_eq!(st.last_decoded, Some(0));
+            st.decoder.as_mut().expect("decoder after packet 0").fail_next_decode();
+        }
+        let failed = src.audio(960, 480, 48_000).expect("a packet that fails to decode doesn't fail the read");
+        assert!(failed.channels.iter().flatten().all(|&v| v == 0.0), "the failed packet is silence in its place");
+        {
+            let st = src.audios[0].state.lock().unwrap();
+            assert!(!st.packets.contains_key(&1), "the failed packet must not be cached");
+            assert_eq!(st.last_decoded, None, "the decoder position must be forgotten for the retry");
+        }
+        let retried = src.audio(960, 480, 48_000).unwrap();
+        assert_eq!(retried.channels, fresh.channels, "the retry decodes from reset state, like a fresh source");
+    }
 
     #[test]
     fn every_audio_track_is_inspected_and_decoded_independently() {
