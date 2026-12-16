@@ -68,6 +68,8 @@ pub fn auto_point(effect: &str, param: &str) -> Option<(f64, f64)> {
         ("checkerboard", "anchor") => (0.0, 0.0),
         ("write_on", "brush") => (0.5, 0.5),
         ("volumetric_rays", "center") => (0.5, 0.25),
+        // new Lens Flares only (#6370): the renderer keeps an unresolved saved centre in the middle
+        ("lens_flare", "center") => (0.3, 0.3),
         _ => return None,
     })
 }
@@ -79,16 +81,18 @@ fn lighting_effects() -> EffectDef {
         ps.push(grp(ch(ids[0], "Light Type", LIGHT_TYPES, if i == 0 { 3 } else { 0 }), g));
         ps.push(grp(col(ids[1], "Light Color", [1.0, 1.0, 1.0, 1.0]), g));
         ps.push(grp(pt(ids[2], "Center", f64::NAN, f64::NAN), g));
-        ps.push(grp(fs(ids[3], "Major Radius", 20.0, (0.0, 100.0), (0.0, 100.0), "", 1), g));
+        // Major Radius, Angle and Intensity (and Surface Material below) start where the
+        // reference's do (#6370); `EffectInstance::missing_value` keeps the earlier ones
+        ps.push(grp(fs(ids[3], "Major Radius", 30.0, (0.0, 100.0), (0.0, 100.0), "", 1), g));
         ps.push(grp(fs(ids[4], "Minor Radius", 20.0, (0.0, 100.0), (0.0, 100.0), "", 1), g));
-        ps.push(grp(ang(ids[5], "Angle", 0.0), g));
-        ps.push(grp(fs(ids[6], "Intensity", 20.0, (-100.0, 100.0), (-100.0, 100.0), "", 1), g));
+        ps.push(grp(ang(ids[5], "Angle", 225.0), g));
+        ps.push(grp(fs(ids[6], "Intensity", 30.0, (-100.0, 100.0), (-100.0, 100.0), "", 1), g));
         ps.push(grp(f(ids[7], "Focus", 50.0, 0.0, 100.0, ""), g));
     }
     ps.push(col("ambient_color", "Ambience Light Color", [1.0, 1.0, 1.0, 1.0]));
     ps.push(fs("ambient", "Ambience Intensity", 20.0, (-100.0, 100.0), (-100.0, 100.0), "", 1));
     ps.push(fs("gloss", "Surface Gloss", 0.0, (-100.0, 100.0), (-100.0, 100.0), "", 1));
-    ps.push(fs("material", "Surface Material", 0.0, (-100.0, 100.0), (-100.0, 100.0), "", 1));
+    ps.push(fs("material", "Surface Material", 45.0, (-100.0, 100.0), (-100.0, 100.0), "", 1));
     ps.push(fs("exposure", "Exposure", 0.0, (-100.0, 100.0), (-100.0, 100.0), "", 1));
     ps.push(fs("bump_height", "Bump Height", 0.0, (-100.0, 100.0), (-100.0, 100.0), "", 1));
     ps.push(b("white_high", "White Is High", true));
@@ -610,7 +614,7 @@ pub(super) fn defs() -> Vec<EffectDef> {
             vec![
                 ang("angle", "Stroke Angle", 135.0),
                 fs("size", "Brush Size", 2.0, (0.0, 5.0), (0.0, 5.0), "", 1),
-                fs("length", "Stroke Length", 10.0, (0.0, 40.0), (0.0, 40.0), "", 0),
+                fs("length", "Stroke Length", 5.0, (0.0, 40.0), (0.0, 40.0), "", 0),
                 fs("density", "Stroke Density", 1.0, (0.0, 2.0), (0.0, 2.0), "", 2),
                 fs("randomness", "Stroke Randomness", 1.0, (0.0, 2.0), (0.0, 2.0), "", 2),
                 ch("surface", "Paint Surface", &["Paint On Original Image", "Paint On Transparent", "Paint On White", "Paint On Black"], 0),
@@ -1352,6 +1356,15 @@ mod tests {
         assert_eq!((v("upper_left").x, v("upper_left").y), (0.0, 0.0));
         assert_eq!((v("lower_right").x, v("lower_right").y), (1920.0, 1080.0));
         assert_eq!((v("upper_right").x, v("upper_right").y), (1920.0, 0.0));
+    }
+
+    /// New Lens Flares start at 30 % of the frame (upstream FilmCraft 1342ac31a, #6370).
+    #[test]
+    fn lens_flare_centre_resolves_to_three_tenths_of_the_frame() {
+        let mut e = find_effect("lens_flare").unwrap().instance();
+        crate::resolve_auto_points(&mut e, (1920, 1080), (1920, 1080));
+        let c = e.param("center").unwrap().value.as_vec2().unwrap();
+        assert_eq!((c.x, c.y), (576.0, 324.0));
     }
 
     /// #6260: Gaussian Blur (Legacy) keys typed above 3000 keep distinct values. A command clamps a

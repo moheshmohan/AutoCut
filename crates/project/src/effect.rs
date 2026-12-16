@@ -206,6 +206,19 @@ impl EffectInstance {
             ("fft_filter", "interp") if !self.uses_linear_fft_hz() => &ParamValue::Choice(1),
             // Lens Distortion saved before #6510 left the uncovered corners transparent
             ("lens_distortion", "fill_alpha") => &ParamValue::Bool(false),
+            // Camera Blur and Edge Feather started at 0 before #6374; a saved instance without the field keeps that
+            ("camera_blur", "percent") => &ParamValue::Float(0.0),
+            ("edge_feather", "amount") => &ParamValue::Float(0.0),
+            // Lighting Effects lights started at Major Radius 20, Angle 0° and Intensity 20, and the
+            // surface at Material 0, before #6370; an instance without the field keeps that
+            ("lighting_effects", "material") => &ParamValue::Float(0.0),
+            ("lighting_effects", id) if LIGHT_IDS.iter().any(|l| l[3] == id || l[6] == id) => &ParamValue::Float(20.0),
+            ("lighting_effects", id) if LIGHT_IDS.iter().any(|l| l[5] == id) => &ParamValue::Float(0.0),
+            // Strobe Light started at 0.05 s every 0.5 s and Brush Strokes at length 10 before #6371;
+            // an instance or preset without the field keeps that (AutoCut's guard; upstream has none)
+            ("strobe", "duration") => &ParamValue::Float(0.05),
+            ("strobe", "period") => &ParamValue::Float(0.5),
+            ("brush_strokes", "length") => &ParamValue::Float(10.0),
             // Burn Alpha burned orange before #6369; a saved transition without the colour keeps it
             ("burn_alpha", "burn_color") => &ParamValue::Color([1.0, 0.45, 0.1, 1.0]),
             // Flicker sampled every frame and showed only the shot its pattern chose before #6293
@@ -597,7 +610,7 @@ fn build_effects() -> Vec<EffectDef> {
                 fs("threshold", "Threshold", 0.0, (0.0, 255.0), (0.0, 255.0), "", 0),
             ],
         ),
-        video("camera_blur", "Camera Blur", vfx::LEGACY, vec![f("percent", "Percent Blur", 0.0, 0.0, 100.0, "")]),
+        video("camera_blur", "Camera Blur", vfx::LEGACY, vec![f("percent", "Percent Blur", 25.0, 0.0, 100.0, "")]),
         video("black_white", "Black & White", IMAGE_CONTROL, vec![]),
         video(
             "color_pass",
@@ -677,8 +690,8 @@ fn build_effects() -> Vec<EffectDef> {
             vec![
                 col("color", "Strobe Color", [1.0, 1.0, 1.0, 1.0]),
                 f("blend", "Blend With Original", 0.0, 0.0, 100.0, "%"),
-                fs("duration", "Strobe Duration (secs)", 0.05, (0.0, 30.0), (0.0, 1.0), "", 2),
-                fs("period", "Strobe Period (secs)", 0.5, (0.0, 30.0), (0.0, 2.0), "", 2),
+                fs("duration", "Strobe Duration (secs)", 0.5, (0.0, 30.0), (0.0, 1.0), "", 2),
+                fs("period", "Strobe Period (secs)", 1.0, (0.0, 30.0), (0.0, 2.0), "", 2),
             ],
         ),
         video(
@@ -703,7 +716,7 @@ fn build_effects() -> Vec<EffectDef> {
         ),
         video("horizontal_flip", "Horizontal Flip", TRANSFORM, vec![]),
         video("vertical_flip", "Vertical Flip", TRANSFORM, vec![]),
-        video("edge_feather", "Edge Feather", vfx::LEGACY, vec![fs("amount", "Amount", 0.0, (0.0, 100.0), (0.0, 100.0), "", 0)]),
+        video("edge_feather", "Edge Feather", vfx::LEGACY, vec![fs("amount", "Amount", 4.0, (0.0, 100.0), (0.0, 100.0), "", 0)]),
         video(
             "transform",
             "Transform",
@@ -988,6 +1001,32 @@ pub fn intrinsic_audio() -> Vec<EffectInstance> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #6370 (upstream FilmCraft 1a156b430): new Lighting Effects lights start at the reference's
+    /// size, angle and intensity, but an instance that lacks those fields (a hand-written project or
+    /// preset) keeps the earlier values. So do Camera Blur, Edge Feather (62d0018ef), Strobe Light and
+    /// Brush Strokes.
+    #[test]
+    fn effects_without_the_fields_keep_the_earlier_defaults() {
+        let t = filmcraft_time::Tick::ZERO;
+        for (effect, id, old) in [
+            ("lighting_effects", "l1_major", 20.0),
+            ("lighting_effects", "l2_intensity", 20.0),
+            ("lighting_effects", "l3_angle", 0.0),
+            ("lighting_effects", "material", 0.0),
+            ("camera_blur", "percent", 0.0),
+            ("edge_feather", "amount", 0.0),
+            ("strobe", "duration", 0.05),
+            ("strobe", "period", 0.5),
+            ("brush_strokes", "length", 10.0),
+        ] {
+            let fresh = find_effect(effect).unwrap().instance();
+            let mut sparse = fresh.clone();
+            assert!(sparse.params.remove(id).is_some(), "{effect}.{id}");
+            assert_ne!(fresh.f64_at(id, t), old, "{effect}.{id}: a new instance starts elsewhere");
+            assert_eq!(sparse.f64_at(id, t), old, "{effect}.{id}: a missing field keeps the earlier value");
+        }
+    }
 
     #[test]
     fn unique_ids_and_defaults() {

@@ -633,6 +633,48 @@ fn lens_distortion_strong_pincushion_folds_like_the_reference() {
     }
 }
 
+/// New Lens Flares start at (0.3, 0.3) of the frame (upstream FilmCraft 1342ac31a, #6370); a saved
+/// instance whose centre is still unresolved keeps rendering at the frame centre.
+#[test]
+fn unresolved_lens_flare_centre_keeps_the_frame_centre() {
+    let (w, h) = (40usize, 24usize);
+    let base = Image::filled(w, h, [0.0, 0.0, 0.0, 1.0]);
+    let at = |x: f64, y: f64| {
+        let mut e = inst("lens_flare");
+        set(&mut e, "center", ParamValue::Vec2(Vec2::new(x, y)));
+        run("lens_flare", &e, &base, &cx())
+    };
+    let unresolved = run("lens_flare", &inst("lens_flare"), &base, &cx());
+    assert!(max_diff(&unresolved, &at(w as f64 / 2.0, h as f64 / 2.0)) < 1e-5, "unresolved centre renders at the frame centre");
+    assert!(max_diff(&unresolved, &at(0.3 * w as f64, 0.3 * h as f64)) > 0.01, "and not at the new default");
+}
+
+/// New Camera Blurs start at 25 and Edge Feathers at 4 (upstream FilmCraft 993a0c152, 62d0018ef,
+/// #6374), so applying one changes the picture; an instance saved without the field renders as the
+/// 0 it was then. Strobe Light and Brush Strokes saved without their changed fields render as
+/// before too.
+#[test]
+fn saved_effects_without_the_field_keep_their_old_default() {
+    let img = picture(48, 32);
+    for (id, k) in [("camera_blur", "percent"), ("edge_feather", "amount")] {
+        let mut saved = inst(id);
+        saved.params.remove(k);
+        let mut zero = inst(id);
+        setf(&mut zero, k, 0.0);
+        let fresh = inst(id);
+        assert_eq!(run(id, &saved, &img, &cx()), run(id, &zero, &img, &cx()), "{id}: a saved instance without `{k}` renders as 0");
+        assert!(max_diff(&run(id, &fresh, &img, &cx()), &img) > 1e-3, "{id}: a new instance changes the picture");
+    }
+    for (id, k, old) in [("strobe", "duration", 0.05), ("strobe", "period", 0.5), ("brush_strokes", "length", 10.0)] {
+        let mut saved = inst(id);
+        saved.params.remove(k);
+        let mut before = inst(id);
+        setf(&mut before, k, old);
+        let at = FxCtx { t: Tick::from_seconds_f64(0.3), seconds: 0.3, ..cx() };
+        assert_eq!(run(id, &saved, &img, &at), run(id, &before, &img, &at), "{id}: a saved instance without `{k}` renders as {old}");
+    }
+}
+
 #[test]
 fn track_matte_uses_the_other_tracks_alpha_and_luma() {
     struct Env(Image);
