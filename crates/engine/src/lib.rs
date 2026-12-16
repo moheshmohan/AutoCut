@@ -579,6 +579,15 @@ pub struct EditorState {
     /// Timeline clipboard (serialized track items with their relative track index).
     #[serde(skip)]
     pub clipboard: Vec<(TrackKind, usize, filmcraft_project::TrackItem)>,
+    /// Goes up with every copy or cut that replaces the clipboard, so a window can tell that one
+    /// came while it was open (Paste Attributes).
+    #[serde(skip)]
+    pub clipboard_copies: u64,
+    /// The Paste Attributes parameters kept for the clips on the clipboard ("Don't show until
+    /// next copy"): the next pastes from the menu use them without asking. Copying or cutting
+    /// forgets them (upstream FilmCraft 6ed8e4daa).
+    #[serde(skip)]
+    pub attribute_choice: Option<serde_json::Value>,
     pub default_video_transition: String,
     pub default_audio_transition: String,
     /// Selected edit points (trim mode).

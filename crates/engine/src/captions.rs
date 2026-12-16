@@ -401,6 +401,9 @@ pub fn copy(s: &mut Session) -> usize {
     s.state.clipboard.clear();
     s.state.clipboard_markers.clear();
     s.state.clipboard_transitions.clear();
+    // the copied clips are gone, and Paste Attributes' choice for them with them
+    s.state.clipboard_copies = s.state.clipboard_copies.wrapping_add(1);
+    s.state.attribute_choice = None;
     s.state.caption_clipboard.len()
 }
 

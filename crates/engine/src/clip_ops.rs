@@ -85,7 +85,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "Paste Attributes…",
             &["Edit"],
             Some("Cmd+Alt+V"),
-            r#"{"clips":[id]?,"motion":bool=true,"opacity":bool=true,"timeRemapping":bool=true,"volume":bool=true,"channelVolume":bool=true,"panner":bool=true,"effects":bool|[effectId]=true,"scaleTimes":bool=true,"keepTimes":bool=false}"#,
+            r#"{"clips":[id]?,"motion":bool|[paramId]=true,"opacity":bool|[paramId|"masks"]=true,"timeRemapping":bool=true,"volume":bool=true,"channelVolume":bool=true,"panner":bool=true,"effects":bool|[effectId]=true,"label":bool=false,"markers":bool=false,"scaleTimes":bool=true,"keepTimes":bool=false}"#,
             can_paste_attributes,
             paste_attributes,
         ),
@@ -94,7 +94,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "Remove Attributes…",
             &["Edit"],
             None,
-            r#"{"clips":[id]?,"motion":bool=true,"opacity":bool=true,"timeRemapping":bool=true,"volume":bool=true,"channelVolume":bool=true,"panner":bool=true,"effects":bool|[effectId]=true}"#,
+            r#"{"clips":[id]?,"motion":bool|[paramId]=true,"opacity":bool|[paramId|"masks"]=true,"timeRemapping":bool=true,"volume":bool=true,"channelVolume":bool=true,"panner":bool=true,"effects":bool|[effectId]=true,"markers":bool=false}"#,
             has_selection,
             remove_attributes,
         ),
@@ -613,18 +613,24 @@ fn remove_items(p: &mut Project, ids: &[ItemId]) {
     }
 }
 
-/// Keyframe times of an effect instance shifted / scaled from clip `from` to clip `to` (media time).
-fn retime_effect(e: &mut filmcraft_project::EffectInstance, from: &TrackItem, to: &TrackItem, scale: bool) {
+/// Where a media time of `from` falls in `to`: at the same distance from the clip's start, or with
+/// `scale` at the same part of its length.
+fn retimed(from: &TrackItem, to: &TrackItem, scale: bool) -> impl Fn(Tick) -> Tick {
     let (f0, f1) = (from.source_in, from.source_out());
     let (t0, t1) = (to.source_in, to.source_out());
-    let map = |k: Tick| -> Tick {
+    move |k: Tick| -> Tick {
         if scale && f1 > f0 {
             let r = (k - f0).0 as f64 / (f1 - f0).0 as f64;
             t0 + Tick((r * (t1 - t0).0 as f64).round() as i64)
         } else {
             t0 + (k - f0)
         }
-    };
+    }
+}
+
+/// Keyframe times of an effect instance shifted / scaled from clip `from` to clip `to` (media time).
+fn retime_effect(e: &mut filmcraft_project::EffectInstance, from: &TrackItem, to: &TrackItem, scale: bool) {
+    let map = retimed(from, to, scale);
     for p in e.params.values_mut() {
         for k in &mut p.keyframes {
             k.time = map(k.time);
@@ -1030,15 +1036,31 @@ fn consolidate_duplicates(s: &mut Session, _: &Value) -> Result<Value> {
     Ok(json!({"removed": remap.keys().map(|i| i.0).collect::<Vec<_>>(), "kept": remap.values().map(|i| i.0).collect::<BTreeSet<_>>()}))
 }
 
-/// Which attributes a Paste / Remove Attributes call touches.
-struct AttrSel {
-    intrinsic: Vec<&'static str>,
-    /// None = every standard effect; Some(ids) = those effects (Some(empty) = none).
-    effects: Option<Vec<String>>,
+/// The part of a fixed effect (Motion, Opacity…) a Paste / Remove Attributes call touches.
+enum Part {
+    Whole,
+    /// These parameters; [`MASKS`] names the effect's masks.
+    Params(Vec<String>),
 }
 
-fn attr_sel(p: &Value) -> AttrSel {
-    let on = |k: &str| bool_p(p, k).unwrap_or(true);
+/// The name of an effect's masks in a list of its parameters.
+const MASKS: &str = "masks";
+
+/// Which attributes a Paste / Remove Attributes call touches.
+struct AttrSel {
+    intrinsic: Vec<(&'static filmcraft_project::EffectDef, Part)>,
+    /// None = every standard effect; Some(ids) = those effects (Some(empty) = none).
+    effects: Option<Vec<String>>,
+    label: bool,
+    markers: bool,
+}
+
+/// What `command` is asked to touch. Each fixed effect is `true` (all of it, the default), `false`
+/// (none of it) or a list of its parameters (`masks`: its masks); a parameter the effect does not
+/// have is refused, so a misspelt one never leaves the clips as they were without a word. The
+/// label and the markers are touched only when asked for (upstream FilmCraft 6ed8e4daa), so a call
+/// without them does what it always did.
+fn attr_sel(command: &str, p: &Value) -> Result<AttrSel> {
     let mut intrinsic = Vec::new();
     for (k, id) in [
         ("motion", "motion"),
@@ -1048,8 +1070,19 @@ fn attr_sel(p: &Value) -> AttrSel {
         ("channelVolume", "channel_volume"),
         ("panner", "panner"),
     ] {
-        if on(k) {
-            intrinsic.push(id);
+        let Some(def) = filmcraft_project::find_effect(id) else { continue };
+        match p.get(k) {
+            Some(Value::Bool(false)) => {}
+            Some(Value::Array(ids)) => {
+                let mut params = Vec::new();
+                for v in ids {
+                    let param =
+                        v.as_str().filter(|x| *x == MASKS || def.param(x).is_some()).ok_or_else(|| bad(command, format!("{k} has no parameter {v}")))?;
+                    params.push(param.to_string());
+                }
+                intrinsic.push((def, Part::Params(params)));
+            }
+            _ => intrinsic.push((def, Part::Whole)),
         }
     }
     let effects = match p.get("effects") {
@@ -1057,7 +1090,52 @@ fn attr_sel(p: &Value) -> AttrSel {
         Some(Value::Array(a)) => Some(a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()),
         _ => None,
     };
-    AttrSel { intrinsic, effects }
+    let on = |k: &str| bool_p(p, k).unwrap_or(false);
+    Ok(AttrSel { intrinsic, effects, label: on("label"), markers: on("markers") })
+}
+
+/// Put `part` of `from` into the clip's effect of the same kind. A clip without that effect gets
+/// it as `fresh` first when only a part is put in.
+fn put_attributes(it: &mut TrackItem, from: filmcraft_project::EffectInstance, part: &Part, fresh: impl FnOnce() -> filmcraft_project::EffectInstance) {
+    let at = it.effects.iter().position(|x| x.effect == from.effect);
+    let Part::Params(ids) = part else {
+        match at.and_then(|i| it.effects.get_mut(i)) {
+            Some(slot) => *slot = from,
+            None => it.effects.push(from),
+        }
+        return;
+    };
+    if ids.is_empty() {
+        return;
+    }
+    let at = at.unwrap_or_else(|| {
+        it.effects.push(fresh());
+        it.effects.len() - 1
+    });
+    let Some(slot) = it.effects.get_mut(at) else { return };
+    for id in ids {
+        if id == MASKS {
+            slot.masks = from.masks.clone();
+        } else if let Some(param) = from.params.get(id) {
+            slot.params.insert(id.clone(), param.clone());
+        }
+    }
+}
+
+/// The frame size of the active sequence and the picture size of each of `clips`, for fixed
+/// effects at their defaults.
+fn clip_sizes(s: &Session, clips: &[ClipId]) -> Result<((u32, u32), BTreeMap<ClipId, (u32, u32)>)> {
+    let seq = s.active_sequence().ok_or(EngineError::NoSequence)?;
+    let frame = (seq.settings.width, seq.settings.height);
+    let size = |c: &ClipId| seq.find_item(*c).map(|(_, i)| (*c, filmcraft_render::clip_size(&s.project, i).unwrap_or(frame)));
+    Ok((frame, clips.iter().filter_map(size).collect()))
+}
+
+/// A fixed effect at its defaults on a clip of picture size `source`.
+fn fresh_effect(def: &filmcraft_project::EffectDef, frame: (u32, u32), source: (u32, u32)) -> filmcraft_project::EffectInstance {
+    let mut fresh = def.instance();
+    filmcraft_project::resolve_auto_points(&mut fresh, frame, source);
+    fresh
 }
 
 /// Whether Paste / Remove Attributes copies or removes this effect: an effect added to the clip,
@@ -1070,12 +1148,14 @@ fn wants_effect(sel: &AttrSel, e: &filmcraft_project::EffectInstance) -> bool {
     sel.effects.as_ref().is_none_or(|ids| ids.contains(&e.effect))
 }
 
-/// `edit.pasteAttributes`: the copied clip's attributes onto `clips` (default the selection). Its
-/// keyframes keep their place in the clip (`scaleTimes`: stretched to the target's length); with
-/// `keepTimes` they keep their media times instead — the same moments of the same media, as a
-/// redaction's masks must when a clip's privacy blur goes onto another clip of the same footage.
+/// `edit.pasteAttributes`: the copied clip's attributes onto `clips` (default the selection), all
+/// of them as one undo step. Its keyframes keep their place in the clip (`scaleTimes`: stretched
+/// to the target's length); with `keepTimes` they keep their media times instead — the same
+/// moments of the same media, as a redaction's masks must when a clip's privacy blur goes onto
+/// another clip of the same footage. Motion and Opacity also take single parameters (and
+/// Opacity its `masks`); `label` and `markers` paste the copied clip's label colour and markers.
 fn paste_attributes(s: &mut Session, p: &Value) -> Result<Value> {
-    let sel = attr_sel(p);
+    let sel = attr_sel("edit.pasteAttributes", p)?;
     let scale = bool_p(p, "scaleTimes").unwrap_or(true);
     let keep = bool_p(p, "keepTimes").unwrap_or(false);
     let retime = |e: &mut filmcraft_project::EffectInstance, from: &TrackItem, to: &TrackItem, scale: bool| {
@@ -1086,7 +1166,8 @@ fn paste_attributes(s: &mut Session, p: &Value) -> Result<Value> {
     let src_v = s.state.clipboard.iter().find(|c| c.0 == TrackKind::Video).map(|c| c.2.clone());
     let src_a = s.state.clipboard.iter().find(|c| c.0 == TrackKind::Audio).map(|c| c.2.clone());
     let targets = with_links(s, &clips_p(s, p));
-    let n = s.edit_sequence("Paste Attributes", |q, _, _| {
+    let (frame, sizes) = clip_sizes(s, &targets)?;
+    let n = s.edit_sequence("Paste Attributes", |q, ctx, _| {
         let mut n = 0;
         for c in &targets {
             let Some((tid, _)) = q.find_item(*c) else { continue };
@@ -1094,19 +1175,35 @@ fn paste_attributes(s: &mut Session, p: &Value) -> Result<Value> {
             let Some(src) = (if kind == TrackKind::Video { src_v.as_ref() } else { src_a.as_ref() }) else { continue };
             let Some((_, dst)) = q.find_item_mut(*c) else { continue };
             let before = dst.clone();
-            for id in &sel.intrinsic {
-                let Some(e) = src.effect(id) else { continue };
+            for (def, part) in &sel.intrinsic {
+                let Some(e) = src.effect(def.id) else { continue };
                 let mut e = e.clone();
                 retime(&mut e, src, &before, scale);
-                match dst.effects.iter_mut().find(|x| x.effect == *id) {
-                    Some(slot) => *slot = e,
-                    None => dst.effects.push(e),
-                }
+                put_attributes(dst, e, part, || fresh_effect(def, frame, sizes.get(c).copied().unwrap_or(frame)));
             }
             for e in src.effects.iter().filter(|e| is_attribute_effect(e) && wants_effect(&sel, e)) {
                 let mut e = e.clone();
                 retime(&mut e, src, &before, scale);
                 dst.effects.push(e);
+            }
+            if sel.label {
+                dst.label = src.label;
+                dst.custom_label_color = src.custom_label_color;
+            }
+            if sel.markers {
+                let map = retimed(src, &before, scale);
+                let at = |t: Tick| if keep { t } else { map(t) };
+                // what the clip has already, so a second paste does not double them; markers at
+                // one place that differ in anything are all pasted (upstream FilmCraft 9477aeb47)
+                let had = dst.markers.clone();
+                for m in &src.markers {
+                    let start = at(m.start);
+                    let pasted = filmcraft_project::Marker { start, duration: at(m.start + m.duration) - start, ..m.clone() };
+                    if !had.iter().any(|x| filmcraft_project::Marker { id: pasted.id, ..x.clone() } == pasted) {
+                        dst.markers.push(filmcraft_project::Marker { id: filmcraft_project::MarkerId(ctx.alloc()), ..pasted });
+                    }
+                }
+                dst.markers.sort_by_key(|m| m.start);
             }
             if *dst != before {
                 n += 1;
@@ -1117,29 +1214,29 @@ fn paste_attributes(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"clips": n}))
 }
 
+/// `edit.removeAttributes`: the chosen attributes of `clips` (default the selection) back to
+/// their defaults (fixed effects, or single Motion / Opacity parameters and Opacity's masks), the
+/// chosen effects removed, and with `markers` the clips' markers.
 fn remove_attributes(s: &mut Session, p: &Value) -> Result<Value> {
-    let sel = attr_sel(p);
+    let sel = attr_sel("edit.removeAttributes", p)?;
     // clips that are named must be readable: an unreadable name never strips the selection
     let targets = with_links(s, &target_clips_p(s, p, "edit.removeAttributes")?.unwrap_or_else(|| s.state.selection.clone()));
-    let seq = s.active_sequence().ok_or(EngineError::NoSequence)?;
-    let frame = (seq.settings.width, seq.settings.height);
-    let sizes: BTreeMap<ClipId, (u32, u32)> =
-        targets.iter().filter_map(|c| seq.find_item(*c).map(|(_, i)| (*c, filmcraft_render::clip_size(&s.project, i).unwrap_or(frame)))).collect();
+    let (frame, sizes) = clip_sizes(s, &targets)?;
     let n = s.edit_sequence("Remove Attributes", |q, _, _| {
         let mut n = 0;
         for c in &targets {
             let Some((_, it)) = q.find_item_mut(*c) else { continue };
             let before = it.clone();
-            for id in &sel.intrinsic {
-                if let Some(slot) = it.effects.iter_mut().find(|x| x.effect == *id)
-                    && let Some(def) = slot.def()
-                {
-                    let mut fresh = def.instance();
-                    filmcraft_project::resolve_auto_points(&mut fresh, frame, sizes.get(c).copied().unwrap_or(frame));
-                    *slot = fresh;
+            for (def, part) in &sel.intrinsic {
+                if it.effect(def.id).is_some() {
+                    let fresh = fresh_effect(def, frame, sizes.get(c).copied().unwrap_or(frame));
+                    put_attributes(it, fresh.clone(), part, || fresh);
                 }
             }
             it.effects.retain(|e| !(is_attribute_effect(e) && wants_effect(&sel, e)));
+            if sel.markers {
+                it.markers.clear();
+            }
             if *it != before {
                 n += 1;
             }
