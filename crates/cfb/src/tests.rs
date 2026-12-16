@@ -526,3 +526,78 @@ fn child_lookup_uses_a_sorted_index() {
     let cf = CompoundFile::open(&b).unwrap();
     assert_eq!(cf.read_path("cc").unwrap(), b"aa");
 }
+
+/// The last FAT entry of the chain from `start`: the one holding `ENDOFCHAIN`.
+fn chain_end_at(b: &[u8], start: u32) -> usize {
+    let mut s = start;
+    loop {
+        let at = fat_entry_at(b, s as usize);
+        let next = u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        if next == ENDOFCHAIN {
+            return at;
+        }
+        s = next;
+    }
+}
+
+/// Many writers end a chain with `FREESECT` instead of `ENDOFCHAIN`; any value above
+/// `MAXREGSECT` ends it, so the directory and a stream so ended read (craft-libs 9c3f48a56).
+/// They used to be refused ("chain runs into a free sector").
+#[test]
+fn chains_terminated_by_freesect_are_readable() {
+    let small = pattern(100, 1);
+    let big = pattern(5000, 2);
+    let mut w = Writer::new(Version::V3);
+    w.stream(Writer::ROOT, "s", small.clone()).unwrap();
+    w.stream(Writer::ROOT, "big", big.clone()).unwrap();
+    let mut b = w.finish();
+    let first_dir = u32::from_le_bytes(b[48..52].try_into().unwrap());
+    let big_start = u32::from_le_bytes(b[dir_at(&b, 2) + 116..][..4].try_into().unwrap());
+    for (start, end) in [(first_dir, FREESECT), (big_start, FREESECT), (big_start, DIFSECT)] {
+        let at = chain_end_at(&b, start);
+        put_u32(&mut b, at, end);
+        let cf = CompoundFile::open(&b).unwrap();
+        assert_eq!(cf.read_path("s").unwrap(), small);
+        assert_eq!(cf.read_path("big").unwrap(), big);
+        assert_eq!(cf.validate_root_chain(), Ok(()));
+        put_u32(&mut b, at, ENDOFCHAIN);
+    }
+    // a stream whose chain ends before its size is still refused
+    let second = u32::from_le_bytes(b[fat_entry_at(&b, big_start as usize)..][..4].try_into().unwrap());
+    let at = fat_entry_at(&b, second as usize);
+    put_u32(&mut b, at, FREESECT);
+    invalid_containing(CompoundFile::open(&b).unwrap().read_path("big"), "stream is truncated");
+}
+
+/// With reserved values ending chains, the strict root check still refuses a nonempty root
+/// that starts at one, and a root chain shorter than the root's size (craft-libs a327094d3).
+#[test]
+fn strict_root_validation_rejects_a_root_starting_at_or_cut_by_freesect() {
+    let data = pattern(100, 1);
+    let mut w = Writer::new(Version::V3);
+    w.stream(Writer::ROOT, "small", data).unwrap();
+    let mut b = w.finish();
+    let root = dir_at(&b, 0);
+    put_u32(&mut b, root + 116, FREESECT);
+    let cf = CompoundFile::open(&b).unwrap();
+    assert_eq!(cf.validate_root_chain(), Err(Error::Invalid("nonempty root mini stream has no sector chain".into())));
+
+    // a mini stream of two sectors whose chain ends after the first
+    let data = pattern(300, 1);
+    let mut w = Writer::new(Version::V3);
+    w.stream(Writer::ROOT, "A", data.clone()).unwrap();
+    w.stream(Writer::ROOT, "B", data).unwrap();
+    let mut b = w.finish();
+    let root = dir_at(&b, 0);
+    let start = u32::from_le_bytes(b[root + 116..root + 120].try_into().unwrap());
+    let size = u32::from_le_bytes(b[root + 120..root + 124].try_into().unwrap());
+    assert!(512 < size && size <= 1024, "the mini stream needs more than one sector: {size}");
+    let at = fat_entry_at(&b, start as usize);
+    put_u32(&mut b, at, FREESECT);
+    // `open` reads the mini stream to the root's size, so it refuses the file already; the strict
+    // check refuses it on its own too
+    match CompoundFile::open(&b) {
+        Err(e) => assert_eq!(e, Error::Invalid("stream is truncated".into())),
+        Ok(cf) => assert!(cf.validate_root_chain().is_err()),
+    }
+}

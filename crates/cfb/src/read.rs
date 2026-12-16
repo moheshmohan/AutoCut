@@ -1,6 +1,6 @@
 //! Reading compound files ([MS-CFB] §2.2–2.6).
 
-use crate::{ENDOFCHAIN, Error, FREESECT, MAX_STREAM_SIZE, MAXREGSECT, MINI_SECTOR_SIZE, NOSTREAM, Result, SIGNATURE, compare_names};
+use crate::{Error, MAX_STREAM_SIZE, MAXREGSECT, MINI_SECTOR_SIZE, NOSTREAM, Result, SIGNATURE, compare_names};
 
 /// Directory entry object type (§2.6.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,10 +199,12 @@ impl<'a> CompoundFile<'a> {
         let want = want.unwrap_or(usize::MAX);
         let mut ids = Vec::new();
         let mut s = start;
-        while s != ENDOFCHAIN && ids.len() < want {
-            if s > MAXREGSECT {
-                return Err(invalid(format!("bad sector {s:#x} in a chain")));
-            }
+        // Any value above `MAXREGSECT` (`ENDOFCHAIN`, `FREESECT`, `FATSECT`, `DIFSECT` or a
+        // reserved one) ends the chain: many writers end a chain with `FREESECT` instead of
+        // `ENDOFCHAIN`, and the reference reader stops at any such value. A value that big is
+        // never a sector, so it never goes into `ids`; a stream read with its size finds a chain
+        // that ends too early ("stream is truncated").
+        while s <= MAXREGSECT && ids.len() < want {
             if ids.len() >= max_steps {
                 return Err(invalid(format!("sector chain loops: more than {max_steps} sectors in a {}-byte file", self.data.len())));
             }
@@ -211,9 +213,6 @@ impl<'a> CompoundFile<'a> {
                 break;
             }
             s = *self.fat.get(s as usize).ok_or_else(|| invalid(format!("sector {s} has no FAT entry")))?;
-            if s == FREESECT {
-                return Err(invalid("chain runs into a free sector"));
-            }
         }
         if let Some(dup) = repeated(&ids) {
             return Err(invalid(format!("sector chain loops: sector {dup} is visited twice")));
@@ -317,15 +316,20 @@ impl<'a> CompoundFile<'a> {
     }
 
     /// Reject a loop or a bad link anywhere in the root's mini stream sector chain, also past the
-    /// root entry's declared size (`open` reads only that far, so it never follows such a loop).
-    /// Opening stays tolerant; callers that want the strict check (AAF) call this.
+    /// root entry's declared size (`open` reads only that far, so it never follows such a loop), a
+    /// root that starts past the last regular sector, and a chain shorter than the root's size
+    /// (a chain may end at any value above `MAXREGSECT`). Opening stays tolerant; callers that
+    /// want the strict check (AAF) call this.
     pub fn validate_root_chain(&self) -> Result<()> {
         let root = self.root();
         if root.size > 0 {
-            if root.start == ENDOFCHAIN {
+            if root.start > MAXREGSECT {
                 return Err(invalid("nonempty root mini stream has no sector chain"));
             }
-            self.chain_ids(root.start, None)?;
+            let ids = self.chain_ids(root.start, None)?;
+            if (ids.len() as u64).saturating_mul(self.sector_size as u64) < root.size {
+                return Err(invalid("root mini stream chain is shorter than its size"));
+            }
         }
         Ok(())
     }
