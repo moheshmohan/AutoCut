@@ -743,6 +743,9 @@ pub struct TimelinePrefs {
     pub add_tracks_automatically: bool,
     /// Files dropped onto the Timeline are placed directly on it.
     pub drop_import_to_timeline: bool,
+    /// Raise quiet sources' Timeline waveforms towards full scale (by at most +12 dB). Off: the
+    /// waveforms show the sources' own levels (upstream #6155).
+    pub boost_quiet_waveforms: bool,
 }
 
 impl Default for TimelinePrefs {
@@ -770,6 +773,7 @@ impl Default for TimelinePrefs {
             restore_open_sequences: true,
             add_tracks_automatically: true,
             drop_import_to_timeline: true,
+            boost_quiet_waveforms: false,
         }
     }
 }
@@ -1362,6 +1366,7 @@ static CATEGORIES: &[Category] = &[
             b("timeline.restoreOpenSequences", "Restore open sequences when opening projects", true),
             b("timeline.addTracksAutomatically", "Add tracks automatically when editing source clips onto the Timeline", false),
             b("timeline.dropImportToTimeline", "Place files dropped onto the Timeline directly on the Timeline", true),
+            b("timeline.boostQuietWaveforms", "Boost quiet audio waveforms", true),
         ],
     },
     Category {

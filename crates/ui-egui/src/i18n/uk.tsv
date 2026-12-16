@@ -1338,3 +1338,4 @@ speech emotion	Calm	Спокійно
 speech emotion	Dramatic	Драматично
 sampling	Temperature	Температура
 speech	Language	Мова
+	Boost quiet audio waveforms	Підсилювати тихі осцилограми аудіо

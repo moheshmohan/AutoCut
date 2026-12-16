@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use filmcraft_engine::media_pool::AudioOrigin;
 use filmcraft_engine::sequence_tools::{DuplicateFrames, duplicate_frames};
 use filmcraft_project::{ClipId, ItemId, MarkerId, Sequence, TrackId, TrackItem, TrackKind};
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick, TimeDisplay, TimeRange, format_time};
@@ -68,6 +69,9 @@ pub struct TlState {
     snap_x: Option<f32>,
     pub peaks: Arc<Mutex<HashMap<PeakKey, Arc<Vec<(f32, f32)>>>>>,
     peaks_pending: Arc<Mutex<Vec<PeakKey>>>,
+    /// What the waveform jobs left besides the peaks: see [`PeakJobs`]. Locked before `peaks`
+    /// and `seq_peak_keys` when held together.
+    peak_jobs: Arc<Mutex<PeakJobs>>,
     /// Nested sequences have waveforms too, of their mix. Unlike media a sequence changes: this is
     /// the content key (see [`sequence_audio_key`]) the cached peaks of each sequence were made
     /// from, and the key worked out for the session revision last seen.
@@ -134,12 +138,27 @@ impl TlState {
     pub fn reset_media_caches(&mut self) {
         self.peaks = Default::default();
         self.peaks_pending = Default::default();
+        self.peak_jobs = Default::default();
         self.seq_peak_keys = Default::default();
         self.seq_keys_seen.clear();
         self.peak_max.clear();
         self.duplicates = None;
         self.duplicates_pending = None;
         self.duplicates_done = Default::default();
+    }
+
+    /// Forget `item`'s waveform peaks and what its scans left (Clip ▸ Audio Options ▸ Generate
+    /// Audio Waveform): a scan that failed is tried again, and a job still running drops what it
+    /// makes; the next frame starts a new one.
+    pub(crate) fn forget_peaks(&mut self, item: ItemId) {
+        {
+            let mut jobs = self.peak_jobs.lock().unwrap_or_else(|e| e.into_inner());
+            jobs.forget(item);
+            self.peaks.lock().unwrap_or_else(|e| e.into_inner()).retain(|(it, _), _| *it != item);
+            self.seq_peak_keys.lock().unwrap_or_else(|e| e.into_inner()).remove(&item);
+        }
+        self.seq_keys_seen.remove(&item);
+        self.peak_max.retain(|(it, _), _| *it != item);
     }
 }
 
@@ -1164,7 +1183,7 @@ fn draw_waveform(app: &mut FilmcraftApp, p: &egui::Painter, body: Rect, it: &Tra
             v
         }
     };
-    let gain = waveform_display_gain(peak, it.gain_db);
+    let gain = waveform_display_gain(peak, it.gain_db, app.session.prefs.timeline.boost_quiet_waveforms);
     let dynamic = app.ui.extras.dynamic_waveforms;
     let mut mesh = egui::Mesh::default();
     let dur_px = body.width().max(1.0);
@@ -1181,14 +1200,7 @@ fn draw_waveform(app: &mut FilmcraftApp, p: &egui::Painter, body: Rect, it: &Tra
         }
         // as in Premiere, the waveform shows the clip's Volume
         m *= super::timeline_volume::gain_at(it, t0);
-        // View ▸ Dynamic Audio Waveforms (default): logarithmic scale, −48 dB → 0, 0 dB → full;
-        // off: linear amplitude
-        let h = if dynamic {
-            let db = 20.0 * (m * gain).max(1e-5).log10();
-            ((db + 48.0) / 48.0).clamp(0.0, 1.0) * area.height()
-        } else {
-            (m * gain).clamp(0.0, 1.0) * area.height()
-        };
+        let h = waveform_height_fraction(m * gain, dynamic) * area.height();
         if h > 0.3 {
             mesh.add_colored_rect(Rect::from_min_max(pos2(x as f32, area.max.y - h), pos2(x as f32 + 1.0, area.max.y)), col);
         }
@@ -1202,13 +1214,27 @@ fn draw_waveform(app: &mut FilmcraftApp, p: &egui::Painter, body: Rect, it: &Tra
     }
 }
 
-/// Display gain for a clip's waveform: clip gain, plus normalisation of the source to full scale
-/// so quiet recordings stay readable, but by at most +12 dB, so a near-silent track (room tone at
-/// −50 dBFS, a silent film's empty audio stream) does not look like a loud one.
-fn waveform_display_gain(source_peak: f32, clip_gain_db: f64) -> f32 {
+/// Display gain for a clip's waveform: the clip's gain, so the waveform shows the source's own
+/// level (upstream #6155: a quiet recording looks quiet). With `boost_quiet` (the Timeline
+/// preference `boostQuietWaveforms`, off by default) a quiet source is raised towards full scale
+/// as well, by at most +12 dB, so a near-silent track (room tone at −50 dBFS, a silent film's
+/// empty audio stream) does not look like a loud one; a source peaking above full scale (float
+/// audio) is never drawn smaller for it.
+fn waveform_display_gain(source_peak: f32, clip_gain_db: f64, boost_quiet: bool) -> f32 {
     const MAX_BOOST: f32 = 3.981_072; // +12 dB
-    let boost = (1.0 / source_peak.max(1e-9)).min(MAX_BOOST);
+    let boost = if boost_quiet { (1.0 / source_peak.max(1e-9)).clamp(1.0, MAX_BOOST) } else { 1.0 };
     filmcraft_render::audio::db_to_gain(clip_gain_db) * boost
+}
+
+/// The part of the waveform area a column at `level` fills. View ▸ Dynamic Audio Waveforms
+/// (`dynamic`, the default): a logarithmic scale, −48 dB empty to 0 dB full; off: linear.
+fn waveform_height_fraction(level: f32, dynamic: bool) -> f32 {
+    if dynamic {
+        let db = 20.0 * level.max(1e-5).log10();
+        ((db + 48.0) / 48.0).clamp(0.0, 1.0)
+    } else {
+        level.clamp(0.0, 1.0)
+    }
 }
 
 /// A key that changes when the sound of sequence `item` does: its audio segments (clips,
@@ -1225,7 +1251,9 @@ fn sequence_audio_key(project: &filmcraft_project::Project, item: ItemId) -> u64
 
 /// Waveform peaks of a nested sequence's mix, in the same form as a media item's (min, max per
 /// 256 samples at 48 kHz). They are mixed in the background, and again whenever the sequence's
-/// sound changes; until the new ones are ready the old ones stay on show.
+/// sound changes; until the new ones are ready the old ones stay on show. A mix that fails (or
+/// panics) is not tried again for the same sound, which started a thread every frame (upstream
+/// b729f3fee): only once the sound changes, or on Generate Audio Waveform.
 fn request_sequence_peaks(app: &mut FilmcraftApp, item: ItemId) -> Option<Arc<Vec<(f32, f32)>>> {
     let revision = app.session.revision;
     let key = match app.tl.seq_keys_seen.get(&item) {
@@ -1242,6 +1270,13 @@ fn request_sequence_peaks(app: &mut FilmcraftApp, item: ItemId) -> Option<Arc<Ve
     if current && have.is_some() {
         return have;
     }
+    let epoch = {
+        let jobs = app.tl.peak_jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if jobs.seq_failed.get(&item) == Some(&key) {
+            return have;
+        }
+        jobs.epoch(item)
+    };
     {
         let mut pend = app.tl.peaks_pending.lock().unwrap_or_else(|e| e.into_inner());
         if pend.contains(&pkey) {
@@ -1249,7 +1284,7 @@ fn request_sequence_peaks(app: &mut FilmcraftApp, item: ItemId) -> Option<Arc<Ve
         }
         pend.push(pkey);
     }
-    let (peaks, keys, pending) = (app.tl.peaks.clone(), app.tl.seq_peak_keys.clone(), app.tl.peaks_pending.clone());
+    let (peaks, keys, pending, jobs) = (app.tl.peaks.clone(), app.tl.seq_peak_keys.clone(), app.tl.peaks_pending.clone(), app.tl.peak_jobs.clone());
     let project = app.session.project.clone();
     let provider = app.session.media.provider(project.clone(), app.session.services.clone());
     let run = move || {
@@ -1265,17 +1300,46 @@ fn request_sequence_peaks(app: &mut FilmcraftApp, item: ItemId) -> Option<Arc<Ve
                 buf.channels.into_iter().next()
             })
         }));
-        if let Ok(Some(out)) = mixed {
-            peaks.lock().unwrap_or_else(|e| e.into_inner()).insert(pkey, Arc::new(out));
-            keys.lock().unwrap_or_else(|e| e.into_inner()).insert(item, key);
+        {
+            let mut jobs = jobs.lock().unwrap_or_else(|e| e.into_inner());
+            // forgotten since (Generate Audio Waveform): what it made is not what was asked for
+            if jobs.epoch(item) == epoch {
+                match mixed {
+                    Ok(Some(out)) => {
+                        peaks.lock().unwrap_or_else(|e| e.into_inner()).insert(pkey, Arc::new(out));
+                        keys.lock().unwrap_or_else(|e| e.into_inner()).insert(item, key);
+                        jobs.seq_failed.remove(&item);
+                    }
+                    _ => {
+                        jobs.seq_failed.insert(item, key);
+                    }
+                }
+            }
         }
         pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|i| *i != pkey);
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(run);
-    #[cfg(target_arch = "wasm32")]
-    run();
+    start_job(run);
     have
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The Timeline jobs started from this thread: tests count them (a settled scan starts none).
+    static JOBS_STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Starts a background job of the Timeline (waveform peaks) on a thread of its own.
+#[cfg(not(target_arch = "wasm32"))]
+fn start_job(run: impl FnOnce() + Send + 'static) {
+    #[cfg(test)]
+    JOBS_STARTED.with(|n| n.set(n.get() + 1));
+    std::thread::spawn(run);
+}
+
+/// Without threads (the web build) the job runs now.
+#[cfg(target_arch = "wasm32")]
+fn start_job(run: impl FnOnce()) {
+    run();
 }
 
 /// Allocation limits for file-derived waveform durations.
@@ -1315,14 +1379,36 @@ fn grid_peaks(sr: u32, samples: i64, mut read: impl FnMut(i64, usize) -> Option<
     Some(out)
 }
 
-/// Min/max peaks (one per 256 samples at 48 kHz) of audio stream `stream` of `src`, `dur` long.
-fn source_peaks(src: &dyn filmcraft_media::MediaSource, stream: usize, dur: Tick) -> Vec<(f32, f32)> {
+/// How a waveform scan of a media source ended (upstream e953a3029, ea9415fc0, a3469ab1d).
+#[derive(Debug)]
+enum ScanResult {
+    /// The whole waveform.
+    Made(Vec<(f32, f32)>),
+    /// A read was put off because the media's data is still loading (`filmcraft_media::pending`,
+    /// the web build): try again once it has arrived, going on from `next` (the first sample not
+    /// read) with the peaks made before it. Nothing is settled, nothing shown.
+    Retry { peaks: Vec<(f32, f32)>, next: usize },
+    /// A read failed for good (a missing stream, a damaged packet). The peaks made so far are a
+    /// beginning, never cached as the waveform.
+    Failed,
+}
+
+/// Min/max peaks (one per 256 samples at 48 kHz) of audio stream `stream` of `src`, `dur` long,
+/// going on from `resume` (the next sample to read and the peaks made before it) after a scan
+/// was put off. A read that fails no longer ends the scan with what it had as if that were all of
+/// it: a read error part-way through a file cached its beginning as the whole waveform. A "still
+/// loading" mark left on this thread by an earlier read is cleared first, so only this scan's own
+/// reads make it a retry; a mark it sets is left for the caller.
+fn source_peaks(src: &dyn filmcraft_media::MediaSource, stream: usize, dur: Tick, resume: Option<(usize, Vec<(f32, f32)>)>) -> ScanResult {
+    let _ = filmcraft_media::pending::take();
     let sr = 48_000u32;
     // clamp in i64 before narrowing, and saturate so the limit itself fits a 32-bit usize
     let total = dur.to_units_floor(sr as i64).max(0).min(MAX_PEAKS.saturating_mul(256) as i64) as usize;
-    let mut out = Vec::with_capacity((total / 256 + 1).min(INITIAL_PEAKS));
+    let (mut s, mut out) = match resume {
+        Some((next, peaks)) if next <= total => (next, peaks),
+        _ => (0, Vec::with_capacity((total / 256 + 1).min(INITIAL_PEAKS))),
+    };
     let chunk = 48_000 * 4;
-    let mut s = 0usize;
     while s < total {
         let n = chunk.min(total - s);
         match src.audio_stream(stream, s as i64, n, sr) {
@@ -1333,44 +1419,146 @@ fn source_peaks(src: &dyn filmcraft_media::MediaSource, stream: usize, dur: Tick
                     out.push((lo, hi));
                 }
             }
-            Err(_) => break,
+            Err(_) if filmcraft_media::pending::is_set() => return ScanResult::Retry { peaks: out, next: s },
+            Err(_) => return ScanResult::Failed,
         }
         s += n;
     }
-    out
+    ScanResult::Made(out)
 }
 
-/// Waveform peaks of audio stream `stream` of `item` (a clip's `audio_stream`).
+/// What the waveform jobs leave besides the peaks themselves (upstream #5870: e953a3029,
+/// b729f3fee, ea9415fc0, a3469ab1d, 916d571e4, 620899f6e, 3f3080fcc).
+#[derive(Default)]
+struct PeakJobs {
+    /// The origin each cached media peak list was read from: it shows only while the item's sound
+    /// still comes from there, not after a relink, Replace Footage or a proxy switch.
+    read_from: HashMap<PeakKey, AudioOrigin>,
+    /// Media scans that failed for good, with the origin they failed on: not started again every
+    /// frame, only on Generate Audio Waveform or once the item's sound comes from elsewhere.
+    failed: HashMap<PeakKey, AudioOrigin>,
+    /// Media scans put off while their data loads (web): the origin, the next sample and the
+    /// peaks so far, never shown. The next try goes on from there if the origin is the same, so a
+    /// relink never splices the old file's beginning onto the new one.
+    partial: HashMap<PeakKey, (AudioOrigin, usize, Vec<(f32, f32)>)>,
+    /// Nested sequences whose mix failed, with the sound key ([`sequence_audio_key`]) it failed for.
+    seq_failed: HashMap<ItemId, u64>,
+    /// How many times each item's peaks were forgotten: a job started before drops what it made.
+    forgotten: HashMap<ItemId, u64>,
+}
+
+impl PeakJobs {
+    /// What a job for `item` started now carries, to find out at its end whether the item was
+    /// forgotten meanwhile.
+    fn epoch(&self, item: ItemId) -> u64 {
+        self.forgotten.get(&item).copied().unwrap_or(0)
+    }
+
+    /// Forget what the jobs of `item` left (Generate Audio Waveform).
+    fn forget(&mut self, item: ItemId) {
+        let n = self.forgotten.entry(item).or_insert(0);
+        *n = n.wrapping_add(1);
+        self.read_from.retain(|k, _| k.0 != item);
+        self.failed.retain(|k, _| k.0 != item);
+        self.partial.retain(|k, _| k.0 != item);
+        self.seq_failed.remove(&item);
+    }
+
+    /// The cached peaks of `key`, if they were read from `origin`.
+    fn shown(&self, peaks: &HashMap<PeakKey, Arc<Vec<(f32, f32)>>>, key: PeakKey, origin: &AudioOrigin) -> Option<Arc<Vec<(f32, f32)>>> {
+        peaks.get(&key).filter(|_| self.read_from.get(&key) == Some(origin)).cloned()
+    }
+
+    /// Whether a scan of `key` failed on `origin`: it is not started again.
+    fn settled(&self, key: PeakKey, origin: &AudioOrigin) -> bool {
+        self.failed.get(&key) == Some(origin)
+    }
+
+    /// Where a put-off scan of `key` on `origin` goes on from (not one put off on another origin).
+    fn resume(&self, key: PeakKey, origin: &AudioOrigin) -> Option<(usize, Vec<(f32, f32)>)> {
+        self.partial.get(&key).filter(|(o, _, _)| o == origin).map(|(_, next, made)| (*next, made.clone()))
+    }
+
+    /// Take what a scan of `key` on `origin` ended with: a whole waveform goes on show (and clears
+    /// any failure or progress); a put-off scan keeps its progress, settling nothing; a failure
+    /// settles the key for that origin and drops any progress.
+    fn take(&mut self, peaks: &mut HashMap<PeakKey, Arc<Vec<(f32, f32)>>>, key: PeakKey, origin: AudioOrigin, outcome: ScanResult) {
+        match outcome {
+            ScanResult::Made(list) => {
+                self.failed.remove(&key);
+                self.partial.remove(&key);
+                peaks.insert(key, Arc::new(list));
+                self.read_from.insert(key, origin);
+            }
+            ScanResult::Retry { peaks: made, next } => {
+                self.partial.insert(key, (origin, next, made));
+            }
+            ScanResult::Failed => {
+                self.partial.remove(&key);
+                self.failed.insert(key, origin);
+            }
+        }
+    }
+}
+
+impl TlState {
+    /// The waveform peaks of `key` (item, audio stream) read from `src`, whose sound comes from
+    /// `origin`, starting the job that reads them when none shows, runs or has failed on that
+    /// origin.
+    fn request_media_peaks(&self, key: PeakKey, src: filmcraft_media::SharedSource, origin: AudioOrigin) -> Option<Arc<Vec<(f32, f32)>>> {
+        let (resume, epoch) = {
+            let jobs = self.peak_jobs.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(p) = jobs.shown(&self.peaks.lock().unwrap_or_else(|e| e.into_inner()), key, &origin) {
+                return Some(p);
+            }
+            if jobs.settled(key, &origin) {
+                return None;
+            }
+            (jobs.resume(key, &origin), jobs.epoch(key.0))
+        };
+        {
+            let mut pend = self.peaks_pending.lock().unwrap_or_else(|e| e.into_inner());
+            if pend.contains(&key) {
+                return None;
+            }
+            pend.push(key);
+        }
+        let (peaks, pending, jobs) = (self.peaks.clone(), self.peaks_pending.clone(), self.peak_jobs.clone());
+        let dur = src.info().duration;
+        let run = move || {
+            // a panic in a decoder must not take the app down, nor leave the item pending for good
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| source_peaks(&*src, key.1, dur, resume))).unwrap_or(ScanResult::Failed);
+            {
+                let mut jobs = jobs.lock().unwrap_or_else(|e| e.into_inner());
+                // forgotten since (Generate Audio Waveform): what it made is not what was asked for
+                if jobs.epoch(key.0) == epoch {
+                    jobs.take(&mut peaks.lock().unwrap_or_else(|e| e.into_inner()), key, origin, outcome);
+                }
+            }
+            pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|i| *i != key);
+        };
+        start_job(run);
+        None
+    }
+}
+
+/// Waveform peaks of audio stream `stream` of `item` (a clip's `audio_stream`). They show only
+/// while they were read from where the item's sound comes from now: not after a relink, Replace
+/// Footage or a proxy switch, nor while the media is offline. A scan that failed is not started
+/// again every frame (upstream #5870).
 pub(crate) fn request_peaks(app: &mut FilmcraftApp, item: ItemId, stream: usize) -> Option<Arc<Vec<(f32, f32)>>> {
     if app.session.project.sequence(item).is_some() {
         return request_sequence_peaks(app, item);
     }
-    let pkey = (item, stream);
-    if let Some(p) = app.tl.peaks.lock().unwrap_or_else(|e| e.into_inner()).get(&pkey) {
-        return Some(p.clone());
+    // The source and the origin of its sound, from one lookup. No source (or only a stand-in
+    // while the file's bytes arrive): try again on a later frame instead of leaving the item
+    // pending forever.
+    let (src, origin) = app.session.media.source_and_origin(&app.session.project, item, &*app.session.services)?;
+    // offline media sounds silent: nothing to read, and the waveform of its file is not shown
+    if origin.offline {
+        return None;
     }
-    // No source: try again on a later frame instead of leaving the item pending forever.
-    let src = app.session.source(item)?;
-    {
-        let mut pend = app.tl.peaks_pending.lock().unwrap_or_else(|e| e.into_inner());
-        if pend.contains(&pkey) {
-            return None;
-        }
-        pend.push(pkey);
-    }
-    let peaks = app.tl.peaks.clone();
-    let pending = app.tl.peaks_pending.clone();
-    let dur = src.info().duration;
-    let run = move || {
-        let out = source_peaks(&*src, stream, dur);
-        peaks.lock().unwrap_or_else(|e| e.into_inner()).insert(pkey, Arc::new(out));
-        pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|i| *i != pkey);
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(run);
-    #[cfg(target_arch = "wasm32")]
-    run();
-    None
+    app.tl.request_media_peaks((item, stream), src, origin)
 }
 
 /// 45° hatching over `r` (transitions, and the empty end of a nested sequence clip).
@@ -3673,24 +3861,296 @@ mod reveal_tests {
 
 #[cfg(test)]
 mod waveform_tests {
-    use super::waveform_display_gain;
+    use super::*;
+    use filmcraft_media::{FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource};
+    use filmcraft_project::{ItemKind, Label, MediaClip, MediaRef};
 
     fn db(g: f32) -> f32 {
         20.0 * g.log10()
     }
 
+    /// With the quiet boost on (Settings ▸ Timeline ▸ Boost quiet audio waveforms).
     #[test]
     fn normalisation_is_capped_for_near_silent_sources() {
         // a −14 dBFS recording is normalised to full scale (+12 dB cap reached: −2 dBFS)
-        assert!((db(0.2 * waveform_display_gain(0.2, 0.0)) - (-2.0)).abs() < 0.1);
+        assert!((db(0.2 * waveform_display_gain(0.2, 0.0, true)) - (-2.0)).abs() < 0.1);
         // a −3 dBFS recording is normalised exactly
-        assert!((db(0.708 * waveform_display_gain(0.708, 0.0))).abs() < 0.1);
+        assert!((db(0.708 * waveform_display_gain(0.708, 0.0, true))).abs() < 0.1);
         // a −52 dBFS "silent" stream stays near the floor of the −48 dB display range
-        assert!(db(0.0025 * waveform_display_gain(0.0025, 0.0)) < -39.0);
+        assert!(db(0.0025 * waveform_display_gain(0.0025, 0.0, true)) < -39.0);
         // digital silence does not blow up
-        assert!(waveform_display_gain(0.0, 0.0).is_finite());
+        assert!(waveform_display_gain(0.0, 0.0, true).is_finite());
         // clip gain still applies
-        assert!((db(waveform_display_gain(1.0, -6.0)) - (-6.0)).abs() < 0.1);
+        assert!((db(waveform_display_gain(1.0, -6.0, true)) - (-6.0)).abs() < 0.1);
+    }
+
+    /// Upstream #6155 (5e28db45d, 34314bef9): by default the waveform shows the source's own level;
+    /// the boost raises a quiet one, and never shrinks one above full scale.
+    #[test]
+    fn quiet_waveform_height_uses_source_level_unless_boosted() {
+        let quiet = 10.0_f32.powf(-18.0 / 20.0);
+        let height = |source_peak: f32, column_peak: f32, clip_gain_db: f64, dynamic: bool, boost_quiet: bool| {
+            waveform_height_fraction(column_peak * waveform_display_gain(source_peak, clip_gain_db, boost_quiet), dynamic)
+        };
+        let near = |actual: f32, expected: f32| assert!((actual - expected).abs() < 1e-5, "got {actual}, expected {expected}");
+
+        near(height(quiet, quiet, 0.0, false, false), quiet);
+        near(height(1.0, 1.0, 0.0, false, false), 1.0);
+        near(height(quiet, quiet, 0.0, true, false), 30.0 / 48.0);
+        near(height(1.0, 1.0, 0.0, true, false), 1.0);
+        near(height(quiet, quiet, 0.0, false, true), 10.0_f32.powf(-6.0 / 20.0));
+        near(height(quiet, quiet, 0.0, true, true), 42.0 / 48.0);
+        near(height(1.0, 1.0, 0.0, true, true), 1.0);
+
+        near(height(quiet, quiet, -6.0, true, false), 24.0 / 48.0);
+        near(height(quiet, quiet, -6.0, true, true), 36.0 / 48.0);
+        near(height(quiet, quiet * 0.5, 0.0, false, false), quiet * 0.5);
+        near(height(0.0, 0.0, 0.0, true, true), 0.0);
+        near(height(0.0, 0.0, 0.0, false, true), 0.0);
+
+        // a column below full scale shows attenuation a saturated one would hide
+        let half_db = 20.0 * 0.5_f32.log10();
+        let attenuated_half = 0.5 * 10.0_f32.powf(-6.0 / 20.0);
+        for (dynamic, half, attenuated) in [(false, 0.5, attenuated_half), (true, (48.0 + half_db) / 48.0, (42.0 + half_db) / 48.0)] {
+            for source_peak in [1.0, 2.0] {
+                near(height(source_peak, 0.5, 0.0, dynamic, false), half);
+                near(height(source_peak, 0.5, 0.0, dynamic, true), half);
+                near(height(source_peak, 0.5, -6.0, dynamic, false), attenuated);
+                near(height(source_peak, 0.5, -6.0, dynamic, true), attenuated);
+            }
+        }
+    }
+
+    /// Samples a waveform scan reads at a time.
+    const CHUNK: i64 = 48_000 * 4;
+
+    /// `secs` seconds of one stream at 0.25 that notes where each read starts. It fails for good
+    /// from sample `fail_from` on, and puts off its read at `defer_at` once, as the web build's
+    /// reader does while a file's bytes arrive.
+    struct Scripted {
+        info: MediaInfo,
+        starts: Mutex<Vec<i64>>,
+        fail_from: Option<i64>,
+        defer_at: Mutex<Option<i64>>,
+    }
+
+    impl Scripted {
+        fn new(secs: i64) -> Self {
+            let info = MediaInfo {
+                name: "tone.wav".into(),
+                kind: MediaKind::AudioOnly,
+                duration: Tick(secs * TICKS_PER_SECOND),
+                video: None,
+                audio_streams: Vec::new(),
+                container: "wav".into(),
+                start_timecode: None,
+                file_size: None,
+            };
+            Scripted { info, starts: Mutex::default(), fail_from: None, defer_at: Mutex::new(None) }
+        }
+
+        fn reads(&self) -> Vec<i64> {
+            self.starts.lock().unwrap().clone()
+        }
+    }
+
+    impl MediaSource for Scripted {
+        fn info(&self) -> &MediaInfo {
+            &self.info
+        }
+        fn video_frame(&self, _req: FrameRequest) -> filmcraft_media::Result<Arc<filmcraft_frame::VideoFrame>> {
+            Err(MediaError::NoStream("video"))
+        }
+        fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
+            self.starts.lock().unwrap().push(start);
+            if self.defer_at.lock().unwrap().take_if(|at| *at == start).is_some() {
+                let _ = filmcraft_media::pending::would_block();
+                return Err(MediaError::Io("media data is still loading".into()));
+            }
+            if self.fail_from.is_some_and(|at| start >= at) {
+                return Err(MediaError::Decode("bad packet".into()));
+            }
+            Ok(filmcraft_frame::AudioBuffer { sample_rate, channels: vec![vec![0.25; frames]] })
+        }
+    }
+
+    fn origin(read: &str) -> AudioOrigin {
+        AudioOrigin { root: ItemId(9), read: read.into(), identity: None, duration: Tick(8 * TICKS_PER_SECOND), offline: false }
+    }
+
+    /// Waits (a minute at most) until no waveform job of `tl` runs.
+    fn settle(tl: &TlState) {
+        let t0 = std::time::Instant::now();
+        while !tl.peaks_pending.lock().unwrap().is_empty() {
+            assert!(t0.elapsed().as_secs() < 60, "a waveform job never ended");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    fn started() -> usize {
+        JOBS_STARTED.with(std::cell::Cell::get)
+    }
+
+    /// Upstream e953a3029: a read failing part-way gives no waveform, instead of its beginning
+    /// passed off as the whole. A missing stream gives none either.
+    #[test]
+    fn a_read_failure_part_way_is_not_a_complete_waveform() {
+        let src = Scripted { fail_from: Some(1), ..Scripted::new(8) };
+        assert!(matches!(source_peaks(&src, 0, src.info.duration, None), ScanResult::Failed));
+        assert_eq!(src.reads(), [0, CHUNK]);
+        assert!(matches!(source_peaks(&src, 0, Tick(TICKS_PER_SECOND), None), ScanResult::Made(list) if list.len() == 48_000_usize.div_ceil(256)));
+        assert!(matches!(source_peaks(&src, 1, Tick(TICKS_PER_SECOND), None), ScanResult::Failed), "a missing stream has no waveform");
+    }
+
+    /// Upstream b729f3fee: a failure settles its key for the origin it failed on, until a success
+    /// clears it.
+    #[test]
+    fn a_failed_scan_settles_until_a_success_clears_it() {
+        let (mut jobs, mut peaks) = (PeakJobs::default(), HashMap::new());
+        let key = (ItemId(9), 0);
+        jobs.take(&mut peaks, key, origin("file:a.wav"), ScanResult::Failed);
+        assert!(jobs.settled(key, &origin("file:a.wav")));
+        assert!(!jobs.settled(key, &origin("file:b.wav")), "settled for that origin only");
+        assert!(peaks.is_empty(), "nothing put on show");
+        jobs.take(&mut peaks, key, origin("file:a.wav"), ScanResult::Made(vec![(-0.5, 0.5)]));
+        assert!(!jobs.settled(key, &origin("file:a.wav")), "a success clears the settlement");
+        assert!(jobs.shown(&peaks, key, &origin("file:a.wav")).is_some());
+    }
+
+    /// Upstream b729f3fee, 916d571e4: repaints asking again and again for a source that fails
+    /// start one scan, which settles. Generate Audio Waveform scans again, and so does a relink.
+    #[test]
+    fn a_failing_scan_is_not_started_again_until_forgotten() {
+        let mut tl = TlState::default();
+        let src = Arc::new(Scripted { fail_from: Some(1), ..Scripted::new(8) });
+        let key = (ItemId(9), 0);
+        let before = started();
+        for _ in 0..3 {
+            assert!(tl.request_media_peaks(key, src.clone(), origin("file:bad.wav")).is_none());
+            settle(&tl);
+        }
+        assert_eq!(started() - before, 1, "one scan, then settled: not a thread a frame");
+        assert_eq!(src.reads().len(), 2, "two chunks read");
+        assert!(tl.peaks.lock().unwrap().get(&key).is_none(), "no partial waveform cached");
+        tl.forget_peaks(ItemId(9));
+        assert!(tl.request_media_peaks(key, src.clone(), origin("file:bad.wav")).is_none());
+        settle(&tl);
+        assert_eq!(started() - before, 2, "Generate Audio Waveform scans again");
+        assert!(tl.request_media_peaks(key, src.clone(), origin("file:relinked.wav")).is_none());
+        settle(&tl);
+        assert_eq!(started() - before, 3, "so does a relink");
+    }
+
+    /// Upstream ea9415fc0, a3469ab1d: a read put off while the data loads settles nothing and
+    /// shows nothing; the next try goes on from where it stopped and makes the whole waveform.
+    #[test]
+    fn a_deferred_scan_goes_on_where_it_stopped() {
+        let tl = TlState::default();
+        let src = Arc::new(Scripted { defer_at: Mutex::new(Some(CHUNK)), ..Scripted::new(8) });
+        let key = (ItemId(11), 0);
+        assert!(tl.request_media_peaks(key, src.clone(), origin("file:web.wav")).is_none());
+        settle(&tl);
+        {
+            let jobs = tl.peak_jobs.lock().unwrap();
+            assert!(!jobs.failed.contains_key(&key), "a put-off read does not settle");
+            assert_eq!(jobs.partial.get(&key).map(|(_, next, made)| (*next, made.len())), Some((CHUNK as usize, 750)));
+        }
+        assert!(tl.peaks.lock().unwrap().get(&key).is_none(), "no partial waveform on show");
+        assert!(tl.request_media_peaks(key, src.clone(), origin("file:web.wav")).is_none());
+        settle(&tl);
+        let list = tl.request_media_peaks(key, src.clone(), origin("file:web.wav")).expect("the whole waveform");
+        assert_eq!(list.len(), 1500);
+        assert_eq!(src.reads(), [0, CHUNK, CHUNK], "the second try went on from the second chunk");
+        assert!(tl.peak_jobs.lock().unwrap().partial.is_empty());
+    }
+
+    /// Upstream 620899f6e, 3f3080fcc: peaks show only for the origin they were read from. After a
+    /// relink the old waveform is hidden while the new one is read, and a scan put off on one
+    /// origin does not go on from another's beginning.
+    #[test]
+    fn peaks_show_only_for_the_origin_they_were_read_from() {
+        let tl = TlState::default();
+        let key = (ItemId(12), 0);
+        let first = Arc::new(Scripted::new(1));
+        assert!(tl.request_media_peaks(key, first.clone(), origin("file:a.wav")).is_none());
+        settle(&tl);
+        let a = tl.request_media_peaks(key, first.clone(), origin("file:a.wav")).expect("a's waveform");
+        let second = Arc::new(Scripted::new(2));
+        assert!(tl.request_media_peaks(key, second.clone(), origin("file:b.wav")).is_none(), "a's waveform is not shown for b");
+        settle(&tl);
+        let b = tl.request_media_peaks(key, second.clone(), origin("file:b.wav")).expect("b's waveform");
+        assert!(!Arc::ptr_eq(&a, &b) && b.len() > a.len());
+        assert!(tl.request_media_peaks(key, first.clone(), origin("file:a.wav")).is_none(), "nor b's for a");
+        settle(&tl);
+
+        let mut jobs = PeakJobs::default();
+        jobs.take(&mut HashMap::new(), key, origin("file:a.wav"), ScanResult::Retry { peaks: vec![(0.0, 0.5)], next: 256 });
+        assert!(jobs.resume(key, &origin("file:b.wav")).is_none(), "a's beginning is not b's");
+        assert_eq!(jobs.resume(key, &origin("file:a.wav")).map(|(next, _)| next), Some(256));
+    }
+
+    fn tone(path: &str) -> MediaClip {
+        MediaClip {
+            media: MediaRef::File { path: path.into() },
+            info: Scripted::new(1).info,
+            interpret: Default::default(),
+            mark_in: None,
+            mark_out: None,
+            markers: vec![],
+            offline: false,
+            proxy: None,
+            identity: None,
+        }
+    }
+
+    /// Upstream 3f3080fcc: media made offline, and a subclip whose media is gone, show no
+    /// waveform, not the one cached for them before; nothing is read for them.
+    #[test]
+    fn offline_or_unavailable_media_shows_no_waveform() {
+        let mut project = filmcraft_project::Project::new("waveforms");
+        let item = project.add_item("tone", Label::Iris, ItemKind::Media(tone("/nowhere/tone.wav")), None);
+        let range = TimeRange::new(Tick::ZERO, Tick(TICKS_PER_SECOND));
+        let sub = project.add_item("part", Label::Iris, ItemKind::Subclip { parent: item, range, restrict_trims: false }, None);
+        let mut session = filmcraft_engine::Session::default();
+        session.project = Arc::new(project);
+        let mut app = FilmcraftApp::new(session);
+        let key = app.session.project.item(item).and_then(|i| i.as_media()).map(filmcraft_engine::media_pool::media_key).unwrap();
+        app.session.media.insert_keyed(item, key, Arc::new(Scripted::new(1)));
+        for it in [item, sub] {
+            assert!(request_peaks(&mut app, it, 0).is_none());
+            settle(&app.tl);
+            assert!(request_peaks(&mut app, it, 0).is_some(), "online: a waveform");
+        }
+
+        Arc::make_mut(&mut app.session.project).item_mut(item).unwrap().as_media_mut().unwrap().offline = true;
+        let before = started();
+        assert!(request_peaks(&mut app, item, 0).is_none(), "offline: the cached waveform is not shown");
+        assert_eq!(started(), before, "and the slate is not read");
+
+        let ItemKind::Subclip { parent, .. } = &mut Arc::make_mut(&mut app.session.project).item_mut(sub).unwrap().kind else { panic!("a subclip") };
+        *parent = ItemId(999_999);
+        assert!(request_peaks(&mut app, sub, 0).is_none(), "no source: no waveform");
+        assert!(app.tl.peaks.lock().unwrap().contains_key(&(sub, 0)), "the old peaks stay cached, only hidden");
+        assert_eq!(started(), before);
+    }
+
+    /// Upstream b729f3fee: a nested sequence whose mix fails is not mixed again every frame (it
+    /// started a thread a frame), only on Generate Audio Waveform (or once its sound changes).
+    #[test]
+    fn a_failed_mix_is_not_started_again_every_frame() {
+        let mut app = FilmcraftApp::new(filmcraft_engine::Session::default());
+        // no such sequence: its mix fails, as one that panics does
+        let gone = ItemId(424_242);
+        let before = started();
+        for _ in 0..3 {
+            assert!(request_sequence_peaks(&mut app, gone).is_none());
+            settle(&app.tl);
+        }
+        assert_eq!(started() - before, 1, "one mix, then settled");
+        app.tl.forget_peaks(gone);
+        assert!(request_sequence_peaks(&mut app, gone).is_none());
+        settle(&app.tl);
+        assert_eq!(started() - before, 2, "Generate Audio Waveform mixes again");
     }
 }
 #[cfg(test)]
@@ -3882,7 +4342,11 @@ mod ruler_tests {
             filmcraft_time::FrameRate::FPS_24,
             filmcraft_time::Tick(i64::MAX / 8),
         );
-        assert!(super::source_peaks(&src, 0, filmcraft_time::Tick(i64::MAX / 8)).len() <= super::MAX_PEAKS);
+        let len = match super::source_peaks(&src, 0, filmcraft_time::Tick(i64::MAX / 8), None) {
+            super::ScanResult::Made(list) | super::ScanResult::Retry { peaks: list, .. } => list.len(),
+            super::ScanResult::Failed => 0,
+        };
+        assert!(len <= super::MAX_PEAKS);
     }
 
     /// A nested sequence's peaks sit on the 48 kHz grid the painter reads at any rate: a click a

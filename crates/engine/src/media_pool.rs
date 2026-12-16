@@ -51,6 +51,25 @@ pub struct OfflineMedia {
     pub error: String,
 }
 
+/// What supplies an item's sound, for what is kept of it (the Timeline's waveform peaks): the
+/// media item read, the file or generator its source reads (the proxy's file when a proxy stands
+/// in), what the project knows of that file, and whether the media is offline (made offline, its
+/// file missing or unreadable: its source is the silent slate). It changes on relink, Replace
+/// Footage, a proxy switch and when the file goes missing or comes back, so what was read from one
+/// file is never shown for another (upstream 3f3080fcc, 620899f6e). See
+/// [`MediaPool::source_and_origin`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioOrigin {
+    /// The media item whose file is read (a subclip's or a merged clip's own media).
+    pub root: ItemId,
+    /// `proxy:<path>`, `file:<path>` or `generator:<parameters>`.
+    pub read: String,
+    /// The size and content fingerprint the project has for the file.
+    pub identity: Option<filmcraft_project::MediaIdentity>,
+    pub duration: Tick,
+    pub offline: bool,
+}
+
 /// A source the pool keeps for an item.
 struct Cached {
     /// The reference it was opened for ([`media_key`]; "" matches any).
@@ -415,6 +434,25 @@ impl MediaPool {
     /// Resolve (and cache) the source for a project item, using proxies when they are enabled.
     pub fn source_for(&self, p: &Project, item: ItemId, services: &dyn Services) -> Option<SharedSource> {
         self.resolve(p, item, services, self.use_proxies())
+    }
+
+    /// [`Self::source_for`], with the [`AudioOrigin`] of the source it gives, from that one lookup
+    /// (so a proxy that opened late is never paired with the original's file). `None` when the
+    /// item has no source, or when the source is only a stand-in for now (on the web, a slate
+    /// while the file's bytes are still arriving): ask again later.
+    pub fn source_and_origin(&self, p: &Project, item: ItemId, services: &dyn Services) -> Option<(SharedSource, AudioOrigin)> {
+        let src = self.source_for(p, item, services)?;
+        let (root, m, _) = p.resolve_media(item)?;
+        let kept =
+            |map: &RwLock<HashMap<ItemId, Cached>>| map.read().unwrap_or_else(|e| e.into_inner()).get(&root).is_some_and(|c| Arc::ptr_eq(&c.source, &src));
+        let read = match (&m.proxy, &m.media) {
+            (Some(MediaRef::File { path }), _) if kept(&self.proxies) => format!("proxy:{path}"),
+            (_, MediaRef::File { path }) if kept(&self.sources) => format!("file:{path}"),
+            (_, MediaRef::Generator(g)) if kept(&self.sources) => format!("generator:{g:?}"),
+            _ => return None,
+        };
+        let origin = AudioOrigin { root, read, identity: m.identity, duration: m.info.duration, offline: src.is_offline_slate() };
+        Some((src, origin))
     }
 
     /// Resolve the full-resolution source for an item (never a proxy).
@@ -1194,6 +1232,54 @@ mod tests {
         let opened = host.opened.load(Ordering::SeqCst);
         assert!(Arc::ptr_eq(&pool.full_res_source(&project, got[0].0, &host).unwrap(), &pool.cached(got[0].0).unwrap()));
         assert_eq!(host.opened.load(Ordering::SeqCst), opened);
+    }
+
+    /// The combined lookup hands back the very source the pool keeps for the item, with an origin
+    /// naming the file that supplies its sound; a relink (to a file of the same size), a missing
+    /// file, Make Offline and a proxy standing in each give another origin, so a waveform read
+    /// from one is never shown for another (upstream 620899f6e, 3f3080fcc).
+    #[test]
+    fn source_and_origin_names_the_file_supplying_the_sound() {
+        let dir = crate::media_test_util::tmp_dir("source-and-origin");
+        let wav = filmcraft_media::wav::write_wav16(&[0.0, 0.5, -0.5, 0.25], 2, 48_000);
+        let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
+        std::fs::write(&a, &wav).unwrap();
+        std::fs::write(&b, &wav).unwrap();
+        let (a, b) = (a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned());
+        let mut s = crate::Session::default();
+        let r = s.execute("file.import", serde_json::json!({"paths": [a]})).unwrap();
+        let item = ItemId(r["items"][0].as_u64().unwrap());
+        let origin_of = |s: &crate::Session| s.media.source_and_origin(&s.project, item, &*s.services);
+        let (src, first) = origin_of(&s).expect("the imported file opens");
+        assert!(Arc::ptr_eq(&src, &s.media.source_for(&s.project, item, &*s.services).unwrap()), "the pool's kept source");
+        assert_eq!((first.root, first.read.as_str(), first.offline), (item, format!("file:{a}").as_str(), false));
+
+        let set = |s: &mut crate::Session, f: &dyn Fn(&mut MediaClip)| f(Arc::make_mut(&mut s.project).item_mut(item).unwrap().as_media_mut().unwrap());
+        set(&mut s, &|m| m.media = MediaRef::File { path: b.clone() });
+        let relinked = origin_of(&s).unwrap().1;
+        assert_eq!(relinked.read, format!("file:{b}"));
+        assert!(!relinked.offline && relinked != first);
+
+        let gone = dir.join("gone.wav").to_string_lossy().into_owned();
+        set(&mut s, &|m| m.media = MediaRef::File { path: gone.clone() });
+        assert!(origin_of(&s).unwrap().1.offline, "a missing file is offline: its source is a silent slate");
+
+        set(&mut s, &|m| {
+            m.media = MediaRef::File { path: a.clone() };
+            m.offline = true;
+        });
+        assert!(origin_of(&s).unwrap().1.offline, "made offline");
+
+        set(&mut s, &|m| {
+            m.offline = false;
+            m.proxy = Some(MediaRef::File { path: b.clone() });
+        });
+        assert_eq!(origin_of(&s).unwrap().1, first, "proxies off: the original again");
+        s.media.set_use_proxies(true);
+        let proxied = origin_of(&s).unwrap().1;
+        assert_eq!(proxied.read, format!("proxy:{b}"));
+        assert!(!proxied.offline);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -663,6 +663,27 @@ fn drop_import_to_timeline_is_in_the_settings_registry() {
     assert_eq!(settings::field("timeline.dropImportToTimeline").map(|f| f.key), Some("timeline.dropImportToTimeline"));
 }
 
+/// Upstream #6155: Timeline waveforms show the sources' own levels unless Settings ▸ Timeline ▸
+/// "Boost quiet audio waveforms" is on; off by default and for preferences written before the
+/// key, a Boolean in the registry, and persisted.
+#[test]
+fn boost_quiet_waveforms_is_off_by_default_and_round_trips() {
+    assert!(!settings::TimelinePrefs::default().boost_quiet_waveforms);
+    assert!(!serde_json::from_value::<settings::TimelinePrefs>(json!({})).unwrap().boost_quiet_waveforms);
+    let (cat, f) = settings::fields().into_iter().find(|(_, f)| f.key == "timeline.boostQuietWaveforms").expect("registry field");
+    assert_eq!(cat, "timeline");
+    assert!(matches!(f.kind, Kind::Bool));
+    let dir = tmp_dir("boost-quiet-waveforms");
+    let path = dir.join("preferences.json");
+    let mut s = Session { prefs_path: Some(path.clone()), ..Session::default() };
+    set(&mut s, "timeline.boostQuietWaveforms", json!(true));
+    assert!(s.prefs.timeline.boost_quiet_waveforms);
+    assert!(Preferences::load(&path).timeline.boost_quiet_waveforms);
+    assert!(s.execute("prefs.set", json!({"key": "timeline.boostQuietWaveforms", "value": "yes"})).is_err());
+    assert!(s.prefs.timeline.boost_quiet_waveforms);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// New users keep the dark Darkest theme (following the system is opt-in); a file saved before
 /// appearance modes keeps showing its Color Theme as a fixed Dark or Light mode.
 #[test]

@@ -4755,3 +4755,4 @@ speech emotion	Calm	平静
 speech emotion	Dramatic	戏剧化
 sampling	Temperature	温度
 speech	Language	语言
+	Boost quiet audio waveforms	放大安静的音频波形

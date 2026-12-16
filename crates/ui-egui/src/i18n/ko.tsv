@@ -4625,3 +4625,4 @@ speech emotion	Calm	차분함
 speech emotion	Dramatic	극적
 sampling	Temperature	온도
 speech	Language	언어
+	Boost quiet audio waveforms	조용한 오디오 파형 확대

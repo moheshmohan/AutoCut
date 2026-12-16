@@ -5114,3 +5114,4 @@ speech emotion	Calm	Tranquilo
 speech emotion	Dramatic	Dramático
 sampling	Temperature	Temperatura
 speech	Language	Idioma
+	Boost quiet audio waveforms	Ampliar las formas de onda de audio silenciosas

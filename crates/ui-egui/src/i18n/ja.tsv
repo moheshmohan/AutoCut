@@ -5113,3 +5113,4 @@ speech emotion	Calm	穏やか
 speech emotion	Dramatic	ドラマチック
 sampling	Temperature	温度
 speech	Language	言語
+	Boost quiet audio waveforms	小さな音量のオーディオ波形を拡大
