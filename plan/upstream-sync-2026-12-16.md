@@ -184,3 +184,57 @@ The work runs in two waves.
 
 Held until the dub ends: the Hard Limiter series and the `dub.rs` job site. Later: #4096 drop-frame
 display (`1f9b8ed89`, then `67d5e02ae`, `9148e37df`).
+
+## Results
+
+Merged on 2026-12-16: 89 commits, AV451–AV521, on this record (AV450). The one full `cargo xtask ci`, plus
+engine clippy with `neural-voices,separation`, passed on the merged tree: 8,924 tests, none failed.
+
+| Wave | Lane | Ids used | Commits |
+|---|---|---|---|
+| 1 | up-engine | AV451–AV457 | 7 |
+| 1 | up-jobs-edit | AV459–AV463 | 6 |
+| 1 | up-render-audio | AV465–AV472 | 8 |
+| 1 | up-media | AV473–AV478 | 10 |
+| 1 | up-interchange | AV479–AV482 | 4 |
+| 1 | up-encode-text | AV483–AV488 | 9 |
+| 1 | up-ui-play | AV489–AV494 | 11 |
+| 1 | up-ui-panels | AV495–AV499 | 9 |
+| 2 | up-transitions | AV500–AV507 | 11 |
+| 2 | up-effects | AV508–AV517 | 10 |
+| 2 | up-export-paste | AV518–AV521 | 4 |
+
+Not used: AV458, AV464, AV522–AV529. Still held: the Hard Limiter series and the `dub.rs` job site (until
+the dub ends), and #4096 drop-frame display.
+
+Two lanes added the same `target_items_p` helper to `engine/src/commands.rs`; one copy was kept at the merge.
+Two lanes translated `Rotation` differently in `uk.tsv`; "Поворот" was kept, as in `ru.tsv`.
+
+### Behaviour changes to know
+
+- **Effects:**
+  - New instances of VR Projection, 3D Rotate, Convolution Reverb, FFT Filter and Lens Distortion behave
+    like the reference. Pan and tilt turn the other way, the reverb is stereo, and Lens Distortion is
+    barrel with white corners. Saved projects render as before.
+  - New Light Leaks is a violet and cyan wash at 100% with Screen. Strobe and Camera Blur have new
+    defaults. New Flicker, 3D Roll, Radial Wipe, Plateau Wipe and Legacy Radial Wipe instances look
+    different. No AutoCut recipe uses those five.
+  - `effects.setParam` and the keyframe commands refuse a parameter the effect does not declare; before,
+    it was stored silently.
+  - Mosaic redaction averages its blocks.
+- **Exports:**
+  - Exports started by the engine carry their start time as the creation time, so two runs are no longer
+    byte-identical; `metadata.creationTime` pins it. AAC in .mov is written differently.
+  - One-pass VBR after black frames overshoots by about 1%, down from 5–27%.
+- **Editing:**
+  - Q and W close the gap they leave.
+  - Duplicate puts the copy in its source's bin.
+  - Paste Attributes keeps masks unless the source clip has masks to paste; Keyframes default to Stretch
+    to Fit.
+- **App:**
+  - Every Save prompt is modal.
+  - The Timeline's setup is kept in `<data>/timeline.json`.
+  - Boosting quiet waveforms is an opt-in setting, `timeline.boostQuietWaveforms`.
+  - On Windows, Ctrl+Alt+M clears the selected marker.
+- **Untested here:** the GPU internal-error fix was verified upstream on DX12 only; its test skips on
+  Metal.
