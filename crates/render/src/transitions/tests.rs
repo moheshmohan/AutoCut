@@ -800,6 +800,113 @@ fn radial_iris_survives_hostile_settings() {
     }
 }
 
+/// Clock Wipe (Legacy) and Push (Legacy) gain edge controls (upstream #6359); saved ones and
+/// untouched new ones draw with the original renderers, and the border scales with the picture.
+#[test]
+fn legacy_wipe_controls_keep_old_instances_and_scale_the_border() {
+    let (a, b) = (frame_a(), frame_b());
+    for id in ["clock_wipe_legacy", "push_legacy"] {
+        let mut e = filmcraft_project::find_effect(id).unwrap().instance();
+        let mut old = e.clone();
+        old.params.retain(|k, _| id == "push_legacy" && k == "direction");
+        for p in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            assert_eq!(apply(&old, &a, &b, p), apply(&e, &a, &b, p), "{id} at {p}");
+        }
+        let green = [0.0, 1.0, 0.0, 1.0];
+        e.param_mut("border_color").unwrap().value = ParamValue::Color(green);
+        e.param_mut("border_width").unwrap().value = ParamValue::Float(12.0);
+        let saved = serde_json::to_string(&e).unwrap();
+        let reopened = serde_json::from_str(&saved).unwrap();
+        let full = apply(&reopened, &a, &b, 0.5);
+        let half = apply_scaled(&e, &a, &b, 0.5, 0.5);
+        // the incoming half is on the right for Clock and on the left for Push
+        let at = |im: &Image, i| im.get(if id == "push_legacy" { W / 2 + i } else { W / 2 - 1 - i }, H / 4);
+        assert_eq!(at(&full, 8), green);
+        assert_eq!(at(&half, 3), green);
+        assert_ne!(at(&half, 8), green);
+        assert_eq!(apply(&e, &a, &b, 0.0), a);
+        assert_eq!(apply(&e, &a, &b, 1.0), b);
+    }
+}
+
+#[test]
+fn legacy_clock_starts_at_each_compass_point_and_can_trim_the_sweep() {
+    let mut e = filmcraft_project::find_effect("clock_wipe_legacy").unwrap().instance();
+    let (a, b) = (frame_a(), frame_b());
+    let quarter = apply(&e, &a, &b, 0.25);
+    let half = apply(&e, &a, &b, 0.5);
+    e.param_mut("start").unwrap().value = ParamValue::Float(25.0);
+    e.param_mut("end").unwrap().value = ParamValue::Float(75.0);
+    assert_eq!(apply(&e, &a, &b, 0.0), quarter);
+    assert_eq!(apply(&e, &a, &b, 0.5), half);
+    for direction in 0..8 {
+        e.param_mut("direction").unwrap().value = ParamValue::Choice(direction);
+        let out = apply(&e, &a, &b, 0.0);
+        for (offset, source) in [(1.0, &b), (-1.0, &a)] {
+            let (dx, dy) = ((direction as f32 + offset) * std::f32::consts::FRAC_PI_4).sin_cos();
+            let x = (W as f32 * 0.5 + 20.0 * dx) as usize;
+            let y = (H as f32 * 0.5 - 20.0 * dy) as usize;
+            assert_eq!(out.get(x, y), source.get(x, y), "direction {direction}");
+        }
+    }
+}
+
+/// Radial Wipe (Legacy) sweeps a quarter turn from the chosen corner (upstream #6356); one saved
+/// before the Direction turns about the centre as it did, as Clock Wipe (Legacy) does.
+#[test]
+fn legacy_radial_wipe_pivots_at_a_corner_and_keeps_old_edits_centred() {
+    let mut e = filmcraft_project::find_effect("radial_wipe_legacy").unwrap().instance();
+    let mut old = e.clone();
+    old.params.remove("direction");
+    let old: EffectInstance = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+    let clock = filmcraft_project::find_effect("clock_wipe_legacy").unwrap().instance();
+    for (w, h) in [(128, 72), (72, 128)] {
+        let a = Image::filled(w, h, [1.0, 0.0, 0.0, 1.0]);
+        let b = Image::filled(w, h, [0.0, 0.0, 1.0, 1.0]);
+        let mid = apply(&e, &a, &b, 0.5);
+        // halfway, the edge joins opposite corners, even off square
+        assert_eq!(mid.get(w / 4, h / 8), b.get(0, 0));
+        assert_eq!(mid.get(3 * w / 4, 7 * h / 8), a.get(0, 0));
+        for p in [0.25, 0.5, 0.75] {
+            assert_eq!(apply(&old, &a, &b, p).px, apply(&clock, &a, &b, p).px);
+        }
+    }
+    let (a, b) = (frame_a(), frame_b());
+    for (direction, x, y) in [(0, W / 2, 1), (1, W - 2, H / 2), (2, W / 2, H - 2), (3, 1, H / 2)] {
+        e.param_mut("direction").unwrap().value = ParamValue::Choice(direction);
+        let early = apply(&e, &a, &b, 0.25);
+        assert_eq!(early.get(x, y), b.get(x, y));
+        assert_eq!(early.get(W - 1 - x, H - 1 - y), a.get(W - 1 - x, H - 1 - y));
+    }
+    // Center (4) and an out-of-range stored choice turn about the centre too
+    for direction in [4, 99] {
+        e.param_mut("direction").unwrap().value = ParamValue::Choice(direction);
+        assert_eq!(apply(&e, &a, &b, 0.4), apply(&old, &a, &b, 0.4));
+    }
+}
+
+/// Hostile legacy edge settings (a huge border, an out-of-range direction or quality, a sweep
+/// that ends before it starts) draw finite pixels.
+#[test]
+fn legacy_edge_controls_survive_hostile_settings() {
+    let (a, b) = (frame_a(), frame_b());
+    for id in ["clock_wipe_legacy", "push_legacy"] {
+        let mut e = filmcraft_project::find_effect(id).unwrap().instance();
+        for v in [f64::NAN, f64::INFINITY, -1e300, 3e38] {
+            e.param_mut("border_width").unwrap().value = ParamValue::Float(v);
+            e.param_mut("direction").unwrap().value = ParamValue::Choice(u32::MAX);
+            e.param_mut("antialias").unwrap().value = ParamValue::Choice(u32::MAX);
+            if id == "clock_wipe_legacy" {
+                e.param_mut("start").unwrap().value = ParamValue::Float(v);
+                e.param_mut("end").unwrap().value = ParamValue::Float(-v);
+            }
+            for p in [0.001, 0.4, 0.999] {
+                assert!(apply(&e, &a, &b, p).px.iter().all(|x| x.is_finite()), "{id} {v} at {p}");
+            }
+        }
+    }
+}
+
 #[test]
 fn linear_wipe_reveals_from_the_trailing_side() {
     let (a, b) = (frame_a(), frame_b());

@@ -100,17 +100,24 @@ fn apply_with_pattern(e: &EffectInstance, a: &Image, b: &Image, p: f32, pattern:
     if a.w == 0 || a.h == 0 || (a.w, a.h) != (b.w, b.h) {
         return if p < 0.5 { a.clone() } else { b.clone() };
     }
-    if p <= 0.0 {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let mut t = Tx { e, a, b, p, w: a.w, h: a.h, wf: a.w as f32, hf: a.h as f32, scale, content: field };
+    // a partial Clock Wipe (Legacy) sweep (Start, End: upstream #6359) can start or end with both
+    // shots in view
+    if e.effect == "clock_wipe_legacy" {
+        let start = t.frac("start").clamp(0.0, 1.0);
+        let end = t.frac("end").clamp(0.0, 1.0);
+        t.p = start + p * (end - start);
+    }
+    if t.p <= 0.0 {
         return a.clone();
     }
-    if p >= 1.0 {
+    if t.p >= 1.0 {
         return b.clone();
     }
-    if let Some(img) = legacy::apply(e, a, b, p) {
+    if let Some(img) = legacy::apply(&t) {
         return img;
     }
-    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-    let t = Tx { e, a, b, p, w: a.w, h: a.h, wf: a.w as f32, hf: a.h as f32, scale, content: field };
     let id = e.effect.as_str();
     shader::apply(id, &t)
         .or_else(|| dissolve::apply(id, &t))
