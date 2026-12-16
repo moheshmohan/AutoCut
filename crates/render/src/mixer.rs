@@ -981,7 +981,22 @@ pub fn mix_graph(
     live: Option<&LiveMix>,
     stream: &MixStream,
 ) -> AudioBuffer {
-    mix_graph_at(project, seq, start, frames, sources, live, stream.key(), 0)
+    let key = stream.key();
+    // The desktop mix-ahead thread must not queue its track work behind video renders (e.g.
+    // opacity masks) on the global pool, or playback stutters. Nested mixes inherit this pool
+    // too. Offline work (export, measuring) stays on the caller's pool, and web playback on its
+    // single thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    if live.is_some() {
+        static PLAYBACK: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+        // a bounded pair of workers shared across plays, scrubbing included; if the pool can't
+        // start, the live mix runs on the caller's pool as before
+        let pool = PLAYBACK.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(2).thread_name(|i| format!("filmcraft-audio-track-{i}")).build().ok());
+        if let Some(pool) = pool {
+            return pool.install(|| mix_graph_at(project, seq, start, frames, sources, live, key, 0));
+        }
+    }
+    mix_graph_at(project, seq, start, frames, sources, live, key, 0)
 }
 
 /// [`mix_graph`] in (sub-)stream `stream` for a sequence `depth` nests down from the one being
