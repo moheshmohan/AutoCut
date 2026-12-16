@@ -3788,12 +3788,15 @@ mod trim_preview_tests {
             file_size: None,
         };
         let src = TwoStreams(info);
-        let first = source_peaks(&src, 0, Tick(TICKS_PER_SECOND));
-        let second = source_peaks(&src, 1, Tick(TICKS_PER_SECOND));
+        let made = |stream| match source_peaks(&src, stream, Tick(TICKS_PER_SECOND), None) {
+            ScanResult::Made(list) => list,
+            other => panic!("stream {stream} reads: {other:?}"),
+        };
+        let (first, second) = (made(0), made(1));
         assert!(!first.is_empty() && first.len() == second.len());
         assert!(first.iter().all(|&(_, hi)| (hi - 0.1).abs() < 1e-6), "stream 0 is the quiet one");
         assert!(second.iter().all(|&(_, hi)| (hi - 0.5).abs() < 1e-6), "stream 1 is its own audio, not stream 0 again");
-        assert!(source_peaks(&src, 2, Tick(TICKS_PER_SECOND)).is_empty(), "a missing stream has no peaks");
+        assert!(matches!(source_peaks(&src, 2, Tick(TICKS_PER_SECOND), None), ScanResult::Failed), "a missing stream has no peaks");
     }
 
     #[test]
