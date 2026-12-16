@@ -87,6 +87,15 @@ Results on the synthetic content (moving gradient, grain noise, text-like edges,
 | 640x360 1-pass VBR 1000 kbit/s | 981 kbit/s (−1.9%) |
 | 640x360 2-pass VBR 800 kbit/s | 840 kbit/s (+5.0%) |
 
+One-pass VBR after a black opening (6 s of ffmpeg's `mandelbrot` at 1080p30 whose first second is black, the
+export's settings: Balanced, two B-frames, a keyframe every 2 s, a slice per four MB rows; `h264enc_bench`), before
+and after the rate control spread its bits over the GOP and started over after a flat opening (AV483):
+
+| Opening | VBR 20 Mbit/s | VBR 8 Mbit/s | CBR 8 Mbit/s |
+|---|---|---|---|
+| fade in over a second | +5.0 % → +0.6 % | +15.1 % → +0.6 % | +0.6 % → −0.7 % |
+| cut from black | +13.8 % → +1.1 % | +27.0 % → +0.9 % | +1.6 % → −0.9 % |
+
 Development tool: `cargo run --release -p filmcraft-h264enc --example h264enc_synth -- W H FRAMES
 [profile] [preset] [bframes] [qpN|crfN|cbrN|vbrN] [slices] [synth|testsrc2|mandelbrot]` encodes, decodes with
 ffmpeg and reports speed, bitrate, PSNR and any encoder/decoder mismatch (`MAP=1` prints a per-MB mismatch map,
