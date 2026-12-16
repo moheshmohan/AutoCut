@@ -543,11 +543,13 @@ pub(super) fn defs() -> Vec<EffectDef> {
             "Light Leaks",
             LIGHTS,
             vec![
-                col("c1", "Color 1", [1.0, 0.45, 0.1, 1.0]),
-                col("c2", "Color 2", [1.0, 0.15, 0.35, 1.0]),
-                pct("intensity", "Intensity", 70.0),
+                // a new instance's washes (#6370); a saved one keeps orange, pink, 70 % and 30°
+                // (`EffectInstance::missing_value`)
+                col("c1", "Color 1", [0.52, 0.45, 0.53, 1.0]),
+                col("c2", "Color 2", [0.28, 0.73, 0.8, 1.0]),
+                pct("intensity", "Intensity", 100.0),
                 fs("scale", "Scale", 100.0, (10.0, 1000.0), (20.0, 400.0), "%", 0),
-                ang("direction", "Direction", 30.0),
+                ang("direction", "Direction", 60.0),
                 fs("speed", "Speed", 1.0, (0.0, 20.0), (0.0, 5.0), "", 2),
                 seed(),
                 ch("mode", "Blending Mode", &["Screen", "Add", "Overlay"], 0),

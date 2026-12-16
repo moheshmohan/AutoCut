@@ -42,6 +42,46 @@ writing them is `crates/format` (`filmcraft-format`); the engine's `file.*` comm
   and with it the real picture size; a file that merely comes back at its old path does not
   change it. `null` anywhere else is a damaged file.
 
+### Effects that changed after a project was saved
+
+Some effects were changed to act like the reference, or to look new, after projects were saved
+with them. A new instance of such an effect carries a hidden flag among its parameters; an
+instance saved without it keeps the behaviour it was made with, so a saved project renders and
+sounds as before. The flags are not parameters: Effect Controls, `effects.list` and
+`mixer.inspect` don't show them, the parameter, keyframe, mixer and choreography commands refuse
+them, and Reset leaves them as they are. No schema step is involved.
+
+| Flag | Effect | New instances |
+|---|---|---|
+| `reference_sign` | VR Projection, 3D Rotate, Lens Distortion | Pan, X/Y Rotation and Curvature turn the reference's way; Lens Distortion also bends, decentres and fills (Fill Alpha, Fill Color) like it |
+| `reference_stereo` | Convolution Reverb | each channel of a pair keeps its own reverb (a saved one sums to mono) |
+| `fft_linear_hz` | FFT Filter | Linear runs in hertz and is the default (a saved one runs on a log axis, Smooth when it has no Interpolation) |
+| `reference_light_leaks` | Light Leaks | the washes and streak below |
+
+A field a saved instance lacks takes the value it had then, where a default changed (Lighting
+Effects, Camera Blur, Edge Feather, Strobe Light, Brush Strokes, and the effects above).
+
+FCP7 XML and FCPXML carry declared parameters only. They hold the reference's directions (a saved
+instance is written turned round, so the file shows the same picture), and every effect read back
+from them is a new instance. An export warns about what a file read back can't give back as it
+was: a saved Convolution Reverb's mono sum, a saved FFT Filter curve, a saved Lens Distortion that
+bends or decentres, an animated Lens Distortion Fill Color, and a saved Light Leaks. OTIO keeps the
+whole instance, flags and all.
+
+#### Light Leaks in older projects
+
+New Light Leaks effects draw two animated washes, a drifting band and a diagonal streak.
+They start with muted violet and cyan, Intensity 100%, Direction 60°, Scale 100%, Speed 1
+and Screen blending. Set Speed to 0 to hold the pattern still.
+
+An effect saved with the older noise pattern keeps that look. Reset restores its original
+orange and pink colours, 70% intensity and 30° direction. To switch to the new look,
+remove the old effect and apply Light Leaks again.
+
+Use a FilmCraft project or OTIO to keep the older look when moving a sequence.
+FCP7 XML and FCPXML load Light Leaks with the new washes on reimport.
+FilmCraft warns on export when this will change a saved effect.
+
 ### Reuse work from another project
 
 Choose **File ▸ Import…** and select a `.fcproj`, or import it from the Media Browser. Its bins

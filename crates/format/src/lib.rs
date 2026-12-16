@@ -628,6 +628,7 @@ mod tests {
             ("convolution_reverb", "mix", "reference_stereo"),
             ("fft_filter", "p1_gain", "fft_linear_hz"),
             ("lens_distortion", "curvature", "reference_sign"),
+            ("light_leaks", "intensity", "reference_light_leaks"),
         ];
 
         let mut p = Project::new("Reference flags");

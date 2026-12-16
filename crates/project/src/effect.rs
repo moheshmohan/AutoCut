@@ -107,6 +107,9 @@ impl EffectDef {
         if self.id == "fft_filter" {
             params.insert(FFT_LINEAR_HZ.to_string(), Param::new(ParamValue::Bool(true)));
         }
+        if self.id == "light_leaks" {
+            params.insert(REFERENCE_LIGHT_LEAKS.to_string(), Param::new(ParamValue::Bool(true)));
+        }
         EffectInstance { effect: self.id.to_string(), enabled: true, params, masks: Vec::new(), post_fader: false, essential: false, layer: None }
     }
 }
@@ -133,6 +136,12 @@ pub const REFERENCE_STEREO: &str = "reference_stereo";
 /// became Linear. An instance saved without it interpolates on a logarithmic frequency axis and,
 /// without an Interpolation field, keeps Smooth. Hidden like [`REFERENCE_SIGN`].
 pub const FFT_LINEAR_HZ: &str = "fft_linear_hz";
+
+/// Hidden per-instance flag on Light Leaks, `true` on an instance made after the effect was
+/// changed to draw animated washes and a streak (#6370), with new default colours, Intensity and
+/// Direction. An instance saved without it keeps the earlier noise-based look, and fields it lacks
+/// keep the earlier defaults (Reset too). Hidden like [`REFERENCE_SIGN`].
+pub const REFERENCE_LIGHT_LEAKS: &str = "reference_light_leaks";
 
 /// The parameters whose sign [`REFERENCE_SIGN`] turns round, for the effects that carry it:
 /// VR Projection's Pan (#6340), 3D Rotate's X and Y Rotation (#6331) and Lens Distortion's
@@ -189,6 +198,11 @@ impl EffectInstance {
     pub fn uses_linear_fft_hz(&self) -> bool {
         self.param(FFT_LINEAR_HZ).and_then(|p| p.value.as_bool()) == Some(true)
     }
+    /// Whether this Light Leaks instance draws the washes and streak (a new instance) rather than the
+    /// earlier noise.
+    pub fn uses_light_leak_washes(&self) -> bool {
+        self.param(REFERENCE_LIGHT_LEAKS).and_then(|p| p.value.as_bool()) == Some(true)
+    }
     /// Like [`Self::param_mut`], but `None` for a hidden flag such as [`REFERENCE_STEREO`]: an
     /// effect that has a definition only hands out the parameters it declares.
     pub fn declared_param_mut(&mut self, id: &str) -> Option<&mut Param> {
@@ -202,6 +216,14 @@ impl EffectInstance {
     /// sounding) as it did then.
     pub fn missing_value<'a>(&self, pd: &'a ParamDef) -> &'a ParamValue {
         match (self.effect.as_str(), pd.id) {
+            // Light Leaks before #6370: orange and pink, 70 % and 30°, for a saved instance (no flag)
+            ("light_leaks", _) if !self.uses_light_leak_washes() => match pd.id {
+                "c1" => &ParamValue::Color([1.0, 0.45, 0.1, 1.0]),
+                "c2" => &ParamValue::Color([1.0, 0.15, 0.35, 1.0]),
+                "intensity" => &ParamValue::Float(70.0),
+                "direction" => &ParamValue::Float(30.0),
+                _ => &pd.default,
+            },
             // FFT Filter started Smooth before #6500; a saved curve without the field keeps it
             ("fft_filter", "interp") if !self.uses_linear_fft_hz() => &ParamValue::Choice(1),
             // Lens Distortion saved before #6510 left the uncovered corners transparent
@@ -1037,7 +1059,11 @@ mod tests {
             // every declared parameter, and nothing else but the hidden reference flags
             assert!(e.params.iter().all(|p| inst.params.contains_key(p.id)), "{}", e.id);
             let extra: Vec<&String> = inst.params.keys().filter(|k| e.param(k).is_none()).collect();
-            assert!(extra.iter().all(|k| [REFERENCE_SIGN, REFERENCE_STEREO, FFT_LINEAR_HZ].contains(&k.as_str())), "{}: {extra:?}", e.id);
+            assert!(
+                extra.iter().all(|k| [REFERENCE_SIGN, REFERENCE_STEREO, FFT_LINEAR_HZ, REFERENCE_LIGHT_LEAKS].contains(&k.as_str())),
+                "{}: {extra:?}",
+                e.id
+            );
         }
         assert!(effect_defs().len() > 90);
         assert_eq!(find_effect_by_name("Gaussian Blur").unwrap().id, "gaussian_blur");

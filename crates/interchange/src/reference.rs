@@ -73,12 +73,15 @@ fn written_sequences(project: &Project, root: ItemId) -> Vec<&Sequence> {
 /// Warns, once per export of `seq` to FCP7 XML (`fcpxml` false) or FCPXML, about the instances in
 /// any sequence the file holds that a file read back can't give back as they are.
 pub(crate) fn warn_flag_loss(project: &Project, seq: ItemId, fcpxml: bool, report: &mut Report) {
-    let (mut mono, mut fft) = (false, false);
+    let (mut mono, mut fft, mut leaks) = (false, false, false);
     let (mut lens_picture, mut lens_fill_keys) = (0, 0);
     for e in written_sequences(project, seq).into_iter().flat_map(|s| s.all_tracks()).flat_map(|t| &t.items).flat_map(|it| &it.effects) {
         // a Convolution Reverb saved before FilmCraft kept the channels apart sums its input to
         // mono; the file's reader keeps them apart (upstream FilmCraft 96c27d585, 120a2c44f, 62488f466)
         mono |= e.effect == "convolution_reverb" && !flagged(e, REFERENCE_STEREO);
+        // a saved Light Leaks keeps the earlier noise look; one read back draws the washes
+        // (upstream FilmCraft 2c64eb63e)
+        leaks |= e.effect == "light_leaks" && !e.uses_light_leak_washes();
         // Lens Distortion (upstream FilmCraft 25d28ee74, 302f9fe34, 7b9453faa): a saved instance
         // that bends or decentres keeps its values in the file, but one read back follows the
         // reference model, so the picture differs; and neither format writes the keys of a colour,
@@ -107,6 +110,9 @@ pub(crate) fn warn_flag_loss(project: &Project, seq: ItemId, fcpxml: bool, repor
     }
     for _ in 0..lens_fill_keys {
         report.warn(format!("{format} cannot hold Lens Distortion's animated Fill Color: the file keeps the stored colour without its keyframes."));
+    }
+    if leaks {
+        report.warn("A saved Light Leaks effect will look different when this file is opened. Use a FilmCraft project or OTIO to keep its original look.");
     }
     if fft {
         report.warn("A saved FFT Filter curve may change when this file is opened. Use a FilmCraft project or OTIO to keep its original sound.");

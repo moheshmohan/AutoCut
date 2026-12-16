@@ -181,6 +181,36 @@ fn lens_distortion_fill_controls_are_for_new_instances_only() {
     assert!(after.contains_key("curvature") && !after.contains_key("fill_alpha") && !after.contains_key("fill_color"), "{:?}", after.keys());
 }
 
+/// A new Light Leaks starts with the washes' violet and cyan at 100 % and 60° (upstream FilmCraft
+/// 2c64eb63e, #6370), and Reset keeps that; Reset of one saved before (no flag) restores the orange
+/// and pink, 70 % and 30° it was made with, not the new look's values.
+#[test]
+fn light_leaks_reset_keeps_the_look_an_instance_was_made_with() {
+    use filmcraft_project::{ClipId, ParamValue};
+    let mut s = demo();
+    let clip = first_v1_clip(&s);
+    let r = s.execute("effects.apply", json!({"clips": [clip], "effect": "light_leaks"})).unwrap();
+    let idx = r["applied"][0]["index"].as_u64().unwrap() as usize;
+    let fx = |s: &Session| s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.effects[idx].clone();
+    let look = |s: &Session| ["c1", "c2", "intensity", "direction"].map(|k| fx(s).params[k].value.clone());
+    let new_look = [ParamValue::Color([0.52, 0.45, 0.53, 1.0]), ParamValue::Color([0.28, 0.73, 0.8, 1.0]), ParamValue::Float(100.0), ParamValue::Float(60.0)];
+    let old_look = [ParamValue::Color([1.0, 0.45, 0.1, 1.0]), ParamValue::Color([1.0, 0.15, 0.35, 1.0]), ParamValue::Float(70.0), ParamValue::Float(30.0)];
+    assert_eq!(look(&s), new_look);
+    s.execute("effects.setParam", json!({"clip": clip, "effect": idx, "param": "intensity", "value": 40.0})).unwrap();
+    s.execute("effects.reset", json!({"clip": clip, "index": idx})).unwrap();
+    assert!(fx(&s).uses_light_leak_washes());
+    assert_eq!(look(&s), new_look);
+    s.edit_sequence("Old Light Leaks", |q, _, _| {
+        let (_, it) = q.find_item_mut(ClipId(clip)).unwrap();
+        it.effects[idx].params.remove(filmcraft_project::effect::REFERENCE_LIGHT_LEAKS);
+        Ok(())
+    })
+    .unwrap();
+    s.execute("effects.reset", json!({"clip": clip, "index": idx})).unwrap();
+    assert!(!fx(&s).uses_light_leak_washes(), "Reset gave the saved instance the new look");
+    assert_eq!(look(&s), old_look);
+}
+
 fn video_effects() -> Vec<&'static filmcraft_project::EffectDef> {
     effect_defs().iter().filter(|d| d.kind == EffectKind::Video && !d.intrinsic && !filmcraft_project::graphic::is_layer_id(d.id)).collect()
 }

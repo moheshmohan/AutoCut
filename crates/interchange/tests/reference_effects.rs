@@ -218,3 +218,25 @@ fn lens_distortion_through_xml_keeps_its_fill_and_warns_about_what_changes() {
         }
     }
 }
+
+/// A Light Leaks read from FCP7 XML or FCPXML is a new instance and draws the washes (upstream
+/// FilmCraft 2c64eb63e, e63e1708d). An export of a saved one (the earlier noise look), nested at any
+/// depth too, says it will look different; a new one doesn't.
+#[test]
+fn light_leaks_read_from_xml_draw_the_washes_and_saved_ones_are_warned_about() {
+    const NOTE: &str = "Light Leaks effect will look different";
+    for format in [Format::Fcp7Xml, Format::Fcpxml] {
+        let (new, saved) = new_and_saved("light_leaks", "reference_light_leaks");
+        for (fx, warned) in [(saved, true), (new, false)] {
+            let (mut p, s) = project();
+            let v1 = p.sequence(s).unwrap().video_tracks[0].items[0].id;
+            p.sequence_mut(s).unwrap().find_item_mut(v1).unwrap().1.effects.push(fx.clone());
+            assert_eq!(export_report(&p, s, format).mentions(NOTE), warned, "{format:?}");
+            let (imp, _, _) = roundtrip(&p, s, format, &ExportOptions::default());
+            let after = effects_of(&imp.project, only_seq(&imp), TrackKind::Video, "light_leaks");
+            assert!(after.len() == 1 && after[0].uses_light_leak_washes(), "{format:?}");
+            let (p, root) = nested(TrackKind::Video, fx, 2);
+            assert_eq!(export_report(&p, root, format).mentions(NOTE), warned, "{format:?}, nested");
+        }
+    }
+}
