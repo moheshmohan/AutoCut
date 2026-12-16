@@ -13,13 +13,146 @@ const MAX_CHANNELS: usize = 64;
 const MAX_DEVICE_RATE: u32 = 768_000;
 /// Source positions stay this far inside the `i64` range, so grain arithmetic cannot overflow.
 const FRAME_MARGIN: i128 = 1 << 20;
+/// The fastest reverse speed `reverse_wrap` plays (the shuttle asks for at most 4×); faster is silent.
+const MAX_REVERSE_SPEED: f64 = 16.0;
+/// The most timeline frames one reverse callback may need; a larger callback is silent.
+const MAX_REVERSE_SPAN: usize = 1 << 20;
 
+/// Returns `(mix_rate, mixer)` for shuttle playback at `speed`, or `None` if `speed` is outside
+/// the supported range (0.5×–4×, forward or reverse) or the device rate is zero.
+///
+/// * **Forward** (`speed > 0`): the mixer renders at a reduced sample rate so the device plays
+///   back faster; pitch correction is applied when the preference is set.
+/// * **Reverse** (`speed < 0`): the device runs at `device_rate`; `reverse_wrap` interpolates each
+///   output frame from a forward-rendered cache at a position that retreats `abs(speed)` timeline
+///   frames per device frame. Pitch follows speed; the pitch preference does not apply.
 pub(crate) fn mix(session: &Session, seq_id: ItemId, device_rate: u32, speed: f64) -> Option<(u32, Mixer)> {
     let rate = super::shuttle_mix_rate(device_rate, speed)?;
+    if speed < 0.0 {
+        // Reverse playback: device runs at `rate` == `device_rate`; `reverse_wrap` walks the
+        // timeline backward from the playhead, interpolating each frame from a forward render.
+        let inner = super::playback_mix(session, seq_id, rate);
+        return Some((rate, Box::new(reverse_wrap(inner, speed.abs()))));
+    }
     if !session.prefs.audio.maintain_pitch_shuttling || rate == device_rate || device_rate > MAX_DEVICE_RATE {
         return Some((rate, Box::new(super::playback_mix(session, seq_id, rate))));
     }
     Some((rate, Box::new(corrected(super::playback_mix(session, seq_id, device_rate), device_rate, rate))))
+}
+
+/// Wraps a forward mixer so the device hears it playing backward.
+///
+/// The `fill` closure from `play_ahead` calls this with a *device-frame cursor* that starts at the
+/// current timeline position and increases monotonically (device always consumes frames in order).
+/// We record the cursor on the first call (`start`). Device frame `k` after it plays the
+/// fractional timeline position
+///
+///   start − 1 − k × abs_speed
+///
+/// linearly interpolated between the two timeline frames around it. So as device time advances,
+/// the timeline retreats, and the fractional position carries across callbacks: with a mixer
+/// that keeps no state between calls, the output does not depend on how playback is split into
+/// callbacks. A stateful effect chain can still differ, because where a cache refill starts
+/// depends on the callback that triggered it.
+///
+/// **Caching**: the inner `mix` renders `WINDOW` timeline frames per call rather than one output
+/// block's worth, so a run of output blocks is served from one render. Each refill starts earlier
+/// on the timeline than the last, so a stateful effect chain restarts with its full pre-roll on
+/// every refill; effects whose pre-roll exceeds the window (reverb, delays, dereverb, denoise)
+/// pay more than the window they return.
+fn reverse_wrap(mut mix: impl FnMut(i64, &mut [f32], usize) + Send + 'static, abs_speed: f64) -> impl FnMut(i64, &mut [f32], usize) + Send {
+    // Forward-render this many timeline frames per refill (about 0.68 s at 48 kHz). Larger than
+    // speech enhance's pre-roll, but smaller than denoise, dereverb, reverb and delay pre-rolls.
+    const WINDOW: usize = 32_768;
+
+    let mut start: Option<i64> = None;
+    // Forward-rendered cache covering timeline [cache_start, cache_start + cache_frames).
+    // Successive reverse output blocks are sliced from this cache without re-invoking `mix`.
+    let mut cache: Vec<f32> = Vec::new();
+    let mut cache_start: i64 = 0;
+    let mut cache_frames: usize = 0;
+    let mut cache_ch: usize = 0;
+
+    move |cursor: i64, buf: &mut [f32], ch: usize| {
+        let usable_speed = abs_speed.is_finite() && abs_speed > 0.0 && abs_speed <= MAX_REVERSE_SPEED;
+        if ch == 0 || ch > MAX_CHANNELS || buf.is_empty() || !buf.len().is_multiple_of(ch) || !usable_speed {
+            buf.fill(0.0);
+            return;
+        }
+        let out_frames = buf.len() / ch;
+        // Record the cursor at the moment J is first pressed (= timeline position at that instant).
+        // Reset (and invalidate the cache) if cursor jumps backward.
+        let s = match start {
+            Some(s) if cursor >= s => s,
+            _ => {
+                cache_frames = 0; // cursor reset: stale cache must not be served
+                start = Some(cursor);
+                cursor
+            }
+        };
+        // Map increasing device cursor → decreasing timeline position. Output frame `k` (counted
+        // from `s`) plays fractional timeline position `s − 1 − k × abs_speed`. Every frame's
+        // position comes from its absolute index, never from per-call lengths or ratios, so the
+        // output does not depend on how the device splits playback into callbacks.
+        let device_elapsed = cursor.saturating_sub(s);
+        let position = |k: usize| s as f64 - 1.0 - (device_elapsed as f64 + k as f64) * abs_speed;
+        let newest = position(0);
+        let oldest = position(out_frames - 1);
+        // Reached or passed the start of the timeline; or a position too far out for frame
+        // arithmetic (a hostile cursor), which no sequence reaches.
+        if newest < 0.0 || !oldest.is_finite() || newest > i64::MAX as f64 - FRAME_MARGIN as f64 {
+            buf.fill(0.0);
+            return;
+        }
+        // Interpolation reads floor(position) and the frame after it, so the needed range
+        // includes the neighbour on the far side of this block's seam.
+        let need_start = (oldest.floor() as i64).max(0);
+        let need_end = (newest.floor() as i64).saturating_add(2);
+        let needed = usize::try_from(need_end.saturating_sub(need_start)).unwrap_or(usize::MAX);
+        if needed > MAX_REVERSE_SPAN {
+            // an absurd callback size: silence rather than an allocation sized by it
+            buf.fill(0.0);
+            return;
+        }
+
+        // Refill the forward-rendered cache when it no longer covers [need_start, need_end).
+        // Each refill renders WINDOW frames in one mixer call, paying pre-roll cost once and
+        // then serving many successive reverse output blocks from the same rendered data.
+        let cache_end = cache_start.saturating_add(i64::try_from(cache_frames).unwrap_or(i64::MAX));
+        if ch != cache_ch || cache_frames == 0 || need_start < cache_start || need_end > cache_end {
+            let window_frames = WINDOW.max(needed);
+            let new_start = need_end.saturating_sub(i64::try_from(window_frames).unwrap_or(i64::MAX)).max(0);
+            let new_frames = usize::try_from(need_end.saturating_sub(new_start)).unwrap_or(0).min(window_frames);
+            cache.clear();
+            cache.resize(new_frames.saturating_mul(ch), 0.0);
+            mix(new_start, &mut cache, ch);
+            cache.iter_mut().filter(|x| !x.is_finite()).for_each(|x| *x = 0.0);
+            cache_start = new_start;
+            cache_frames = new_frames;
+            cache_ch = ch;
+        }
+
+        for (k, frame) in buf.chunks_exact_mut(ch).enumerate() {
+            let pos = position(k);
+            if pos < 0.0 {
+                // Past the start of the timeline: silence rather than stretching what is left.
+                frame.fill(0.0);
+                continue;
+            }
+            let lo = pos.floor();
+            let t = (pos - lo) as f32;
+            let Ok(lo) = usize::try_from((lo as i64).saturating_sub(cache_start)) else {
+                frame.fill(0.0);
+                continue;
+            };
+            let at = lo.saturating_mul(ch);
+            for (c, out) in frame.iter_mut().enumerate() {
+                let s0 = cache.get(at.saturating_add(c)).copied().unwrap_or(0.0);
+                let s1 = cache.get(at.saturating_add(ch).saturating_add(c)).copied().unwrap_or(s0);
+                *out = s0 + (s1 - s0) * t;
+            }
+        }
+    }
 }
 
 /// `mix` (rendered at `from`, the device rate) played back at `from / to` times the speed with the
@@ -386,6 +519,180 @@ mod tests {
         mix(i64::from(to), &mut buf, 2);
         assert!(buf.iter().all(|x| x.is_finite()));
         assert!(buf.iter().any(|x| x.abs() > 0.1));
+    }
+
+    #[test]
+    fn reverse_wrap_produces_audio_and_is_finite() {
+        let sr = 48_000u32;
+        let tones = vec![440.0, 660.0];
+        let inner = tone_mix(sr, tones, false);
+        let mut rev = reverse_wrap(inner, 1.0);
+        // At cursor=48000 (1 second in), there should be reversed audio.
+        let mut buf = vec![0.0f32; 2048];
+        rev(sr as i64, &mut buf, 2);
+        assert!(buf.iter().all(|x| x.is_finite()), "reverse output must be finite");
+        assert!(buf.iter().any(|x| x.abs() > 0.01), "reverse output must have signal");
+    }
+
+    #[test]
+    fn reverse_wrap_at_start_of_timeline_produces_silence() {
+        let sr = 48_000u32;
+        let inner = tone_mix(sr, vec![440.0], false);
+        let mut rev = reverse_wrap(inner, 1.0);
+        // cursor=0: timeline_end=0, so we've hit the start — must output silence.
+        let mut buf = vec![1.0f32; 512];
+        rev(0, &mut buf, 1);
+        assert!(buf.iter().all(|x| *x == 0.0), "must be silent at timeline start");
+    }
+
+    #[test]
+    fn reverse_wrap_2x_speed_produces_finite_output() {
+        // Use a ramp so each timeline position yields a distinct, nonzero value.
+        let sr = 48_000u32;
+        let block = 2048usize;
+        let ramp_mix = move |start: i64, buf: &mut [f32], ch: usize| {
+            for (i, frame) in buf.chunks_exact_mut(ch).enumerate() {
+                let v = (start + i as i64) as f32 / sr as f32;
+                frame.iter_mut().for_each(|s| *s = v);
+            }
+        };
+        // Start 4 seconds in so 2× retreat won't hit timeline zero within two blocks.
+        let start_cursor: i64 = sr as i64 * 4;
+        let mut rev = reverse_wrap(ramp_mix, 2.0);
+
+        // First call.
+        let mut buf1 = vec![0.0f32; block * 2]; // stereo
+        rev(start_cursor, &mut buf1, 2);
+        assert!(buf1.iter().all(|x| x.is_finite()), "2x reverse first call must be finite");
+        assert!(buf1.iter().any(|x| x.abs() > 0.0), "2x reverse first call must be nonzero");
+
+        // Second call: device advances by `block` frames; timeline retreats by block*2 at 2× speed.
+        let mut buf2 = vec![0.0f32; block * 2];
+        rev(start_cursor + block as i64, &mut buf2, 2);
+        assert!(buf2.iter().all(|x| x.is_finite()), "2x reverse second call must be finite");
+        // At 2× reverse speed the second block starts 2×block earlier on the timeline than the first.
+        // The ramp encodes position, so buf2 samples should be strictly less than buf1 samples.
+        assert!(buf2[0] < buf1[0], "2x reverse: second call must read earlier on timeline; buf2[0]={} buf1[0]={}", buf2[0], buf1[0]);
+    }
+
+    /// Checks that adjacent reverse-playback blocks join like neighbouring source frames: the
+    /// seam is no larger than the sine's largest one-frame step, so there is no click.
+    #[test]
+    fn reverse_wrap_block_seams_are_continuous() {
+        let sr = 48_000u32;
+        let hz = 440.0f64;
+        let block = 1024usize;
+        let sine_mix = move |start: i64, buf: &mut [f32], ch: usize| {
+            for (i, frame) in buf.chunks_exact_mut(ch).enumerate() {
+                let t = (start + i as i64) as f64 / sr as f64;
+                let v = (std::f64::consts::TAU * hz * t).sin() as f32;
+                frame.iter_mut().for_each(|s| *s = v);
+            }
+        };
+        let start_cursor: i64 = sr as i64 * 10;
+        let mut rev = reverse_wrap(sine_mix, 1.0);
+        let mut buf1 = vec![0.0f32; block];
+        let mut buf2 = vec![0.0f32; block];
+        rev(start_cursor, &mut buf1, 1);
+        rev(start_cursor + block as i64, &mut buf2, 1);
+        // The last sample of block 1 and the first sample of block 2 must be adjacent on the
+        // timeline, so they differ by no more than one frame's step of the sine.
+        let seam = (buf1[block - 1] - buf2[0]).abs();
+        let max_step = (std::f64::consts::TAU * hz / f64::from(sr)) as f32;
+        assert!(seam <= max_step + 1e-6, "click at block seam: |buf1[-1] - buf2[0]| = {seam:.6}, one-frame step is at most {max_step:.6}");
+    }
+
+    /// Slow reverse must not depend on how the device splits playback into callbacks: the
+    /// fractional source position carries across seams and the seam's neighbour sample is used.
+    #[test]
+    fn reverse_wrap_slow_output_is_independent_of_callback_sizes() {
+        let ramp_mix = |start: i64, buf: &mut [f32], ch: usize| {
+            for (i, frame) in buf.chunks_exact_mut(ch).enumerate() {
+                frame.fill((start + i as i64) as f32 / 10_000.0);
+            }
+        };
+        let start_cursor = 10_000i64;
+        let play = |sizes: &[usize]| {
+            let mut rev = reverse_wrap(ramp_mix, 0.5);
+            let mut out = Vec::new();
+            let mut cursor = start_cursor;
+            for &n in sizes {
+                let mut buf = vec![0.0f32; n];
+                rev(cursor, &mut buf, 1);
+                out.extend(buf);
+                cursor += n as i64;
+            }
+            out
+        };
+        let whole = play(&[2048]);
+        assert_eq!(play(&[1023, 1025]), whole, "uneven callbacks changed the output");
+        assert_eq!(play(&[1024, 1024]), whole, "even callbacks changed the output");
+        // The source is far from its start, so every frame keeps retreating: no repeated sample
+        // at a seam and no early silence.
+        assert!(whole.windows(2).all(|w| w[1] < w[0]), "reverse output must strictly retreat");
+        assert!(whole[whole.len() - 1] > 0.5, "output fell silent while the source still had audio");
+    }
+
+    #[test]
+    fn reverse_wrap_blocks_sequence_backward_on_timeline() {
+        // Verify that successive calls retreat on the timeline rather than advancing.
+        // Use a ramp signal so different timeline positions produce measurably different output.
+        let sr = 48_000u32;
+        let block = 1024usize;
+        // Ramp: sample value = frame index / sr (unique per position, easy to sum-check).
+        let ramp_mix = move |start: i64, buf: &mut [f32], ch: usize| {
+            for (i, frame) in buf.chunks_exact_mut(ch).enumerate() {
+                let v = (start + i as i64) as f32 / sr as f32;
+                frame.iter_mut().for_each(|s| *s = v);
+            }
+        };
+        let start_cursor: i64 = sr as i64 * 10; // 10 seconds in
+        let mut rev = reverse_wrap(ramp_mix, 1.0);
+        // First call plays timeline frames start-1 down to start-block, so buf1[0] ≈ start/sr.
+        let mut buf1 = vec![0.0f32; block];
+        rev(start_cursor, &mut buf1, 1);
+        // Second call: cursor advances by block; timeline retreats by block.
+        let mut buf2 = vec![0.0f32; block];
+        rev(start_cursor + block as i64, &mut buf2, 1);
+        // buf1 first sample should be higher (later in timeline) than buf2 first sample.
+        assert!(buf1[0] > buf2[0], "reverse must retreat on the timeline: buf1[0]={} buf2[0]={}", buf1[0], buf2[0]);
+        // Adjacent: buf1 ends where buf2 began (within float rounding).
+        assert!((buf1[block - 1] - buf2[0]).abs() < 1e-4, "blocks must be adjacent on the timeline");
+    }
+
+    /// AutoCut: cursors at the ends of the `i64` range, odd channel counts and speeds the shuttle
+    /// never asks for give silence. A cursor near `i64::MAX` overflowed the needed range (a
+    /// panic in debug builds) before the frame arithmetic saturated.
+    #[test]
+    fn reverse_wrap_hostile_input_is_silent() {
+        let ramp = |start: i64, buf: &mut [f32], ch: usize| {
+            for (i, frame) in buf.chunks_exact_mut(ch).enumerate() {
+                frame.fill(((start.wrapping_add(i as i64)) % 1000) as f32 / 1000.0 + 0.5);
+            }
+        };
+        for cursor in [i64::MAX, i64::MAX - 1, i64::MIN, -1] {
+            let mut rev = reverse_wrap(ramp, 1.0);
+            let mut buf = vec![1.0f32; 512];
+            rev(cursor, &mut buf, 2);
+            assert!(buf.iter().all(|x| *x == 0.0), "cursor {cursor} must be silent");
+        }
+        for ch in [0usize, 3, 65] {
+            let mut rev = reverse_wrap(ramp, 1.0);
+            let mut buf = vec![1.0f32; 512];
+            rev(48_000, &mut buf, ch);
+            assert!(buf.iter().all(|x| *x == 0.0), "{ch} channels must be silent");
+        }
+        for speed in [f64::NAN, f64::INFINITY, 0.0, -1.0, 1e300] {
+            let mut rev = reverse_wrap(ramp, speed);
+            let mut buf = vec![1.0f32; 512];
+            rev(48_000 * 3600, &mut buf, 2);
+            assert!(buf.iter().all(|x| *x == 0.0), "speed {speed} must be silent");
+        }
+        // a mixer that returns NaN never reaches the device
+        let mut rev = reverse_wrap(|_, buf: &mut [f32], _| buf.fill(f32::NAN), 2.0);
+        let mut buf = vec![1.0f32; 512];
+        rev(48_000, &mut buf, 2);
+        assert!(buf.iter().all(|x| x.is_finite()));
     }
 
     /// A stationary voiced-speech stand-in: harmonics of `f0` falling off as 1/h.

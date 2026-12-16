@@ -2609,11 +2609,23 @@ impl eframe::App for FilmcraftApp {
 }
 
 /// Effective sample rate for shuttle playback. The audio device still runs at `device_rate`,
-/// so at 2x its output samples represent twice the timeline duration. Reverse and
-/// extreme shuttle speeds remain silent rather than asking the mixer for invalid rates.
+/// so at 2x its output samples represent twice the timeline duration.
+///
+/// For **forward** speeds the mixer is asked for `device_rate / speed`, a lower rate than normal,
+/// so the device (which always runs at `device_rate`) plays the timeline back faster.
+///
+/// For **reverse** speeds the mixer rate equals `device_rate`: the device still runs at its
+/// natural rate, and the reverse mixer (`shuttle::mix`) walks the timeline backward at
+/// `abs(speed)`.
+///
+/// Speeds outside 0.5×–4× in either direction (for example ¼× slow shuttle and 8×) stay silent.
 fn shuttle_mix_rate(device_rate: u32, speed: f64) -> Option<u32> {
-    if device_rate == 0 || !speed.is_finite() || !(0.5..=4.0).contains(&speed) {
+    if device_rate == 0 || !speed.is_finite() || !(0.5..=4.0).contains(&speed.abs()) {
         return None;
+    }
+    if speed < 0.0 {
+        // Reverse: the device runs at its natural rate; the mixer closure handles reversal.
+        return Some(device_rate);
     }
     let rate = (f64::from(device_rate) / speed).round();
     if !(1.0..=f64::from(u32::MAX)).contains(&rate) {
@@ -3067,14 +3079,25 @@ mod audio_recovery_tests {
         }
     }
 
+    /// Checks that `shuttle_mix_rate` returns the expected mix rate for forward and reverse speeds,
+    /// and that forward shuttle playback opens the audio device and keeps it as the master clock.
+    /// (Was `forward_shuttle_playback_keeps_audio_enabled` before reverse shuttle had sound.)
     #[test]
-    fn forward_shuttle_playback_keeps_audio_enabled() {
+    fn shuttle_speeds_keep_audio_enabled() {
         assert_eq!(shuttle_mix_rate(48_000, 1.0), Some(48_000));
         assert_eq!(shuttle_mix_rate(48_000, 2.0), Some(24_000));
         assert_eq!(shuttle_mix_rate(48_000, 4.0), Some(12_000));
-        assert_eq!(shuttle_mix_rate(48_000, -1.0), None);
+        // Reverse speeds return Some(device_rate); the mixer closure handles reversal.
+        assert_eq!(shuttle_mix_rate(48_000, -0.5), Some(48_000));
+        assert_eq!(shuttle_mix_rate(48_000, -1.0), Some(48_000));
+        assert_eq!(shuttle_mix_rate(48_000, -2.0), Some(48_000));
+        assert_eq!(shuttle_mix_rate(48_000, -4.0), Some(48_000));
+        assert_eq!(shuttle_mix_rate(48_000, -0.25), None);
+        assert_eq!(shuttle_mix_rate(48_000, -8.0), None);
         assert_eq!(shuttle_mix_rate(0, 2.0), None);
+        assert_eq!(shuttle_mix_rate(0, -2.0), None);
         assert_eq!(shuttle_mix_rate(48_000, f64::NAN), None);
+        assert_eq!(shuttle_mix_rate(48_000, f64::NEG_INFINITY), None);
 
         let mut session = Session::default();
         session.execute("file.newSequence", json!({"width":16,"height":16})).unwrap();
@@ -3085,6 +3108,48 @@ mod audio_recovery_tests {
         app.end_preroll(0.0);
         assert_eq!(starts.load(Ordering::Relaxed), 1, "2x playback must start audio output");
         assert!(app.playback.audio_clock, "the device is still the master clock");
+        app.stop();
+    }
+
+    /// Verifies that `play(-1.0)` (J) opens the audio device and uses it as the master clock, and
+    /// that the device clock moves the playhead backward.
+    #[test]
+    fn reverse_shuttle_playback_starts_audio() {
+        let mut session = Session::default();
+        session.execute("file.newSequence", json!({"width":16,"height":16})).unwrap();
+        let mut app = FilmcraftApp::new(session);
+        let starts = Arc::new(AtomicUsize::new(0));
+        app.audio = Some(Box::new(Device { ready: true, starts: starts.clone(), reading: Some(4_800) }));
+        app.session.set_playhead(Tick::from_seconds_f64(1.0));
+        let expected = app.session.sequence_rate().snap(app.session.playhead() - Tick::from_seconds_f64(0.1));
+        app.play(-1.0);
+        app.end_preroll(0.0);
+        assert_eq!(starts.load(Ordering::Relaxed), 1, "reverse playback must start audio output");
+        assert!(app.playback.audio_clock, "the device is still the master clock");
+        app.advance_playback(&egui::Context::default());
+        assert_eq!(app.session.playhead(), expected, "the device clock moves the playhead backward");
+        app.stop();
+    }
+
+    /// Verifies that stopping reverse playback and resuming forward playback opens a fresh audio
+    /// stream, keeping the device as the master clock for the new direction.
+    #[test]
+    fn stopping_reverse_and_resuming_forward_restarts_audio() {
+        let mut session = Session::default();
+        session.execute("file.newSequence", json!({"width":16,"height":16})).unwrap();
+        let mut app = FilmcraftApp::new(session);
+        let starts = Arc::new(AtomicUsize::new(0));
+        app.audio = Some(Box::new(Device { ready: true, starts: starts.clone(), reading: Some(0) }));
+        app.play(-1.0);
+        app.end_preroll(0.0);
+        assert_eq!(starts.load(Ordering::Relaxed), 1, "reverse must start audio");
+        assert!(app.playback.audio_clock);
+        app.stop();
+        assert!(!app.playback.playing, "must be stopped");
+        app.play(1.0);
+        app.end_preroll(0.0);
+        assert_eq!(starts.load(Ordering::Relaxed), 2, "forward after reverse must open a fresh audio stream");
+        assert!(app.playback.audio_clock, "device must be master clock for forward play");
         app.stop();
     }
 
@@ -3188,7 +3253,7 @@ mod audio_recovery_tests {
             app.apply_prefs(&ctx);
             assert_eq!(starts.load(Ordering::Relaxed), expected_starts, "unchanged settings do not restart");
         }
-        for speed in [-1.0, 8.0] {
+        for speed in [-8.0, 8.0] {
             app.play(speed);
             app.end_preroll(0.0);
             assert!(!app.playback.audio_clock, "unsupported speed {speed} remains silent");
