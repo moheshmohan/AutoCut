@@ -385,7 +385,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     // the title is translated; the window keeps one id whatever the interface language
     let id = egui::Id::new(("clip-dialog", pre));
     let prompt = is_save_prompt(&d.command);
-    let body = |ui: &mut egui::Ui| {
+    let mut body = |ui: &mut egui::Ui| {
         let p = &mut d.params;
         match d.command.as_str() {
             "edit.pasteAttributes" | "edit.removeAttributes" => {
