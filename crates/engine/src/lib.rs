@@ -2006,6 +2006,8 @@ mod transition_tools_tests;
 #[cfg(test)]
 mod trim_tests;
 #[cfg(test)]
+mod unreadable_targets_tests;
+#[cfg(test)]
 mod vfx_tests;
 #[cfg(test)]
 mod video_template_frames_tests;

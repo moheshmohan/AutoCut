@@ -27,7 +27,7 @@ use filmcraft_speech::speakers::{self, Embedder, Turn};
 use filmcraft_time::{TICKS_PER_SECOND, Tick};
 use serde_json::{Value, json};
 
-use crate::commands::{CommandSpec, always, audio_effect_targets, bad, bool_p, clips_p, str_p};
+use crate::commands::{CommandSpec, always, audio_effect_targets, bad, bool_p, str_p, target_clips_p};
 use crate::{EngineError, Result, Session};
 
 pub const KEEP: &str = "audio.keepSpeakers";
@@ -259,7 +259,9 @@ fn run(s: &mut Session, p: &Value, cmd: &'static str) -> Result<Value> {
     if let Some(path) = str_p(p, "path") {
         return file(p, cmd, path, &set);
     }
-    let clips = audio_effect_targets(s, &clips_p(s, p));
+    // clips that are named must be readable: an unreadable name never silences the selection
+    let named = target_clips_p(s, p, cmd)?;
+    let clips = audio_effect_targets(s, &named.unwrap_or_else(|| s.state.selection.clone()));
     if clips.is_empty() {
         return Err(bad(cmd, "select audio clips (or video clips with linked audio), or give `path`"));
     }

@@ -119,6 +119,27 @@ fn keeping_the_main_speaker_fades_the_other_down() {
     assert!(!clip(&s, c).effects.iter().any(|e| e.effect == EFFECT));
 }
 
+/// A `clips` / `clip` that is given but can't be read is refused, naming the key: it never
+/// silences the selection's speakers instead (the #6492 rule, on AutoCut's own command).
+#[test]
+fn an_unreadable_target_is_refused_instead_of_silencing_the_selection() {
+    let (mut s, c, _) = session();
+    s.state.selection = vec![c];
+    for bad in [json!({"clips": c.0}), json!({"clips": [c.0.to_string()]}), json!({"clips": []}), json!({"clip": [c.0]}), json!({"clip": null})] {
+        let mut p = bad.clone();
+        p["speakers"] = json!([1]);
+        p["wait"] = json!(true);
+        match s.execute(REMOVE, p) {
+            Err(EngineError::BadParams { msg, .. }) => assert!(msg.contains("`clip"), "{bad}: {msg}"),
+            other => panic!("{bad}: expected a refusal naming the key, got {other:?}"),
+        }
+        assert!(!clip(&s, c).effects.iter().any(|e| e.effect == EFFECT), "{bad} silenced the selection");
+    }
+    // with no target, the selection is acted on, as before
+    s.execute(REMOVE, json!({"speakers": [1], "wait": true})).unwrap();
+    assert!(clip(&s, c).effects.iter().any(|e| e.effect == EFFECT));
+}
+
 #[test]
 fn analysing_only_changes_nothing() {
     let (mut s, c, _) = session();

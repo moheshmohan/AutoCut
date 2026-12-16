@@ -19,8 +19,8 @@ use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick, TimeRange, parse_timecod
 use serde_json::{Value, json};
 
 use crate::commands::{
-    CommandSpec, always, bad, bool_p, clips_p, f64_p, has_project_selection, has_selection, has_seq, item_p, place_item, source_range, str_p, time_p, u64_p,
-    with_links,
+    CommandSpec, always, bad, bool_p, clips_p, f64_p, has_project_selection, has_selection, has_seq, item_p, place_item, source_range, str_p, target_clips_p,
+    time_p, u64_p, with_links,
 };
 use crate::{EngineError, Result, Session};
 
@@ -1116,7 +1116,8 @@ fn paste_attributes(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn remove_attributes(s: &mut Session, p: &Value) -> Result<Value> {
     let sel = attr_sel(p);
-    let targets = with_links(s, &clips_p(s, p));
+    // clips that are named must be readable: an unreadable name never strips the selection
+    let targets = with_links(s, &target_clips_p(s, p, "edit.removeAttributes")?.unwrap_or_else(|| s.state.selection.clone()));
     let seq = s.active_sequence().ok_or(EngineError::NoSequence)?;
     let frame = (seq.settings.width, seq.settings.height);
     let sizes: BTreeMap<ClipId, (u32, u32)> =
@@ -1757,7 +1758,11 @@ fn replace_with(s: &mut Session, p: &Value, how: Replace) -> Result<Value> {
         Replace::Bin => "clip.replaceFromBin",
     };
     let new_item = match how {
-        Replace::Bin => item_p(p, "item").or_else(|| s.state.project_selection.iter().copied().find(|i| is_clip_item(&s.project, *i))),
+        // a replacement that is given must be readable: it never stands for the Project panel's selection
+        Replace::Bin => match p.get("item") {
+            Some(v) => Some(v.as_u64().map(ItemId).ok_or_else(|| bad(cmd, "`item` must be an integer item id"))?),
+            None => s.state.project_selection.iter().copied().find(|i| is_clip_item(&s.project, *i)),
+        },
         _ => s.state.source_item,
     }
     .ok_or_else(|| bad(cmd, "no replacement clip"))?;
@@ -1780,7 +1785,7 @@ fn replace_with(s: &mut Session, p: &Value, how: Replace) -> Result<Value> {
     };
     let src_ph = s.state.source_playhead;
     let ph = s.playhead();
-    let targets = with_links(s, &clips_p(s, p));
+    let targets = with_links(s, &target_clips_p(s, p, cmd)?.unwrap_or_else(|| s.state.selection.clone()));
     let src_channels = pi.as_media().and_then(|m| m.interpret.audio_channels.as_ref()).and_then(|a| a.clips.first().cloned()).unwrap_or_default();
     let (replaced, clamped) = s.edit_sequence("Replace With Clip", |q, _, _| {
         let (mut out, mut clamped) = (Vec::new(), Vec::new());
