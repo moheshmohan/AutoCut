@@ -509,3 +509,64 @@ fn roll_style_keeps_cube_edits_and_whole_passes() {
     d.frames(3);
     assert!(d.find(rolls).is_some() && d.find(cube).is_none());
 }
+
+/// The sequence's frame size.
+fn frame_size(d: &mut Driver) -> (f64, f64) {
+    let s = &d.harness.state().session.active_sequence().unwrap().settings;
+    (f64::from(s.width), f64::from(s.height))
+}
+
+/// Drag the `axis` field of a transition's centre `by` points.
+fn drag_center(d: &mut Driver, axis: &str, by: f64) {
+    let (x, y, w, h, _) = d.find(&format!("effectControls.transition.param.center.{axis}")).unwrap_or_else(|| panic!("no centre {axis} field"));
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    d.ok("ui.drag", json!({"from": {"x": cx, "y": cy}, "to": {"x": cx + by, "y": cy}, "steps": 8}));
+    d.frames(3);
+}
+
+/// Upstream #6327: a saved Radial Wipe is the Corner Sweep and shows its Corner only; the Iris
+/// style shows Center (kept on the picture as it is edited), Roundness and Angle, each style keeps
+/// the other's values, and Center and Roundness reset on their own.
+#[test]
+fn radial_style_preserves_corner_and_resets_center_and_roundness_independently() {
+    let (mut d, id) = saved_transition("radial_wipe", |k| matches!(k, "corner" | "feather" | "border_width" | "border_color" | "antialias"));
+    let (width, height) = frame_size(&mut d);
+    let style = "effectControls.transition.param.style";
+    let corners = "effectControls.transition.param.corner";
+    let shape = "effectControls.transition.param.roundness";
+    assert!(d.find(corners).is_some() && d.find(shape).is_none());
+    assert_eq!(d.label(style), "Corner Sweep");
+    assert!(d.transition(id).unwrap()["params"]["style"].is_null());
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"corner": 2}}));
+    d.click(style);
+    d.click("effectControls.transition.param.style.option.1");
+    assert!(d.find(shape).is_some() && d.find(corners).is_none());
+    // edits stop at the picture's edges, even when the other axis stored is outside
+    let point = |d: &mut Driver| d.transition(id).unwrap()["params"]["center"]["Vec2"].clone();
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"center": [12, -1]}}));
+    d.frames(3);
+    drag_center(&mut d, "x", -200.0);
+    assert_eq!(point(&mut d), json!({"x": 0.0, "y": -1.0}));
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"center": [width - 12.0, height + 5.0]}}));
+    d.frames(3);
+    drag_center(&mut d, "x", 200.0);
+    drag_center(&mut d, "y", 200.0);
+    assert_eq!(point(&mut d), json!({"x": width, "y": height}));
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"roundness": 17, "angle": 47, "center": [14, 18]}}));
+    d.frames(3);
+    d.click("effectControls.transition.param.center.reset");
+    assert_eq!(d.transition(id).unwrap()["params"]["center"], json!({"Vec2": {"x": width / 2.0, "y": height / 2.0}}));
+    assert_eq!(d.transition(id).unwrap()["params"]["roundness"], json!({"Float": 17.0}));
+    d.click("effectControls.transition.param.roundness.reset");
+    let params = &d.transition(id).unwrap()["params"];
+    assert_eq!(params["roundness"], json!({"Float": 100.0}));
+    assert_eq!(params["angle"], json!({"Float": 47.0}));
+    d.exec("edit.undo", json!({}));
+    d.click(style);
+    d.click("effectControls.transition.param.style.option.0");
+    assert!(d.find(corners).is_some() && d.find(shape).is_none());
+    let params = &d.transition(id).unwrap()["params"];
+    assert_eq!(params["corner"], json!({"Choice": 2}));
+    assert_eq!(params["roundness"], json!({"Float": 17.0}));
+    assert_eq!(params["angle"], json!({"Float": 47.0}));
+}

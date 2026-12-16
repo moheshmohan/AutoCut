@@ -45,6 +45,17 @@ pub fn repeated_roll(effect: &crate::EffectInstance) -> bool {
 pub fn cube_field(id: &str) -> bool {
     matches!(id, "direction" | "perspective")
 }
+
+/// Whether a Radial Wipe opens as an iris (the Iris style, upstream #6327). Only a stored Iris
+/// style does: a Radial Wipe saved before the style existed sweeps from its corner.
+pub fn radial_iris(effect: &crate::EffectInstance) -> bool {
+    matches!(effect.param("style").map(|p| &p.value), Some(crate::ParamValue::Choice(1)))
+}
+
+/// The Radial Wipe settings only its Iris style uses.
+pub fn iris_field(id: &str) -> bool {
+    matches!(id, "center" | "roundness" | "angle")
+}
 pub const AA_OPTS: &[&str] = &["Off", "Low", "Medium", "High"];
 pub const AXIS_OPTS: &[&str] = &["Horizontal", "Vertical"];
 pub const CORNER_OPTS: &[&str] = &["Top Left", "Top Right", "Bottom Right", "Bottom Left"];
@@ -368,7 +379,23 @@ pub(crate) fn video_transition_defs() -> Vec<EffectDef> {
             m,
             with(vec![angle("angle", "Wipe Angle", 90.0), range("plateaus", "Plateaus", 5.0, 1.0, 64.0, ""), feather(4.0)], border()),
         ),
-        tr("radial_wipe", "Radial Wipe", WIPE, m, with(vec![ch("corner", "Corner", CORNER_OPTS, 0), feather(0.0)], border())),
+        tr(
+            "radial_wipe",
+            "Radial Wipe",
+            WIPE,
+            m,
+            with(
+                vec![
+                    ch("style", "Style", &["Corner Sweep", "Iris"], 1),
+                    ch("corner", "Corner", CORNER_OPTS, 0),
+                    centre(),
+                    num("roundness", "Roundness", 100.0, 100.0, "%"),
+                    angle("angle", "Angle", 0.0),
+                    feather(0.0),
+                ],
+                border(),
+            ),
+        ),
         tr("soft_wipe", "Soft Wipe", WIPE, m, vec![angle("angle", "Wipe Angle", 90.0), feather(300.0)]),
         tr(
             "star_wipe",

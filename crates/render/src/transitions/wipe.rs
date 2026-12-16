@@ -46,9 +46,12 @@ pub(crate) fn wipe_px(st: &WipeStyle, a: [f32; 4], b: [f32; 4], d: f32) -> [f32;
     o
 }
 
+/// Intervals of the grid [`field_range`] samples, across and down.
+const FIELD_STEPS: usize = 48;
+
 /// Min/max of `field` over a coarse grid covering the frame (edges included).
 fn field_range(w: f32, h: f32, field: &(impl Fn(f32, f32) -> f32 + Sync)) -> (f32, f32) {
-    let n = 48;
+    let n = FIELD_STEPS;
     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
     for j in 0..=n {
         for i in 0..=n {
@@ -64,7 +67,11 @@ fn field_range(w: f32, h: f32, field: &(impl Fn(f32, f32) -> f32 + Sync)) -> (f3
 
 /// The sweeping wipe: B where `field < T(p)` (field in pixels).
 pub(crate) fn field_wipe(t: &Tx, st: WipeStyle, field: impl Fn(f32, f32) -> f32 + Sync) -> Image {
-    let (lo, hi) = field_range(t.wf, t.hf, &field);
+    sweep(t, st, field_range(t.wf, t.hf, &field), field)
+}
+
+/// [`field_wipe`] over a field whose range over the frame is `(lo, hi)`.
+fn sweep(t: &Tx, st: WipeStyle, (lo, hi): (f32, f32), field: impl Fn(f32, f32) -> f32 + Sync) -> Image {
     let m = st.margin() + (hi - lo) * 0.01;
     let thr = lo - m + t.p * (hi - lo + 2.0 * m);
     paint(t.w, t.h, |x, y| wipe_px(&st, t.pa(x, y), t.pb(x, y), field(x, y) - thr))
@@ -126,6 +133,10 @@ fn rot(x: f32, y: f32, deg: f32) -> (f32, f32) {
     (x * c + y * s, -x * s + y * c)
 }
 
+fn iris_radius(x: f32, y: f32) -> f32 {
+    (x.powi(2) + y.powi(2)).sqrt()
+}
+
 pub(super) fn apply(id: &str, t: &Tx) -> Option<Image> {
     let st = WipeStyle::of(t);
     let (cx, cy) = t.center();
@@ -143,6 +154,38 @@ pub(super) fn apply(id: &str, t: &Tx) -> Option<Image> {
                 let a = (x - cx).atan2(-(y - cy)) - start;
                 a.rem_euclid(TAU) / TAU * scale
             })
+        }
+        "radial_wipe" if filmcraft_project::vtransition::radial_iris(t.e) => {
+            // the Iris style (upstream #6327): only the iris eases; the corner sweep and the shared
+            // wipe clock are as they were
+            let p = filmcraft_project::keyframe::cubic_bezier_y_for_x(0.4, 0.0, 0.8, 1.0, f64::from(t.p)) as f32;
+            let iris = Tx { p, ..*t };
+            // a centre near the f32 range would square to infinity and leave NaN pixels; a
+            // billion pixels off the picture opens the same straight edge
+            let (cx, cy) = (cx.clamp(-1e9, 1e9), cy.clamp(-1e9, 1e9));
+            let roundness = t.frac("roundness").clamp(0.0, 1.0);
+            let (s, c) = t.num("angle").to_radians().sin_cos();
+            let field = |x, y| {
+                let (x, y) = (x - cx, y - cy);
+                let radius = iris_radius(x, y);
+                if roundness >= 1.0 {
+                    return radius;
+                }
+                // only the mask turns; both shapes have the same radius along their axes
+                let square = (x * c + y * s).abs().max((y * c - x * s).abs());
+                square + roundness * (radius - square)
+            };
+            let (sampled, hi) = field_range(t.wf, t.hf, &field);
+            // For a circle the nearest point of the frame gives the exact minimum. For a turned
+            // square or its blend with a circle, the distance changes by at most one per pixel, so
+            // the closest grid sample is within half a cell diagonal of the true minimum, even
+            // with the centre off the picture.
+            let lo = if roundness >= 1.0 {
+                field(cx.clamp(0.0, t.wf), cy.clamp(0.0, t.hf))
+            } else {
+                (sampled - t.wf.hypot(t.hf) / (2.0 * FIELD_STEPS as f32)).max(0.0)
+            };
+            sweep(&iris, st, (lo, hi), field)
         }
         "radial_wipe" => {
             let corner = t.choice("corner");
@@ -233,7 +276,7 @@ pub(super) fn apply(id: &str, t: &Tx) -> Option<Image> {
             })
         }
         // Legacy wipes rebuilt on the field engine (border / anti-aliasing / centre).
-        "iris_round" => field_wipe(t, st, move |x, y| ((x - cx).powi(2) + (y - cy).powi(2)).sqrt()),
+        "iris_round" => field_wipe(t, st, |x, y| iris_radius(x - cx, y - cy)),
         "iris_box" => field_wipe(t, st, move |x, y| (x - cx).abs().max((y - cy).abs() * asp)),
         "iris_diamond" => field_wipe(t, st, move |x, y| (x - cx).abs() + (y - cy).abs() * asp),
         "iris_cross" => field_wipe(t, st, move |x, y| {

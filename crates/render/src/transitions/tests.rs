@@ -472,6 +472,14 @@ fn every_parameter_changes_the_picture() {
             if d.id == "roll_3d" && filmcraft_project::vtransition::cube_field(pd.id) {
                 base.param_mut("style").unwrap().value = ParamValue::Choice(0);
             }
+            if d.id == "radial_wipe" {
+                if pd.id == "corner" {
+                    base.param_mut("style").unwrap().value = ParamValue::Choice(0);
+                } else if pd.id == "angle" {
+                    // a circle looks the same at every angle
+                    base.param_mut("roundness").unwrap().value = ParamValue::Float(0.);
+                }
+            }
             // the Bézier control points shape the "Custom Bézier" easing of shader transitions
             if pd.id.starts_with("bezier_")
                 && let Some(easing) = base.params.get_mut("easing")
@@ -542,6 +550,125 @@ fn wipe_border_and_centre() {
     // half-resolution parameters scale with the image
     let half = apply_scaled(&def.instance(), &a, &b, 0.5, 0.5);
     assert!(half.px.iter().all(|v| v.is_finite()));
+}
+
+/// Radial Wipe's Iris style (upstream #6327) opens from the centre with both pictures where they
+/// are, and plays backwards when reversed.
+#[test]
+fn modern_radial_iris_reveals_the_centre_and_keeps_the_pictures_registered() {
+    let e = filmcraft_project::find_effect("radial_wipe").unwrap().instance();
+    let a = paint(W, H, |x, y| [x / W as f32, y / H as f32, 0., 1.]);
+    let b = paint(W, H, |x, y| [x / W as f32, y / H as f32, 1., 1.]);
+    for f in [7, 15, 22] {
+        let frame = apply(&e, &a, &b, f as f32 / 30.);
+        assert_eq!(frame.get(64, 36), b.get(64, 36), "centre at {f}");
+        for (x, y) in [(0, 0), (127, 0), (0, 71), (127, 71), (0, 36), (127, 36)] {
+            assert_eq!(frame.get(x, y), a.get(x, y), "outer edge at {f}");
+        }
+        let vertical = if f == 22 { &b } else { &a };
+        for y in [0, 71] {
+            assert_eq!(frame.get(64, y), vertical.get(64, y), "vertical edge at {f}");
+        }
+        for (px, source) in frame.px.chunks_exact(4).zip(a.px.chunks_exact(4)) {
+            // the feather's coverage combines the same coordinates in floating point
+            assert!((px[0] - source[0]).abs() <= f32::EPSILON && (px[1] - source[1]).abs() <= f32::EPSILON);
+        }
+    }
+    let mut tr = timed_flicker(e);
+    tr.reverse = true;
+    let closed = apply_timed(&tr, &a, &b, tr.start + Tick(300), Tick(20), 1., None);
+    assert_eq!(closed.get(64, 36), a.get(64, 36));
+    assert_eq!(closed.get(0, 0), b.get(0, 0));
+}
+
+/// The iris starts at its true minimum: nothing of the incoming shot shows in the first instant,
+/// with the centre just outside the frame (upstream c1e20b67c, 0b1c48133)…
+#[test]
+fn modern_radial_iris_starts_clean_just_outside_the_frame() {
+    let a = paint(1920, 480, |_, _| [1., 0., 0., 1.]);
+    let b = paint(1920, 480, |_, _| [0., 0., 1., 1.]);
+    let mut e = filmcraft_project::find_effect("radial_wipe").unwrap().instance();
+    e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(980., -1.));
+    for roundness in [100., 40., 0.] {
+        e.param_mut("roundness").unwrap().value = ParamValue::Float(roundness);
+        let first = apply(&e, &a, &b, 0.001);
+        assert!(first == a, "roundness {roundness} started at {:?}", first.get(980, 0));
+        assert_eq!(apply(&e, &a, &b, 0.25).get(980, 0), b.get(980, 0));
+    }
+}
+
+/// … or between the samples of the range grid.
+#[test]
+fn modern_radial_iris_starts_clean_between_range_samples() {
+    // the centre is between neighbouring samples both ways on the 48-interval grid
+    let a = paint(1152, 648, |_, _| [1., 0., 0., 1.]);
+    let b = paint(1152, 648, |_, _| [0., 0., 1., 1.]);
+    let mut e = filmcraft_project::find_effect("radial_wipe").unwrap().instance();
+    e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(588., 331.));
+    for roundness in [100., 40., 0.] {
+        e.param_mut("roundness").unwrap().value = ParamValue::Float(roundness);
+        let first = apply(&e, &a, &b, 0.001);
+        assert!(first == a, "roundness {roundness} started at {:?}", first.get(588, 331));
+        assert_eq!(apply(&e, &a, &b, 0.25).get(588, 331), b.get(588, 331));
+    }
+}
+
+/// Roundness blends the circle into a square that Angle turns; a Radial Wipe saved before the
+/// styles (no style) sweeps from its corner as it did.
+#[test]
+fn modern_radial_roundness_keeps_angle_and_older_corner_wipes() {
+    let mut e = filmcraft_project::find_effect("radial_wipe").unwrap().instance();
+    let (a, b) = (frame_a(), frame_b());
+    let at = |e: &EffectInstance| apply(e, &a, &b, 0.5);
+    let circle = at(&e);
+    e.param_mut("roundness").unwrap().value = ParamValue::Float(0.);
+    let square = at(&e);
+    e.param_mut("angle").unwrap().value = ParamValue::Float(47.);
+    assert!(mean_abs(&at(&e), &square) > 0.01);
+    e.param_mut("roundness").unwrap().value = ParamValue::Float(100.);
+    assert!(at(&e) == circle);
+    e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(20., 10.));
+    assert_eq!(at(&e).get(20, 10), b.get(20, 10));
+    e.param_mut("style").unwrap().value = ParamValue::Choice(0);
+    for corner in 0..4 {
+        e.param_mut("corner").unwrap().value = ParamValue::Choice(corner);
+        let mut old = e.clone();
+        old.params.retain(|id, _| matches!(id.as_str(), "corner" | "feather" | "border_width" | "border_color" | "antialias"));
+        for p in [0.25, 0.5, 0.75] {
+            assert!(apply(&e, &a, &b, p) == apply(&old, &a, &b, p));
+        }
+    }
+}
+
+/// The corner sweep is unchanged: its fingerprints from before the Iris style.
+#[test]
+fn saved_radial_wipe_sweeps_from_its_corner_as_before() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut saved = filmcraft_project::find_effect("radial_wipe").unwrap().instance();
+    saved.params.retain(|id, _| matches!(id.as_str(), "corner" | "feather" | "border_width" | "border_color" | "antialias"));
+    for (p, hash) in [
+        (0.25, "422b3d15386e224f760d39765c36207b38279b9e6b0d46965c4920894920b64920984d555c5c20895c20b65c20e25c20"),
+        (0.50, "22335f0d3976224f760d397649392f0e46949ad3960d46965c49203c4f793b81b60d53b65c5c207b5d2d1660cc0d60d6"),
+        (0.75, "14376d0d3976224f760d39761f416d0d46969ad3960d4696354e690d53b63b81b60d53b6425d4c0d60d60d60d60d60d6"),
+    ] {
+        assert!(fingerprint_delta(&fingerprint(&apply(&saved, &a, &b, p)), hash) <= 4, "{p}");
+    }
+}
+
+/// Hostile Radial Wipe settings (a huge or non-finite centre, roundness or angle) draw finite
+/// pixels.
+#[test]
+fn radial_iris_survives_hostile_settings() {
+    let (a, b) = (frame_a(), frame_b());
+    let mut e = filmcraft_project::find_effect("radial_wipe").unwrap().instance();
+    for v in [f64::NAN, f64::INFINITY, -1e300, 1e300, 3e38] {
+        e.param_mut("center").unwrap().value = ParamValue::Vec2(Vec2::new(v, -v));
+        e.param_mut("roundness").unwrap().value = ParamValue::Float(v);
+        e.param_mut("angle").unwrap().value = ParamValue::Float(v);
+        for p in [0.001, 0.4, 0.999] {
+            assert!(apply(&e, &a, &b, p).px.iter().all(|x| x.is_finite()), "{v} at {p}");
+        }
+    }
 }
 
 #[test]

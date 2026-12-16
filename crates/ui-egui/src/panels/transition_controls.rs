@@ -169,7 +169,7 @@ pub fn effect_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, id
             row_line(ui);
 
             // an iris opens from a point of the picture: its centre is kept on it (upstream #6327)
-            let on_picture = x.effect.effect.starts_with("iris_");
+            let on_picture = x.effect.effect.starts_with("iris_") || iris_style(&x);
             for pd in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
                 if !shown(&x, pd.id) {
                     continue;
@@ -491,25 +491,37 @@ fn paint_ruler(p: &egui::Painter, ruler: Rect, view: (Tick, Tick), rate: FrameRa
 
 /// An edited axis of a point kept on the picture: from 0 to the frame's `size` on that axis.
 /// Whether setting `pid` of `x` is shown. A style's own settings show only in that style and
-/// keep their values in the other, as upstream's: 3D Roll's cube and roll settings (#6363).
+/// keep their values in the other, as upstream's: 3D Roll's cube and roll settings (#6363),
+/// Radial Wipe's corner and iris settings (#6327).
 fn shown(x: &Transition, pid: &str) -> bool {
-    use filmcraft_project::vtransition::{cube_field, repeated_roll};
+    use filmcraft_project::vtransition::{cube_field, iris_field, radial_iris, repeated_roll};
     match x.effect.effect.as_str() {
         "roll_3d" => pid == "style" || cube_field(pid) != repeated_roll(&x.effect),
+        "radial_wipe" => match pid {
+            "corner" => !radial_iris(&x.effect),
+            _ => !iris_field(pid) || radial_iris(&x.effect),
+        },
         _ => true,
     }
 }
 
-/// Whether setting `pid` of `x` is greyed out: Blur Amount with Motion Blur off.
+/// Whether setting `pid` of `x` is greyed out: Blur Amount with Motion Blur off, and an iris's
+/// Angle while it is a circle.
 fn greyed(x: &Transition, pid: &str) -> bool {
     let blur_off = matches!(x.effect.param("blur_enabled").map(|p| &p.value), Some(ParamValue::Bool(false)));
-    x.effect.effect == "roll_3d" && pid == "motion_blur" && blur_off
+    let circle = x.effect.f64_at("roundness", Tick::ZERO) >= 100.0;
+    (x.effect.effect == "roll_3d" && pid == "motion_blur" && blur_off) || (iris_style(x) && pid == "angle" && circle)
+}
+
+/// A Radial Wipe in its Iris style.
+fn iris_style(x: &Transition) -> bool {
+    x.effect.effect == "radial_wipe" && filmcraft_project::vtransition::radial_iris(&x.effect)
 }
 
 /// Whether setting `pid` of `x` has a reset of its own beside it (settings tuned one at a time,
-/// as upstream's: Flicker's Hold Frames and Blend, #6293).
+/// as upstream's: Flicker's Hold Frames and Blend, #6293; an iris's Center and Roundness, #6327).
 fn own_reset(x: &Transition, pid: &str) -> bool {
-    matches!((x.effect.effect.as_str(), pid), ("flicker", "hold_frames" | "blend"))
+    matches!((x.effect.effect.as_str(), pid), ("flicker", "hold_frames" | "blend")) || (iris_style(x) && matches!(pid, "center" | "roundness"))
 }
 
 /// What a setting's own reset sets, as `sequence.setTransition` takes it: its default (a centre:
