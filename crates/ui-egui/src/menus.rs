@@ -864,6 +864,12 @@ pub fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut params:
     if let Err(e) = &r {
         app.ui.status = e.clone();
     }
+    if r.is_ok() && id == "playhead.set" {
+        // A playhead move while playback runs continues from the new position (the pump would
+        // otherwise overwrite it on the next tick: upstream #1622). AutoCut runs control requests
+        // in `logic` with this pass's input time, so egui's time is the playback clock here.
+        app.reanchor_playback(ctx.input(|i| i.time));
+    }
     if r.is_ok() && matches!(id, "playhead.start" | "playhead.end") {
         crate::panels::timeline::reveal_playhead(app, ctx);
     }

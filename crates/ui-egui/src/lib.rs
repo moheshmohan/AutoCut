@@ -1322,6 +1322,25 @@ impl FilmcraftApp {
         panels::voiceover::on_stop(self);
     }
 
+    /// The playhead was moved while playback runs (`playhead.set`): re-base the playback clock
+    /// on the new position (`now` = the frame's time), so the next tick continues from it instead
+    /// of snapping back to the old anchor — the pump sets the playhead every frame and would
+    /// otherwise overwrite the move (upstream #1622). Does nothing while stopped, or during the
+    /// preroll: the clock then starts from wherever the playhead is. (AutoCut draws the session
+    /// playhead as it is, with no smoothing to clear.)
+    pub(crate) fn reanchor_playback(&mut self, now: f64) {
+        if !self.playback.playing || self.playback.preroll.is_some() {
+            return;
+        }
+        self.playback.anchor_tick = self.session.playhead();
+        self.playback.anchor_time = now;
+        if self.playback.audio_clock {
+            // re-aim the audio stream at the new position; its played-frame count restarts there
+            self.playback.audio_seen = (0, now);
+            self.start_audio(now);
+        }
+    }
+
     fn start_audio(&mut self, now: f64) {
         let Some(seq_id) = self.session.state.active_sequence else { return };
         let start_tick = self.session.playhead();
@@ -3302,6 +3321,116 @@ mod audio_recovery_tests {
         assert_eq!(app.playback.anchor_tick, displayed);
         assert_eq!(app.session.playhead(), displayed);
         assert!(app.ui.status.contains("Audio output failed"));
+        app.stop();
+    }
+
+    /// Upstream #1622: `playhead.set` while playback runs moves the playing playhead, and the
+    /// clock continues from the new position — it used to report success and be overwritten by
+    /// the next playback tick (it matters for agents over MCP and the control channel).
+    #[test]
+    fn playhead_set_during_playback_continues_from_the_new_position() {
+        let mut session = Session::default();
+        session.execute("file.openDemoProject", json!({})).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = FilmcraftApp::new(session);
+        let starts = Arc::new(AtomicUsize::new(0));
+        // a device that never consumes: the audio clock holds the playhead at its anchor
+        app.audio = Some(Box::new(Device { ready: true, starts: starts.clone(), reading: Some(0) }));
+        app.play(1.0);
+        app.end_preroll(0.0);
+        assert!(app.playback.audio_clock);
+        let run = |time: f64, app: &mut FilmcraftApp| {
+            let mut out = ctx.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| app.advance_playback(ui.ctx()));
+            out.textures_delta.clear();
+        };
+        run(0.5, &mut app);
+        // It moves the playhead through the same command path the control channel uses.
+        let r = crate::menus::invoke(&mut app, &ctx, "playhead.set", json!({"seconds": 5.0})).unwrap();
+        let want = Tick(r["time"].as_i64().expect("the set time"));
+        assert!(want > Tick::from_seconds_f64(4.9), "the playhead moved to the requested second: {want:?}");
+        assert_eq!(app.session.playhead(), want);
+        assert!(app.playback.playing, "playback keeps running through the move");
+        assert_eq!(app.playback.anchor_tick, want, "the playback clock re-based on the move");
+        assert_eq!(starts.load(Ordering::Relaxed), 2, "the audio stream was re-aimed at the new position");
+        // the next playback tick continues from the moved playhead
+        run(1.0, &mut app);
+        assert_eq!(app.session.playhead(), want, "playback did not snap back to the old anchor");
+        app.stop();
+    }
+
+    /// Upstream #1622: a short backward move while playing (5.0 s to 4.8 s) sticks, and the next
+    /// tick does not carry the playhead back to the old anchor.
+    #[test]
+    fn playhead_set_backward_during_playback_sticks() {
+        let mut session = Session::default();
+        session.execute("file.openDemoProject", json!({})).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = FilmcraftApp::new(session);
+        app.audio = Some(Box::new(Device { ready: true, starts: Arc::new(AtomicUsize::new(0)), reading: Some(0) }));
+        app.session.set_playhead(Tick::from_seconds_f64(5.0));
+        let five = app.session.playhead();
+        app.play(1.0);
+        app.end_preroll(0.0);
+        assert!(app.playback.audio_clock);
+        let run = |time: f64, app: &mut FilmcraftApp| {
+            let mut out = ctx.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| app.advance_playback(ui.ctx()));
+            out.textures_delta.clear();
+        };
+        run(0.5, &mut app);
+        assert_eq!(app.session.playhead(), five, "the playhead is at 5 s while playing");
+        let r = crate::menus::invoke(&mut app, &ctx, "playhead.set", json!({"seconds": 4.8})).unwrap();
+        let want = Tick(r["time"].as_i64().expect("the set time"));
+        assert!(want < five, "the move goes backward: {five:?} -> {want:?}");
+        assert_eq!(app.session.playhead(), want);
+        assert!(app.playback.playing, "playback keeps running through the move");
+        run(0.7, &mut app);
+        assert_eq!(app.session.playhead(), want, "playback stays at the re-anchored position");
+        app.stop();
+    }
+
+    /// A playhead move while stopped (or during the preroll) leaves the clock alone: it starts
+    /// from wherever the playhead is.
+    #[test]
+    fn playhead_set_while_stopped_does_not_start_playback() {
+        let mut session = Session::default();
+        session.execute("file.openDemoProject", json!({})).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = FilmcraftApp::new(session);
+        let starts = Arc::new(AtomicUsize::new(0));
+        app.audio = Some(Box::new(Device { ready: true, starts: starts.clone(), reading: Some(0) }));
+        crate::menus::invoke(&mut app, &ctx, "playhead.set", json!({"seconds": 2.0})).unwrap();
+        assert!(!app.playback.playing);
+        assert_eq!(starts.load(Ordering::Relaxed), 0, "no audio stream opens");
+        app.play(1.0);
+        crate::menus::invoke(&mut app, &ctx, "playhead.set", json!({"seconds": 3.0})).unwrap();
+        assert!(app.playback.preroll.is_some(), "still in the preroll");
+        assert_eq!(starts.load(Ordering::Relaxed), 0, "the preroll's end opens the stream");
+        app.end_preroll(0.0);
+        assert_eq!(app.playback.anchor_tick, app.session.playhead(), "the clock starts from the moved playhead");
+        app.stop();
+    }
+
+    /// Re-anchoring an audio-clocked playback resets the stall watchdog: a fresh stream reports
+    /// zero frames until the device consumes its first block, which must not read as a stall.
+    #[test]
+    fn reanchoring_audio_clock_resets_stall_watchdog() {
+        let mut session = Session::default();
+        session.execute("file.openDemoProject", json!({})).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = FilmcraftApp::new(session);
+        app.audio = Some(Box::new(Device { ready: true, starts: Arc::new(AtomicUsize::new(0)), reading: Some(0) }));
+        app.play(1.0);
+        app.end_preroll(0.0);
+        assert!(app.playback.audio_clock);
+        // A freshly restarted stream reports zero frames until the device consumes its first block.
+        app.playback.audio_seen = (0, 0.0);
+        app.session.set_playhead(Tick::from_seconds_f64(5.0));
+        app.reanchor_playback(10.0);
+
+        let mut output = ctx.run_ui(egui::RawInput { time: Some(10.5), ..Default::default() }, |ui| app.advance_playback(ui.ctx()));
+        output.textures_delta.clear();
+        assert!(app.playback.audio_clock, "a fresh stream must not trip the stall watchdog");
+        assert_eq!(app.session.playhead(), app.playback.anchor_tick, "the audio clock stays at the re-anchored position");
         app.stop();
     }
 
