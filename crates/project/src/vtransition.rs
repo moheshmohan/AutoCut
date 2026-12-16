@@ -52,6 +52,19 @@ pub fn radial_iris(effect: &crate::EffectInstance) -> bool {
     matches!(effect.param("style").map(|p| &p.value), Some(crate::ParamValue::Choice(1)))
 }
 
+/// Whether a Plateau Wipe lifts its shots in perspective (the Perspective style, upstream #6326).
+/// Only a stored Perspective style does: a Plateau Wipe saved before the style existed (projects
+/// and presets) keeps its steps.
+pub fn plateau_lift(effect: &crate::EffectInstance) -> bool {
+    matches!(effect.param("style").map(|p| &p.value), Some(crate::ParamValue::Choice(1)))
+}
+
+/// The Plateau Wipe settings only its Stepped style uses (they keep their ids, units and
+/// defaults).
+pub fn plateau_step_field(id: &str) -> bool {
+    matches!(id, "angle" | "plateaus" | "feather" | "border_width" | "border_color" | "antialias")
+}
+
 /// The Radial Wipe settings only its Iris style uses.
 pub fn iris_field(id: &str) -> bool {
     matches!(id, "center" | "roundness" | "angle")
@@ -377,7 +390,25 @@ pub(crate) fn video_transition_defs() -> Vec<EffectDef> {
             "Plateau Wipe",
             WIPE,
             m,
-            with(vec![angle("angle", "Wipe Angle", 90.0), range("plateaus", "Plateaus", 5.0, 1.0, 64.0, ""), feather(4.0)], border()),
+            with(
+                vec![
+                    ch("style", "Style", &["Stepped", "Perspective"], 1),
+                    num("lift_a", "Lift A", 100.0, 100.0, "%"),
+                    num("lift_b", "Lift B", 50.0, 100.0, "%"),
+                    angle("lift_angle", "Angle", 30.0),
+                    angle("animate_angle", "Animate Angle", 30.0),
+                    b("reverse_angle", "Reverse Angle", false),
+                    num("wipe_feather", "Wipe Feather", 50.0, 100.0, "%"),
+                    colour("tint", "Color", [0.0, 0.0, 0.0, 1.0]),
+                    num("colorize", "Colorize", 0.0, 100.0, "%"),
+                    b("blur_enabled", "Motion Blur", true),
+                    num("motion_blur", "Blur Amount", 60.0, 100.0, "%"),
+                    angle("angle", "Wipe Angle", 90.0),
+                    range("plateaus", "Plateaus", 5.0, 1.0, 64.0, ""),
+                    feather(4.0),
+                ],
+                border(),
+            ),
         ),
         tr(
             "radial_wipe",

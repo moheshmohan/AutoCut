@@ -570,3 +570,36 @@ fn radial_style_preserves_corner_and_resets_center_and_roundness_independently()
     assert_eq!(params["roundness"], json!({"Float": 17.0}));
     assert_eq!(params["angle"], json!({"Float": 47.0}));
 }
+
+/// Upstream #6326: a saved Plateau Wipe is the Stepped style and shows its steps only; the
+/// Perspective style shows its lifts, each style keeps the other's values, and a lift resets on
+/// its own.
+#[test]
+fn plateau_style_preserves_step_settings_and_resets_only_one_lift() {
+    let (mut d, id) = saved_transition("plateau_wipe", filmcraft_engine::project::vtransition::plateau_step_field);
+    let style = "effectControls.transition.param.style";
+    let steps = "effectControls.transition.param.plateaus";
+    let lift = "effectControls.transition.param.lift_a";
+    assert!(d.find(steps).is_some() && d.find(lift).is_none());
+    assert_eq!(d.label(style), "Stepped");
+    assert!(d.transition(id).unwrap()["params"]["style"].is_null());
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"plateaus": 8}}));
+    d.click(style);
+    d.click("effectControls.transition.param.style.option.1");
+    assert!(d.find(lift).is_some() && d.find(steps).is_none());
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"lift_a": 17, "lift_b": 71, "motion_blur": 37, "blur_enabled": false}}));
+    d.frames(3);
+    d.click("effectControls.transition.param.lift_a.reset");
+    let params = &d.transition(id).unwrap()["params"];
+    assert_eq!(params["lift_a"], json!({"Float": 100.0}));
+    assert_eq!(params["lift_b"], json!({"Float": 71.0}));
+    d.exec("edit.undo", json!({}));
+    d.click(style);
+    d.click("effectControls.transition.param.style.option.0");
+    assert!(d.find(steps).is_some() && d.find(lift).is_none());
+    let params = &d.transition(id).unwrap()["params"];
+    assert_eq!(params["plateaus"], json!({"Float": 8.0}));
+    assert_eq!(params["lift_a"], json!({"Float": 17.0}));
+    assert_eq!(params["motion_blur"], json!({"Float": 37.0}));
+    assert_eq!(params["blur_enabled"], json!({"Bool": false}));
+}

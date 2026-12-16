@@ -492,11 +492,12 @@ fn paint_ruler(p: &egui::Painter, ruler: Rect, view: (Tick, Tick), rate: FrameRa
 /// An edited axis of a point kept on the picture: from 0 to the frame's `size` on that axis.
 /// Whether setting `pid` of `x` is shown. A style's own settings show only in that style and
 /// keep their values in the other, as upstream's: 3D Roll's cube and roll settings (#6363),
-/// Radial Wipe's corner and iris settings (#6327).
+/// Radial Wipe's corner and iris settings (#6327), Plateau Wipe's steps and lifts (#6326).
 fn setting_shown(x: &Transition, pid: &str) -> bool {
-    use filmcraft_project::vtransition::{cube_field, iris_field, radial_iris, repeated_roll};
+    use filmcraft_project::vtransition::{cube_field, iris_field, plateau_lift, plateau_step_field, radial_iris, repeated_roll};
     match x.effect.effect.as_str() {
         "roll_3d" => pid == "style" || cube_field(pid) != repeated_roll(&x.effect),
+        "plateau_wipe" => pid == "style" || plateau_step_field(pid) != plateau_lift(&x.effect),
         "radial_wipe" => match pid {
             "corner" => !radial_iris(&x.effect),
             _ => !iris_field(pid) || radial_iris(&x.effect),
@@ -510,7 +511,7 @@ fn setting_shown(x: &Transition, pid: &str) -> bool {
 fn greyed(x: &Transition, pid: &str) -> bool {
     let blur_off = matches!(x.effect.param("blur_enabled").map(|p| &p.value), Some(ParamValue::Bool(false)));
     let circle = x.effect.f64_at("roundness", Tick::ZERO) >= 100.0;
-    (x.effect.effect == "roll_3d" && pid == "motion_blur" && blur_off) || (iris_style(x) && pid == "angle" && circle)
+    (matches!(x.effect.effect.as_str(), "roll_3d" | "plateau_wipe") && pid == "motion_blur" && blur_off) || (iris_style(x) && pid == "angle" && circle)
 }
 
 /// A Radial Wipe in its Iris style.
@@ -519,9 +520,11 @@ fn iris_style(x: &Transition) -> bool {
 }
 
 /// Whether setting `pid` of `x` has a reset of its own beside it (settings tuned one at a time,
-/// as upstream's: Flicker's Hold Frames and Blend, #6293; an iris's Center and Roundness, #6327).
+/// as upstream's: Flicker's Hold Frames and Blend, #6293; an iris's Center and Roundness, #6327;
+/// Plateau Wipe's lifts, #6326).
 fn own_reset(x: &Transition, pid: &str) -> bool {
-    matches!((x.effect.effect.as_str(), pid), ("flicker", "hold_frames" | "blend")) || (iris_style(x) && matches!(pid, "center" | "roundness"))
+    matches!((x.effect.effect.as_str(), pid), ("flicker", "hold_frames" | "blend") | ("plateau_wipe", "lift_a" | "lift_b"))
+        || (iris_style(x) && matches!(pid, "center" | "roundness"))
 }
 
 /// What a setting's own reset sets, as `sequence.setTransition` takes it: its default (a centre:

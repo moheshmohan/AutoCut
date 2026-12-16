@@ -149,8 +149,8 @@ impl EffectInstance {
             ("flicker", "hold_frames") => &ParamValue::Float(1.0),
             ("flicker", "blend") => &ParamValue::Float(100.0),
             // a 3D Roll saved before its styles is the cube (#6363), a Radial Wipe the corner
-            // sweep (#6327)
-            ("roll_3d" | "radial_wipe", "style") => &ParamValue::Choice(0),
+            // sweep (#6327), a Plateau Wipe the steps (#6326)
+            ("roll_3d" | "radial_wipe" | "plateau_wipe", "style") => &ParamValue::Choice(0),
             // GuitarSuite started with 30 % compressor, 40 % distortion and the Clean Combo before #6467, and the Loudness Meter aimed at −23 LUFS
             ("guitar_suite", "compressor") => &ParamValue::Float(30.0),
             ("guitar_suite", "distortion") => &ParamValue::Float(40.0),
