@@ -812,6 +812,61 @@ fn layers_with_effects_fall_back_to_the_cpu_without_a_stage() {
     }
 }
 
+/// wgpu reports a shader its backend compiler rejects as an internal error, not a validation one,
+/// so the effect stage's validation scope missed it and the default handler panicked (in the app,
+/// the window's handler then dropped all GPU compositing). Effects must fall back to the CPU, with
+/// the rest of the compositor still on the GPU. wgpu doesn't check the size of this workgroup
+/// array; a backend compiler with less workgroup memory than it needs aborts on it (FXC on every
+/// DX12 adapter, upstream found). Where this device's compiler takes it, the test skips.
+#[test]
+fn gpu_effect_stage_compiler_failure_falls_back_to_cpu() {
+    const UNCOMPILABLE: &str = "
+        var<workgroup> too_big: array<f32, 65536>;
+        @compute @workgroup_size(1) fn fx_px() { too_big[0] = 1.0; }
+        @compute @workgroup_size(1) fn fx_run() { too_big[0] = 1.0; }
+    ";
+    let Some((dev, q)) = device() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    // Must be a compiler failure, reported as an internal error: a validation error was captured
+    // before the fix too, and the test would prove nothing.
+    let (_pipeline, caught) = capture_errors(&dev, || {
+        let module = dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(UNCOMPILABLE.into()) });
+        dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some("fx_px"),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    });
+    let error = caught.flatten();
+    eprintln!("compiler failure: {error:?}");
+    if !matches!(error, Some(wgpu::Error::Internal { .. })) {
+        eprintln!("this device's compiler takes the shader (or reports it as another kind of error); skipping");
+        return;
+    }
+
+    let mut c = GpuCompositor::with_fx_source(&dev, &q, UNCOMPILABLE);
+    assert!(c.fx.is_none(), "the effect stage built from a shader that doesn't compile");
+    let ops = vec![FxOp::eval(&effect("tint", &[("amount", fl(70.0))]), &cx(Tick::ZERO, 1.0), 64, 32).expect("tint")];
+    let plan = FramePlan::Layers {
+        width: 64,
+        height: 32,
+        layers: vec![PlanLayer {
+            fx: Some(Arc::new(LayerFx { size: (64, 32), decimation: 1, ops })),
+            ..PlanLayer::new(ramp_layer(64, 32, 2), Affine::IDENTITY, 1.0, Blend::Normal)
+        }],
+    };
+    let cpu = execute_cpu(&plan).over_black_rgba8();
+    c.composite(&plan);
+    let (_, _, gpu) = c.read_output().expect("readback");
+    let (p99, mean, _) = stats8(&cpu, &gpu, &interior(&plan));
+    assert!(p99 <= 6 && mean < 1.5, "p99 {p99}, mean {mean}");
+}
+
 /// The half-float upload is lossless for this input, so a 1:1 effect source draw must be too.
 /// Odd dimensions expose interpolation drift that can invent opacity before any effect runs.
 #[test]

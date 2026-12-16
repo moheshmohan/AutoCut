@@ -347,6 +347,11 @@ fn fs_export(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
 impl GpuCompositor {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self::with_fx_source(device, queue, include_str!("fx.wgsl"))
+    }
+
+    /// Builds the effect stage from `fx_source`, so a test can give it a shader that won't compile.
+    fn with_fx_source(device: &wgpu::Device, queue: &wgpu::Queue, fx_source: &str) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("filmcraft-composite"),
             source: wgpu::ShaderSource::Wgsl(include_str!("composite.wgsl").into()),
@@ -503,23 +508,11 @@ impl GpuCompositor {
             view_formats: &[],
         });
         let dummy = dummy_tex.create_view(&Default::default());
-        // The effect stage's pipelines can still be invalid on a device that passes the limits
-        // check (Rgba32Float is not renderable everywhere, e.g. software Vulkan/GL). Validation
-        // errors would panic, so they are captured: without the stage, effects render on the CPU.
-        let fx = fx::FxStage::supported(device)
-            .then(|| {
-                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let stage = fx::FxStage::new(device, &shader, &layer_bgl);
-                match poll_now(scope.pop()) {
-                    Some(None) => Some(stage),
-                    Some(Some(e)) => {
-                        log::warn!("GPU effects unavailable on this device, rendering them on the CPU: {e}");
-                        None
-                    }
-                    None => None,
-                }
-            })
-            .flatten();
+        // The effect stage's pipelines can still fail on a device that passes the limits check:
+        // Rgba32Float is not renderable everywhere (e.g. software Vulkan/GL), and the backend's
+        // shader compiler can reject them. Those errors would panic, so they are captured: without
+        // the stage, effects render on the CPU.
+        let fx = fx::FxStage::supported(device).then(|| capture_fx_errors(device, || fx::FxStage::new(device, fx_source, &shader, &layer_bgl))).flatten();
         Self {
             device: device.clone(),
             queue: queue.clone(),
@@ -1636,6 +1629,58 @@ fn vr_block(v: &filmcraft_render::plan::VrLayer, tex: (u32, u32), chroma: (u32, 
         }
     }
     b
+}
+
+/// A validation and an internal error scope, pushed together so that neither kind of error
+/// reaches the device's uncaptured-error handler (the default one panics; the app's and the
+/// export device's drop GPU work for the whole session). A scope only takes errors of its own
+/// kind, and wgpu reports a shader the backend's compiler rejects as an internal error (though its
+/// text says "Validation Error"), so a validation scope alone let it through.
+pub(crate) struct ErrorScopes {
+    // wgpu panics unless scopes pop innermost first, and fields drop in declaration order, so an
+    // early return pops the inner (validation) scope first too
+    validation: wgpu::ErrorScopeGuard,
+    internal: wgpu::ErrorScopeGuard,
+}
+
+impl ErrorScopes {
+    pub(crate) fn push(device: &wgpu::Device) -> Self {
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        Self { validation, internal }
+    }
+
+    /// What the scopes caught, read like [`poll_now`] on one scope: `Some(None)` when nothing,
+    /// `Some(Some(e))` with the first error, `None` when a scope is still pending.
+    pub(crate) fn pop(self) -> Option<Option<wgpu::Error>> {
+        let Self { validation, internal } = self;
+        let validation = poll_now(validation.pop());
+        let internal = poll_now(internal.pop());
+        match (validation, internal) {
+            (Some(v), Some(i)) => Some(v.or(i)),
+            _ => None,
+        }
+    }
+}
+
+/// Run `work` under [`ErrorScopes`]: its value and what the scopes caught.
+pub(crate) fn capture_errors<T>(device: &wgpu::Device, work: impl FnOnce() -> T) -> (T, Option<Option<wgpu::Error>>) {
+    let scopes = ErrorScopes::push(device);
+    let value = work();
+    (value, scopes.pop())
+}
+
+/// The effect stage from `build`, or `None` with the reason logged if wgpu reported an error
+/// (validation or internal, see [`capture_errors`]) while building it.
+fn capture_fx_errors(device: &wgpu::Device, build: impl FnOnce() -> fx::FxStage) -> Option<fx::FxStage> {
+    match capture_errors(device, build) {
+        (stage, Some(None)) => Some(stage),
+        (_, Some(Some(e))) => {
+            log::warn!("GPU effects unavailable on this device, rendering them on the CPU: {e}");
+            None
+        }
+        (_, None) => None,
+    }
 }
 
 /// Poll a future once: wgpu's native error scopes resolve immediately. `None` if it is still

@@ -53,7 +53,9 @@ fn bytes_f32(v: impl IntoIterator<Item = f32>) -> Vec<u8> {
 impl GpuDepthFx {
     /// The pipelines on `device`, or `None` when the device cannot build them.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        // validation and internal errors (a backend compiler's rejection) are captured: either
+        // would otherwise panic or retire the device
+        let scope = crate::ErrorScopes::push(device);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("filmcraft-depthfx"),
             source: wgpu::ShaderSource::Wgsl(include_str!("depthfx.wgsl").into()),
@@ -73,7 +75,7 @@ impl GpuDepthFx {
         let blur_bgl = layout(device, "depth-blur", 3);
         let parallax = pipeline(&parallax_bgl, "parallax");
         let blur = pipeline(&blur_bgl, "blur");
-        match crate::poll_now(scope.pop()) {
+        match scope.pop() {
             Some(None) => Some(Self { device: device.clone(), queue: queue.clone(), parallax, parallax_bgl, blur, blur_bgl }),
             Some(Some(e)) => {
                 log::warn!("GPU depth effects unavailable on this device, they run on the CPU: {e}");
@@ -102,7 +104,7 @@ impl GpuDepthFx {
             return None;
         }
         let d = &self.device;
-        let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
+        let scope = crate::ErrorScopes::push(d);
         let ubuf =
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("depthfx-params"), contents: uniform, usage: wgpu::BufferUsages::UNIFORM });
         let ins: Vec<wgpu::Buffer> = inputs
@@ -134,7 +136,7 @@ impl GpuDepthFx {
         }
         enc.copy_buffer_to_buffer(&out, 0, &rb, 0, out_size);
         self.queue.submit([enc.finish()]);
-        if let Some(Some(e)) = crate::poll_now(scope.pop()) {
+        if let Some(Some(e)) = scope.pop() {
             log::warn!("GPU depth effect refused, it runs on the CPU: {e}");
             return None;
         }

@@ -36,7 +36,21 @@ fn storage(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
 impl GpuDenoise {
     /// The merge's pipeline on `device`, or `None` when the device cannot build it.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        // validation and internal errors (a backend compiler's rejection) are captured: either
+        // would otherwise panic or retire the device
+        let ((pipeline, bgl), caught) = crate::capture_errors(device, || Self::build(device));
+        match caught {
+            Some(None) => Some(GpuDenoise { device: device.clone(), queue: queue.clone(), pipeline, bgl }),
+            Some(Some(e)) => {
+                log::warn!("GPU noise reduction unavailable on this device, it runs on the CPU: {e}");
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// The merge's pipeline and its bind group layout.
+    fn build(device: &wgpu::Device) -> (wgpu::ComputePipeline, wgpu::BindGroupLayout) {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("filmcraft-denoise"),
             source: wgpu::ShaderSource::Wgsl(include_str!("denoise.wgsl").into()),
@@ -75,14 +89,7 @@ impl GpuDenoise {
             compilation_options: Default::default(),
             cache: None,
         });
-        match crate::poll_now(scope.pop()) {
-            Some(None) => Some(GpuDenoise { device: device.clone(), queue: queue.clone(), pipeline, bgl }),
-            Some(Some(e)) => {
-                log::warn!("GPU noise reduction unavailable on this device, it runs on the CPU: {e}");
-                None
-            }
-            None => None,
-        }
+        (pipeline, bgl)
     }
 
     /// [`merge_plane`](filmcraft_render::denoise::merge_plane) on the GPU, or `None` for what it
@@ -122,7 +129,7 @@ impl GpuDenoise {
             return None;
         }
         let d = &self.device;
-        let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
+        let scope = crate::ErrorScopes::push(d);
         let tex = d.create_texture(&wgpu::TextureDescriptor {
             label: Some("denoise-planes"),
             size: wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: layers as u32 },
@@ -218,7 +225,7 @@ impl GpuDenoise {
         }
         enc.copy_buffer_to_buffer(&ob, 0, &rb, 0, out_size);
         self.queue.submit([enc.finish()]);
-        if let Some(Some(e)) = crate::poll_now(scope.pop()) {
+        if let Some(Some(e)) = scope.pop() {
             log::warn!("GPU noise reduction failed on a frame, merging it on the CPU: {e}");
             return None;
         }

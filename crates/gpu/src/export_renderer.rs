@@ -133,8 +133,8 @@ fn shared() -> Option<(wgpu::Instance, wgpu::Device, wgpu::Queue)> {
 
 /// The export renderers' off-screen device and queue, for other work on the GPU (the scopes,
 /// `filmcraft-scopes`' `gpu` feature): `None` without a usable adapter or once the device failed.
-/// Work done on it must capture its own errors (`push_error_scope` for validation and
-/// out-of-memory): an uncaptured error retires the device for every export of the session.
+/// Work done on it must capture its own errors (`push_error_scope` for validation, internal and
+/// out-of-memory errors): an uncaptured error retires the device for every export of the session.
 pub fn shared_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     shared().map(|(_, device, queue)| (device, queue))
 }
