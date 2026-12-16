@@ -494,12 +494,13 @@ mod tests {
     }
 
     /// A LINE SEPARATOR (or another mandatory break `str::lines` keeps) in a caption starts a line
-    /// of its own, like a newline, instead of being laid out inside one caption line.
+    /// of its own, like a newline, instead of being laid out inside one caption line. (A lone CR
+    /// is not one of them here: a caption's plain text drops every CR, the remnant of CR LF.)
     #[test]
     fn unicode_line_breaks_start_caption_lines() {
         let st = CaptionStyle::default();
         let newline = render_caption(&cap("Hello\nworld"), &st, 1920, 1080).unwrap();
-        for b in ["\u{2028}", "\u{2029}", "\u{85}", "\r", "\u{0B}", "\u{0C}"] {
+        for b in ["\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}"] {
             let o = render_caption(&cap(&format!("Hello{b}world")), &st, 1920, 1080).unwrap();
             assert_eq!((o.y, o.h), (newline.y, newline.h), "{b:?}");
         }
