@@ -687,3 +687,37 @@ fn the_model_dialog_shows_what_is_downloaded() {
     assert!(!d.has("modelDownload.ok"), "Cancel closes it");
     assert_eq!(d.exec("jobs.list", json!({})), jobs, "nothing downloaded");
 }
+
+/// Upstream d421c823e: a Cmd-click on a curved edge (an ellipse's) adds a vertex without flattening
+/// it: the new vertex is smooth, its neighbours' handles shrink to the split, and one undo puts
+/// the path back.
+#[test]
+fn command_click_splits_the_ellipse_without_flattening_it() {
+    let mut d = Driver::demo();
+    let seq = d.exec("sequence.inspect", json!({}));
+    let clip = &seq["video"][0]["items"][0];
+    let id = clip["clip"].as_u64().unwrap();
+    d.exec("playhead.set", json!({"time": clip["start"].as_i64().unwrap() + clip["duration"].as_i64().unwrap() / 2}));
+    d.exec("timeline.select", json!({"clips": [id]}));
+    d.exec("masks.add", json!({"clip": id, "effect": "opacity", "shape": "ellipse", "center": [800, 540], "size": [600, 400]}));
+    d.frames(3);
+    let mask = d.masks().len() - 1;
+    let original = d.masks()[mask]["path"].clone();
+    // vertex 0 is the top of the ellipse, vertex 1 its right: click the edge between them at 45°
+    let (x, y) = d.center("program.mask.vertex.0");
+    let (u, v) = d.center("program.mask.vertex.1");
+    let k = std::f64::consts::FRAC_1_SQRT_2;
+    d.ok("ui.click", json!({"x": x + (u - x) * k, "y": v - (v - y) * k, "modifiers": {"command": true}}));
+    d.frames(3);
+    let path = d.masks()[mask]["path"].clone();
+    let points = path["vertices"].as_array().unwrap();
+    assert_eq!(points.len(), 5, "one vertex added: {path}");
+    for handle in ["in", "out"] {
+        let h = &points[1][handle];
+        assert!(h.is_array() && *h != json!([0.0, 0.0]), "the new vertex is smooth, not a corner: {}", points[1]);
+    }
+    assert_ne!(points[0]["out"], original["vertices"][0]["out"], "its neighbours' handles shrink to the split");
+    assert_ne!(points[2]["in"], original["vertices"][1]["in"]);
+    d.exec("edit.undo", json!({}));
+    assert_eq!(d.masks()[mask]["path"], original);
+}

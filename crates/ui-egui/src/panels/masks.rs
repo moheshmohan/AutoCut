@@ -581,25 +581,25 @@ pub fn monitor_overlay(app: &mut FilmcraftApp, ui: &mut egui::Ui, pic: Rect, fra
             painter.rect_stroke(r, 0.0, Stroke::new(1.0, col), egui::StrokeKind::Middle);
         }
     }
-    // Cmd-click on an edge adds a vertex there
+    // Cmd-click on an edge adds a vertex there: the segment is split at the clicked point's curve
+    // parameter, in every key of an animated path, so the shape does not change (upstream
+    // d421c823e; a corner at the click flattened a curved edge and bent the other keys). Only the
+    // segments the path has: an open path has none from its last vertex back to its first.
     if cmd
         && body.clicked()
         && let Some(pp) = body.interact_pointer_pos()
     {
-        let n = path.vertices.len();
-        let best = (0..n)
-            .map(|i| {
-                let seg = MaskPath { vertices: vec![path.vertices[i], path.vertices[(i + 1) % n]], closed: false }.flatten(0.5);
-                let d = seg.windows(2).map(|w| seg_dist(pp, sp(&to_screen, w[0]), sp(&to_screen, w[1]))).fold(f32::INFINITY, f32::min);
-                (i, d)
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((i, d)) = best
+        let best = path
+            .segments()
+            .into_iter()
+            .enumerate()
+            .map(|(i, seg)| (i, nearest_on_segment(seg, pp, |v| sp(&to_screen, v))))
+            .min_by(|a, b| a.1.1.total_cmp(&b.1.1));
+        if let Some((i, (t, d))) = best
             && d < 8.0
         {
-            let c = to_clip.apply(Vec2::new(pp.x as f64, pp.y as f64));
             actions.retain(|(c, _)| c != "masks.select");
-            actions.push(("masks.addVertex".into(), with(json!({"after": i, "at": [c.x, c.y]}))));
+            actions.push(("masks.addVertex".into(), with(json!({"after": i, "split": t}))));
         }
     }
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) && ui.ctx().memory(|m| m.focused().is_none()) {
@@ -612,11 +612,37 @@ pub fn monitor_overlay(app: &mut FilmcraftApp, ui: &mut egui::Ui, pic: Rect, fra
     }
 }
 
-fn seg_dist(p: Pos2, a: Pos2, b: Pos2) -> f32 {
-    let ab = b - a;
-    let l2 = ab.length_sq();
-    let t = if l2 > 0.0 { ((p - a).dot(ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
-    (p - (a + ab * t)).length()
+/// The point of the cubic segment `seg` (clip pixels, shown through `to_screen`) nearest to `p` on
+/// screen: its curve parameter, strictly inside 0..1 as `masks.addVertex`'s `split` wants it, and
+/// its distance in points (infinite when the segment cannot be measured, damaged numbers).
+fn nearest_on_segment(seg: [Vec2; 4], p: Pos2, to_screen: impl Fn(Vec2) -> Pos2) -> (f64, f32) {
+    const STEPS: u32 = 64;
+    let dist = |t: f64| (to_screen(filmcraft_project::mask::cubic(seg[0], seg[1], seg[2], seg[3], t)) - p).length();
+    let (mut t, mut d) = (0.5, f32::INFINITY);
+    for k in 0..=STEPS {
+        let u = f64::from(k) / f64::from(STEPS);
+        let du = dist(u);
+        if du < d {
+            (t, d) = (u, du);
+        }
+    }
+    // refine between the samples either side of the nearest one
+    let step = 1.0 / f64::from(STEPS);
+    let (mut lo, mut hi) = ((t - step).max(0.0), (t + step).min(1.0));
+    for _ in 0..32 {
+        let (a, b) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+        if dist(a) < dist(b) {
+            hi = b;
+        } else {
+            lo = a;
+        }
+    }
+    let mid = (lo + hi) / 2.0;
+    let dm = dist(mid);
+    if dm < d {
+        (t, d) = (mid, dm);
+    }
+    (t.clamp(1e-4, 1.0 - 1e-4), d)
 }
 
 /// A sharp corner `masks.roundCorners` can fillet: its point, the unit bisector pointing to the
@@ -1027,6 +1053,28 @@ pub fn path_value(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, effec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Upstream d421c823e: a Cmd-click on an edge splits it at the curve parameter of the point
+    /// nearest to the click, strictly inside the segment; damaged numbers find no edge.
+    #[test]
+    fn a_click_on_an_edge_finds_the_curve_parameter_of_the_nearest_point() {
+        let screen = |v: Vec2| pos2(v.x as f32, v.y as f32);
+        // a straight edge drawn as a cubic with its controls on its ends: the click 3 pt off its middle
+        let (a, b) = (Vec2::new(0.0, 0.0), Vec2::new(100.0, 0.0));
+        let (t, d) = nearest_on_segment([a, a, b, b], pos2(50.0, 3.0), screen);
+        assert!((t - 0.5).abs() < 1e-3 && (d - 3.0).abs() < 1e-3, "t {t}, d {d}");
+        // a quarter circle: a click on the curve gives that point's parameter
+        let k = filmcraft_project::mask::KAPPA * 100.0;
+        let arc = [Vec2::new(100.0, 0.0), Vec2::new(100.0, k), Vec2::new(k, 100.0), Vec2::new(0.0, 100.0)];
+        let on = filmcraft_project::mask::cubic(arc[0], arc[1], arc[2], arc[3], 0.3);
+        let (t, d) = nearest_on_segment(arc, screen(on), screen);
+        assert!((t - 0.3).abs() < 1e-3 && d < 1e-2, "t {t}, d {d}");
+        // a click on a vertex still splits inside the segment
+        let (t, _) = nearest_on_segment([a, a, b, b], pos2(0.0, 0.0), screen);
+        assert!(t > 0.0 && t < 1.0);
+        let nan = Vec2::new(f64::NAN, f64::NAN);
+        assert!(nearest_on_segment([nan, nan, b, b], pos2(50.0, 0.0), screen).1.is_infinite());
+    }
 
     #[test]
     fn shift_drag_constrains_total_movement_to_45_degree_steps() {
