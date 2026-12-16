@@ -2288,16 +2288,14 @@ fn build() -> Vec<CommandSpec> {
             let ids = s.edit("Duplicate", |p, st| {
                 let mut out = Vec::new();
                 for id in sel {
-                    if let Some(it) = p.item(id).cloned() {
-                        // the copy's tracks, clips and markers get ids of their own: shared ones
-                        // let a selection or edit meant for one reach the other (upstream e956fde67)
-                        let mut kind = it.kind.clone();
-                        kind.reassign_ids(&mut || p.alloc_id());
-                        let nid = p.add_item(&format!("{} Copy", it.name), it.label, kind, None);
-                        if let Some(copy) = p.item_mut(nid) {
-                            copy.custom_label_color = it.custom_label_color;
-                        }
-                        out.push(nid);
+                    // the whole item is copied (metadata, split marks, label colour) beside its
+                    // source, with ids of its own ([`filmcraft_project::Project::duplicate_item`])
+                    if let Some(copy) = p.duplicate_item(id) {
+                        copy.name.push_str(" Copy");
+                        // in Freeform view the copy gets a card of its own, not one on top of its
+                        // source's or in its source's stack
+                        copy.metadata.retain(|k, _| !crate::project_panel::is_freeform_key(k));
+                        out.push(copy.id);
                     }
                 }
                 st.project_selection = out.clone();
@@ -2396,7 +2394,11 @@ fn build() -> Vec<CommandSpec> {
             r#"{"clips":[id]?,"speed":percent=100,"reverse":bool,"ripple":bool,"interpolation":"frameSampling|frameBlending|opticalFlow"?,"maintainPitch":bool?}"#,
             has_selection,
             |s, p| {
-                let speed = f64_p(p, "speed").unwrap_or(100.0) / 100.0;
+                // a `speed` that is present but not a number is an error, not "100 %"
+                let speed = match p.get("speed") {
+                    None | Some(Value::Null) => 100.0,
+                    Some(v) => v.as_f64().ok_or_else(|| bad("clip.speedDuration", format!("`speed` must be a number (percent), got {v}")))?,
+                } / 100.0;
                 let reverse = bool_p(p, "reverse").unwrap_or(false);
                 let ripple = bool_p(p, "ripple").unwrap_or(false);
                 let interp = match str_p(p, "interpolation") {

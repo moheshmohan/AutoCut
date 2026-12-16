@@ -267,6 +267,157 @@ fn consolidate_keeps_counting_leaders_with_distinct_source_rates() {
     assert_eq!(result["removed"], json!([duplicate.0]), "equal-rate copies should still consolidate");
 }
 
+/// Duplicate files the copy beside its source: in the root for a root-level item, in the folder
+/// of one inside a folder (upstream FilmCraft 129e37978 copies the item into its source's bin).
+#[test]
+fn duplicate_lands_in_the_bin_of_its_source() {
+    let mut s = demo();
+    let ocean = item_named(&s, "Ocean_Sunset.mp4");
+    let sequence = s.state.active_sequence.unwrap();
+    let in_root = |s: &Session, id: ItemId| s.project.root.parent_of(id) == Some(s.project.root.id);
+
+    // a root-level item still duplicates into the root
+    s.execute("project.moveToBin", json!({"items": [ocean.0], "bin": null})).unwrap();
+    assert!(in_root(&s, ocean));
+    s.execute("project.select", json!({"items": [ocean.0]})).unwrap();
+    let copy = ItemId(s.execute("edit.duplicate", json!({})).unwrap()["items"][0].as_u64().unwrap());
+    assert!(in_root(&s, copy), "a root-level item's copy stays in the root");
+
+    // a sequence inside a folder is duplicated into that folder, not the root
+    let bin = filmcraft_project::BinId(s.execute("file.newBin", json!({"name": "Cuts"})).unwrap()["bin"].as_u64().unwrap());
+    s.execute("project.moveToBin", json!({"items": [sequence.0, ocean.0], "bin": bin.0})).unwrap();
+    assert_eq!(s.project.root.parent_of(sequence), Some(bin));
+    s.execute("project.select", json!({"items": [sequence.0, ocean.0]})).unwrap();
+    let r = s.execute("edit.duplicate", json!({})).unwrap();
+    let copies: Vec<ItemId> = r["items"].as_array().unwrap().iter().map(|v| ItemId(v.as_u64().unwrap())).collect();
+    assert_eq!(copies.len(), 2);
+    for c in &copies {
+        assert_eq!(s.project.root.parent_of(*c), Some(bin), "the copy sits beside its source");
+    }
+
+    // one undo step removes the copies; they leave the folder with it
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(copies.iter().all(|c| s.project.item(*c).is_none() && s.project.root.parent_of(*c).is_none()));
+}
+
+/// Duplicate copies the whole item: log, custom and poster frame metadata, split marks, label
+/// colour. Its Freeform card is its own (upstream FilmCraft 505197cf7, #6139).
+#[test]
+fn duplicate_copies_an_items_metadata_and_split_marks_but_not_its_freeform_card() {
+    use crate::project_panel::{ARRANGEMENT_PREFIX, FREEFORM_POS, FREEFORM_STACK, is_freeform_key};
+    let mut s = demo();
+    let ocean = item_named(&s, "Ocean_Sunset.mp4");
+    s.execute("metadata.set", json!({"item": ocean.0, "fields": {"Tape Name": "A001", "Scene": "12", "Take": "3", "Lens": "35mm"}})).unwrap();
+    s.execute("edit.label", json!({"items": [ocean.0], "label": "#12ABCD"})).unwrap();
+    let source = std::sync::Arc::make_mut(&mut s.project).item_mut(ocean).unwrap();
+    source.metadata.insert(crate::keyboard::POSTER_FRAME_KEY.into(), TICKS_PER_SECOND.to_string());
+    source.metadata.insert(FREEFORM_POS.into(), "40,40".into());
+    source.metadata.insert(FREEFORM_STACK.into(), ocean.0.to_string());
+    source.metadata.insert(format!("{ARRANGEMENT_PREFIX}Selects"), "80,80".into());
+    source.split.audio_in = Some(Tick(TICKS_PER_SECOND));
+    let before = source.clone();
+
+    s.execute("project.select", json!({"items": [ocean.0]})).unwrap();
+    let copy = ItemId(s.execute("edit.duplicate", json!({})).unwrap()["items"][0].as_u64().unwrap());
+    let dup = s.project.item(copy).unwrap().clone();
+    assert_eq!(s.project.item(ocean), Some(&before), "the source is untouched");
+
+    let mut logged = before.metadata.clone();
+    logged.retain(|k, _| !is_freeform_key(k));
+    assert!(logged.len() < before.metadata.len(), "the source has a Freeform card");
+    assert_eq!(dup.metadata, logged, "log, custom and poster frame fields go with the copy; its Freeform card is its own");
+    assert!(!dup.split.is_empty() && dup.split == before.split, "split marks go with the copy");
+    assert_ne!(dup.id, before.id);
+    assert!(dup.created > before.created, "the copy is created after its source");
+    assert_eq!(dup.name, format!("{} Copy", before.name));
+    // whatever else an item carries (label, colour, content, a field added later) goes with the copy too
+    let unchanged =
+        filmcraft_project::ProjectItem { id: before.id, created: before.created, name: before.name.clone(), metadata: before.metadata.clone(), ..dup };
+    assert_eq!(unchanged, before, "the copy differs from its source only in its id, creation order, name and Freeform card");
+
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(s.project.item(copy).is_none(), "one undo step removes the copy");
+    assert_eq!(s.project.item(ocean), Some(&before));
+}
+
+/// A copy's EDL events carry its source's Tape Name as their reel, now that Duplicate keeps the
+/// metadata (upstream FilmCraft 505197cf7).
+#[test]
+fn a_duplicates_edl_events_carry_its_tape_name_as_their_reel() {
+    let mut s = demo();
+    let r = s.execute("file.newOfflineFile", json!({"fileName": "A001_C003.mov", "tapeName": "A001", "seconds": 4.0, "audio": false})).unwrap();
+    let source = ItemId(r["item"].as_u64().unwrap());
+    s.execute("project.select", json!({"items": [source.0]})).unwrap();
+    let copy = ItemId(s.execute("edit.duplicate", json!({})).unwrap()["items"][0].as_u64().unwrap());
+    // an EDL holds one video track, so the copy gets a sequence of its own
+    s.execute("file.newSequenceFromClip", json!({"items": [copy.0]})).unwrap();
+    let dir = tmp_dir("duplicate-edl-reel");
+    let path = dir.join("cut.edl");
+    s.execute("file.exportEdl", json!({"path": path.to_string_lossy()})).unwrap();
+    let edl = std::fs::read_to_string(&path).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // the reel is the second word of the event line above the copy's clip name comment
+    let lines: Vec<&str> = edl.lines().collect();
+    let name = &s.project.item(copy).unwrap().name;
+    let comment = lines.iter().position(|l| l.ends_with(&format!("FROM CLIP NAME: {name}"))).unwrap_or_else(|| panic!("no event of the copy:\n{edl}"));
+    let event = lines[..comment].iter().rev().find(|l| l.split_whitespace().next().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))).unwrap();
+    let tape = &s.project.item(source).unwrap().metadata["Tape Name"];
+    assert_eq!(event.split_whitespace().nth(1), Some(tape.as_str()), "the copy's reel is its source's Tape Name:\n{edl}");
+}
+
+/// Consolidate Duplicates keeps items of one file apart when their start timecodes differ (after
+/// `clip.modifyTimecode`), so neither loses its timecode; items whose timecodes match still merge
+/// (upstream FilmCraft 019754876, #6138; its drop-frame half waits for #4096, which AutoCut has not
+/// taken yet).
+#[test]
+fn consolidate_duplicates_preserves_distinct_start_timecodes() {
+    let mut s = Session::default();
+    s.execute("file.newProject", json!({"name": "Duplicate timecode"})).unwrap();
+    s.execute("file.newSequence", json!({"name": "Edit", "fps": 29.97, "video": 1, "audio": 1})).unwrap();
+    let r = s.execute("file.newOfflineFile", json!({"fileName": "Timecode.mov", "seconds": 1, "audio": false})).unwrap();
+    let original = ItemId(r["item"].as_u64().unwrap());
+    let duplicate = |s: &mut Session| {
+        s.execute("project.select", json!({"items": [original.0]})).unwrap();
+        ItemId(s.execute("edit.duplicate", json!({})).unwrap()["items"][0].as_u64().unwrap())
+    };
+    let zero = duplicate(&mut s);
+    s.execute("clip.modifyTimecode", json!({"item": zero.0, "frame": 0})).unwrap();
+    let shifted = duplicate(&mut s);
+    s.execute("clip.modifyTimecode", json!({"item": shifted.0, "frame": 1800})).unwrap();
+    let matching = duplicate(&mut s);
+    s.execute("clip.modifyTimecode", json!({"item": matching.0, "frame": 1800, "tapeName": "Another reel"})).unwrap();
+
+    let place = |s: &mut Session, item: ItemId, seconds: f64| {
+        s.execute("timeline.place", json!({"item": item.0, "track": "V1", "seconds": seconds})).unwrap()["clips"][0].as_u64().unwrap()
+    };
+    let shifted_clip = place(&mut s, shifted, 0.0);
+    let matching_clip = place(&mut s, matching, 2.0);
+    let timecode = |s: &Session, item| s.project.item(item).unwrap().as_media().unwrap().info.start_timecode;
+    let distinct = [(original, None), (zero, Some(0)), (shifted, Some(1800))];
+    for (item, expected) in distinct {
+        assert_eq!(timecode(&s, item), expected);
+    }
+    assert_eq!(timecode(&s, matching), timecode(&s, shifted));
+    let undo_count = s.history.undo.len();
+
+    let consolidated = s.execute("edit.consolidateDuplicates", json!({})).unwrap();
+    assert_eq!(consolidated["removed"], json!([matching.0]));
+    assert_eq!(consolidated["kept"], json!([shifted.0]), "the oldest matching item survives");
+    assert!(s.project.item(matching).is_none());
+    for (item, expected) in distinct {
+        assert_eq!(timecode(&s, item), expected);
+    }
+    assert_eq!(clip(&s, shifted_clip).item, shifted);
+    assert_eq!(clip(&s, matching_clip).item, shifted);
+    assert_eq!(s.history.undo.len(), undo_count + 1);
+
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(timecode(&s, matching), Some(1800));
+    assert_eq!(clip(&s, shifted_clip).item, shifted);
+    assert_eq!(clip(&s, matching_clip).item, matching);
+}
+
 #[test]
 fn script_take_sources_survive_remove_unused_and_duplicate_consolidation() {
     let mut s = demo();
@@ -1133,6 +1284,23 @@ fn speed_duration_moves_fade_out_to_the_new_clip_end() {
     assert_eq!((rate.frame_at(fade.start), rate.frame_at(fade.end())), (40, 50));
     assert_eq!(fade.from, Some(filmcraft_project::ClipId(c)));
     assert_eq!(fade.to, None);
+}
+
+/// A `speed` that is present but not a number is refused and leaves the clip as it was, instead of
+/// counting as "no speed given" (100 %). A number still applies (upstream FilmCraft 4892263a3).
+#[test]
+fn speed_duration_refuses_a_speed_that_is_not_a_number() {
+    let mut s = demo();
+    let c = v1(&s)[0].id.0;
+    select(&mut s, &[c]);
+    let before = clip(&s, c);
+    for bad in [json!("abc"), json!("200"), json!(true), json!([200])] {
+        let r = s.execute("clip.speedDuration", json!({"speed": bad, "reverse": true}));
+        assert!(r.is_err(), "{bad} was accepted");
+        assert_eq!(clip(&s, c), before, "{bad} changed the clip");
+    }
+    s.execute("clip.speedDuration", json!({"speed": 200})).unwrap();
+    assert_ne!(clip(&s, c), before, "a number speed no longer applies");
 }
 
 /// A damaged project whose subclip is its own parent (#66): `media_duration` followed the chain
