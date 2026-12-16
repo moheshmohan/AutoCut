@@ -41,13 +41,15 @@ fn cfg(profile: Profile, preset: Preset, rate: RateControl) -> EncoderConfig {
     c
 }
 
+/// The two bitrate cases were 0x721d6e683f965bf1 and 0x72ff5e78a3f0e46e before the one-pass rate control
+/// spread its bits over the GOP (craft-libs 61e25e8c3 and its follow-ups), which changes their quantisers.
 #[test]
 fn coded_slices_are_pinned() {
     let cases = [
         ("high balanced crf", cfg(Profile::High, Preset::Balanced, RateControl::Crf(23.0)), 0x6223_db82_41eb_7da1u64),
-        ("high quality vbr", cfg(Profile::High, Preset::Quality, RateControl::Vbr { target_kbps: 800, max_kbps: 1200 }), 0x721d_6e68_3f96_5bf1),
+        ("high quality vbr", cfg(Profile::High, Preset::Quality, RateControl::Vbr { target_kbps: 800, max_kbps: 1200 }), 0xabf4_9fc1_425b_3add),
         ("main speed qp", cfg(Profile::Main, Preset::Speed, RateControl::Qp(30)), 0x7772_91d5_4c75_c320),
-        ("baseline balanced cbr", cfg(Profile::Baseline, Preset::Balanced, RateControl::Cbr { kbps: 600 }), 0x72ff_5e78_a3f0_e46e),
+        ("baseline balanced cbr", cfg(Profile::Baseline, Preset::Balanced, RateControl::Cbr { kbps: 600 }), 0x267e_bfd0_47bf_c063),
     ];
     let got: Vec<u64> = cases.iter().map(|(_, c, _)| slices_hash(c.clone(), 20)).collect();
     for ((name, _, _), got) in cases.iter().zip(&got) {
