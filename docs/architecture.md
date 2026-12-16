@@ -866,7 +866,8 @@ file.exportMedia {path, preset?, settings?, format?, range?, …}     export.qui
   which a codec and container store, and Export mode greys out the rest),
   Multiplexer (audio channels: mono, stereo or 5.1, §5.1.1), Captions (burn-in or SRT / WebVTT sidecar), Effects (image / name / timecode
   overlays, video limiter, loudness normalization), Metadata (`udta` `©nam`, `©ART`, `©cpy`, `©des`,
-  `©cmt`). `settings.summary()` / `estimate_bytes()` feed Export mode's Summary.
+  `©cmt`; `creationTime`, Unix seconds written into MP4/MOV headers, which the engine's export jobs
+  set to their start when unset; `videoTrackTitle`/`audioTrackTitle`, the tracks' `udta/name`). `settings.summary()` / `estimate_bytes()` feed Export mode's Summary.
 - **Presets.** `export::presets::builtin_presets()` are our own definitions (Match Source adaptive
   H.264 at 0.2 / 0.1 / 0.05 bits per pixel, 1080p / 2160p delivery, vertical 1080×1920, ProRes,
   DNxHR, MXF OP1a (DNxHR HQ / ProRes 422 HQ / H.264) and OP-Atom (DNxHR, Avid), image sequences, GIF, WAV / AIFF). User presets and favourites persist in

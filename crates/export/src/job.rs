@@ -15,7 +15,9 @@
 //!
 //! The file does not depend on how many frames a step renders (one per core natively, one on the
 //! web): packets go to the muxer in fixed groups of [`INTERLEAVE`] output frames, each followed by
-//! the audio up to its end, so the same project and settings give the same bytes on any machine.
+//! the audio up to its end, so the same project and settings give the same bytes on any machine
+//! (the settings include the creation time written into an MP4 / QuickTime file: unset, it is the
+//! time the file is written).
 //!
 //! # Overlapping render and encode
 //!
@@ -116,8 +118,8 @@ use crate::mxf_out::{MxfMux, MxfSetup};
 use crate::pipeline::Pipeline;
 use crate::settings::{AudioCodec, BitrateMode, HardwareEncoding};
 use crate::{
-    AudioEncoder, ColorSignal, EncodedPacket, EncoderFactory, EncoderFrame, ExportError, ExportSettings, Format, H264Pass, Out, Progress, Report, Result,
-    Stage, VideoEncoder, audio_factories, export_range, frame_span, note_stage, take_hw_encode_decline, timed, video_factories,
+    AudioEncoder, ColorSignal, EncodedPacket, EncoderFactory, EncoderFrame, ExportError, ExportMetadata, ExportSettings, Format, H264Pass, Out, Progress,
+    Report, Result, Stage, VideoEncoder, audio_factories, export_range, frame_span, note_stage, take_hw_encode_decline, timed, video_factories,
 };
 
 /// Output frames per interleaved group: the video packets of these frames, then the audio up to
@@ -731,6 +733,7 @@ impl Exporter {
         let mut entry = self.venc.sample_entry();
         let mut opts = WriterOptions::new(self.brand);
         opts.metadata = self.settings.metadata.udta();
+        opts.creation_time = self.settings.metadata.mp4_creation_time();
         opts.compatible_brands = compatible_brands(self.brand, &entry);
         // the movie starts at the first exported frame
         if let Some(q) = self.project.sequence(self.seq) {
@@ -749,11 +752,14 @@ impl Exporter {
         let mut vcfg = TrackConfig::new(entry, self.venc.timescale());
         vcfg.media_start = self.venc.media_start();
         vcfg.uuid_boxes = uuid_boxes;
+        vcfg.name = ExportMetadata::track_title(&self.settings.metadata.video_track_title);
         self.vt = mux.add_track(vcfg).map_err(|e| ExportError::Io(e.to_string()))?;
+        let audio_title = ExportMetadata::track_title(&self.settings.metadata.audio_track_title);
         self.at = match (&self.audio, &self.aenc) {
             (None, _) => None,
             (Some(a), Some(enc)) => {
-                let c = crate::aac_out::coded_audio_track(enc.sample_entry(), a.sr, enc.priming());
+                let mut c = crate::aac_out::coded_audio_track(enc.sample_entry(), a.sr, enc.priming());
+                c.name = audio_title;
                 Some(mux.add_track(c).map_err(|e| ExportError::Io(e.to_string()))?)
             }
             (Some(a), None) => {
@@ -766,7 +772,9 @@ impl Exporter {
                     channels: a.channels as _,
                     sample_rate: a.sr as f64,
                 };
-                Some(mux.add_track(TrackConfig::new(SampleEntry::pcm(pcm), a.sr)).map_err(|e| ExportError::Io(e.to_string()))?)
+                let mut c = TrackConfig::new(SampleEntry::pcm(pcm), a.sr);
+                c.name = audio_title;
+                Some(mux.add_track(c).map_err(|e| ExportError::Io(e.to_string()))?)
             }
         };
         self.mux = Some(mux);

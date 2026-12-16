@@ -294,3 +294,54 @@ fn quicktime_aac_keeps_short_frames_and_recovers_high_rates_from_iso_entries() {
     assert_eq!(&mov[40..48], &96000f64.to_be_bytes());
     assert_eq!(&mov[48..52], &6u32.to_be_bytes());
 }
+
+fn pcm_titled(name: Option<&str>) -> TrackConfig {
+    let mut cfg =
+        TrackConfig::new(SampleEntry::pcm(PcmConfig { bits: 16, float: false, big_endian: false, signed: true, channels: 1, sample_rate: 48000.0 }), 48000);
+    cfg.name = name.map(str::to_string);
+    cfg
+}
+
+/// A track title (`trak/udta/name`, as ffmpeg and OBS write stream titles) round-trips beside,
+/// not instead of, the `hdlr` handler name, which stays the stock default (craft-libs
+/// c5a90f3d6).
+#[test]
+fn track_title_round_trips_beside_the_handler_name() {
+    for brand in [Brand::Mp4, Brand::Mov] {
+        let mut w = Mp4Writer::new(Cursor::new(Vec::new()), WriterOptions::new(brand)).unwrap();
+        let a = w.add_track(pcm_titled(Some("Dialogue"))).unwrap();
+        let b = w.add_track(pcm_titled(None)).unwrap();
+        for t in [a, b] {
+            w.write_sample(t, WriteSample { data: &[0u8; 96], duration: 0, composition_offset: 0, is_sync: true }).unwrap();
+        }
+        let out = w.finish().unwrap().into_inner();
+        let f = open(out.as_slice()).unwrap();
+        assert_eq!(f.tracks[a].name.as_deref(), Some("Dialogue"), "{brand:?}");
+        assert_eq!(f.tracks[a].handler_name, "SoundHandler", "{brand:?}");
+        assert_eq!(f.tracks[b].name, None, "{brand:?}");
+        assert_eq!(f.tracks[b].handler_name, "SoundHandler", "{brand:?}");
+    }
+}
+
+/// A title far past the length at which its first two bytes could be taken for a length prefix
+/// reads back as its char-boundary cut, never as a slice of itself; control characters are
+/// dropped before the cut (craft-libs 9e6473845, b79563dab).
+#[test]
+fn a_long_track_title_round_trips_cut_not_misread() {
+    for (name, expected) in
+        [("AA".repeat(9000), "A".repeat(255)), ("é".repeat(200), "é".repeat(127)), (format!("{}{}", "\0\n".repeat(100), "é".repeat(200)), "é".repeat(127))]
+    {
+        let mut w = Mp4Writer::new(Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).unwrap();
+        let a = w.add_track(pcm_titled(Some(&name))).unwrap();
+        w.write_sample(a, WriteSample { data: &[0u8; 96], duration: 0, composition_offset: 0, is_sync: true }).unwrap();
+        let out = w.finish().unwrap().into_inner();
+        let f = open(out.as_slice()).unwrap();
+        assert_eq!(f.tracks[a].name.as_deref(), Some(expected.as_str()));
+    }
+    // nothing but control characters writes no title
+    let mut w = Mp4Writer::new(Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).unwrap();
+    let a = w.add_track(pcm_titled(Some("\0\t"))).unwrap();
+    w.write_sample(a, WriteSample { data: &[0u8; 96], duration: 0, composition_offset: 0, is_sync: true }).unwrap();
+    let out = w.finish().unwrap().into_inner();
+    assert!(!out.windows(4).any(|b| b == b"udta" || b == b"name"), "no empty title box");
+}

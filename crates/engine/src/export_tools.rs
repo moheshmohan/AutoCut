@@ -552,6 +552,11 @@ pub fn spawn_export(s: &mut Session, project: Arc<Project>, seq: ItemId, mut set
     if !filmcraft_export::available(format) {
         return Err(EngineError::Other(format!("{} export is not available (no encoder registered)", format.label())));
     }
+    // an export says when it was made (an MP4 / QuickTime creation time photo libraries sort by)
+    // unless the settings give a time
+    if settings.metadata.creation_time.is_none() {
+        settings.metadata.creation_time = filmcraft_export::unix_now();
+    }
     if s.services.export_in_memory() {
         let services = s.services.clone();
         settings.sink = Some(filmcraft_export::OutputSink(Arc::new(move |path: &str, data: Vec<u8>| services.write_file(path, &data))));

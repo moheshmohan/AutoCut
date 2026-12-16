@@ -23,10 +23,13 @@ let bytes = mp4.read_sample(&file, v, key)?;    // raw sample (AVCC/HVCC length-
 - `open` reads only top-level box headers, `ftyp`, `moov` and every `moof`. It never reads `mdat`.
   The one exception is the first sample of a `tmcd` track, which it reads (4 bytes) to get the timecode
   start frame.
-- `Mp4File`: brands, `is_quicktime`, movie `timescale`/`duration`, `tracks`, `metadata`, `fragmented`,
+- `Mp4File`: brands, `is_quicktime`, movie `timescale`/`duration`, `creation_time` (`mvhd`, seconds since
+  1904; `SECONDS_FROM_1904_TO_1970` to Unix time), `tracks`, `metadata`, `fragmented`,
   `fragment_count`, `chpl_chapters` (Nero `udta/chpl`). `read_chapters(src)` returns the chapter list:
   the QuickTime chapter track (`tref/chap` from an enabled track) when there is one, else `chpl`.
-- `Track`: `id`, `kind` (Video/Audio/Timecode/Subtitle/Other), `handler`, `timescale`, `duration`,
+- `Track`: `id`, `kind` (Video/Audio/Timecode/Subtitle/Other), `handler`, `name` (the track title from
+  `trak/udta/name`, plain or a QuickTime string atom, UTF-8 or UTF-16BE, or 3GP `tnam`/`titl`, charged
+  to a 1 MiB budget per file before it is decoded), `timescale`, `duration`,
   `language`, `tkhd` fields (size, matrix, volume, enabled), `entries: Vec<SampleEntry>`, `samples`,
   `edits`, `edit_offset`, `references` (`tref`), `sdtp`, `sample_groups` (`sbgp`+`sgpd`, raw), `pcm_chunked`.
   Helpers: `codec()`, `video()`, `audio()`, `presentation_pts(i)`, `sample_at_pts(pts)`,
@@ -139,6 +142,10 @@ let bytes = w.finish_faststart()?.into_inner(); // or finish() for moov-at-end
 - Timecode: `add_timecode_track(video, TimecodeConfig, start_frame)` adds a `tmcd` track (with `gmhd`)
   and a `tref/tmcd` link from the video track.
 - `WriterOptions::metadata` writes `©xxx` text atoms to `udta`.
+- `WriterOptions::creation_time` (seconds since 1904) is written as the creation and modification time of
+  `mvhd`, `tkhd` and `mdhd` (version 1 headers past 2040); `None` writes 0, unknown.
+- `TrackConfig::name` writes a track title to `trak/udta/name` (plain UTF-8, control characters dropped,
+  cut to `MAX_TRACK_TITLE_BYTES` = 255 at a character boundary).
 - `WriterOptions::chapters` (`Chapter { start, title }`, starts in the movie timescale) writes a chapter
   list in both forms players read: a QuickTime chapter track (a disabled `text` track with `gmhd`,
   one length-prefixed UTF-8 sample plus `encd` atom per chapter, referenced by `tref/chap` from the first

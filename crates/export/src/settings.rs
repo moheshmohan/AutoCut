@@ -514,9 +514,37 @@ pub struct ExportMetadata {
     pub copyright: String,
     pub description: String,
     pub comment: String,
+    /// When the movie was made, in Unix seconds (UTC), written as the creation time of an MP4 /
+    /// QuickTime file and its tracks (`mvhd`, `tkhd`, `mdhd`), which photo libraries and video
+    /// sites sort by: for example the day the footage was shot. `None` writes no time (0,
+    /// unknown), so an export depends only on the project and the settings; the app's exports
+    /// (the engine's export jobs) fill in the time they start ([`crate::unix_now`]).
+    #[serde(rename = "creationTime")]
+    pub creation_time: Option<i64>,
+    /// Title of the video track of an MP4 / QuickTime file (`trak/udta/name`, the stream title
+    /// players list); empty for none.
+    #[serde(rename = "videoTrackTitle")]
+    pub video_track_title: String,
+    /// Title of the audio track (for example "Dialogue" or a language); empty for none.
+    #[serde(rename = "audioTrackTitle")]
+    pub audio_track_title: String,
 }
 
 impl ExportMetadata {
+    /// [`ExportMetadata::creation_time`] as an MP4 / QuickTime file stores it, in seconds since
+    /// 1904-01-01 UTC (their epoch). `None`, written as unknown, when unset or before 1904.
+    pub fn mp4_creation_time(&self) -> Option<u64> {
+        let unix = self.creation_time?;
+        let offset = i64::try_from(filmcraft_isobmff::SECONDS_FROM_1904_TO_1970).ok()?;
+        u64::try_from(unix.checked_add(offset)?).ok().filter(|&t| t > 0)
+    }
+
+    /// A track title as [`filmcraft_isobmff::TrackConfig::name`] takes it: trimmed, `None` when
+    /// empty.
+    pub fn track_title(title: &str) -> Option<String> {
+        Some(title.trim()).filter(|t| !t.is_empty()).map(str::to_string)
+    }
+
     /// `udta` items (QuickTime `©xxx` keys) plus the encoder name.
     pub fn udta(&self) -> Vec<(String, String)> {
         let mut v: Vec<(String, String)> =

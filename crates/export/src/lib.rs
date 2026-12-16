@@ -543,6 +543,13 @@ pub fn path_is_file(path: &str, file: &std::fs::File) -> bool {
     }
 }
 
+/// The time now in Unix seconds, for the creation time an export job writes
+/// ([`ExportMetadata::creation_time`]); `None` when the clock reads before 1970.
+pub fn unix_now() -> Option<i64> {
+    let since = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_secs()).ok()
+}
+
 /// Write a finished output through its reserved handle when one exists.
 fn write_output(settings: &ExportSettings, path: &str, data: Vec<u8>) -> Result<u64> {
     let n = data.len() as u64;

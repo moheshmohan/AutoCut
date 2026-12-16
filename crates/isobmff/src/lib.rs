@@ -27,8 +27,8 @@ pub use codec::{
     AacConfig, ApvConfig, AudioParams, Av1Config, AvcConfig, BitRate, CleanAperture, CodecConfig, ColorInfo, FieldInfo, FlacConfig, HevcConfig, HevcNalArray,
     MasteringDisplay, OpusConfig, PcmConfig, SampleEntry, TimecodeConfig, VideoParams, VpcConfig, avc_sps_format, dec3_channels, parse_asc,
 };
-pub use demux::{Edit, Metadata, Mp4File, Sample, SampleGroup, Track, TrackKind, open};
+pub use demux::{Edit, Metadata, Mp4File, SECONDS_FROM_1904_TO_1970, Sample, SampleGroup, Track, TrackKind, open};
 pub use dolby_vision::DolbyVisionConfig;
 pub use error::{Error, Result};
-pub use mux::{Brand, FragmentedWriter, MAX_EXTRA_BRANDS, Mp4Writer, TrackConfig, WriteSample, WriterOptions};
+pub use mux::{Brand, FragmentedWriter, MAX_EXTRA_BRANDS, MAX_TRACK_TITLE_BYTES, Mp4Writer, TrackConfig, WriteSample, WriterOptions};
 pub use source::ByteSource;

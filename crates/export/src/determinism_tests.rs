@@ -4,6 +4,34 @@
 use super::*;
 use crate::tests::project;
 
+/// An MP4 or MOV export writes the creation time its settings give into the movie and its tracks
+/// (for example the shoot day; exports used to say 0, unknown), and the track titles they give;
+/// without a time the file says unknown, so it depends only on the project and the settings
+/// (craft-libs 82521b9c1 and c5a90f3d6).
+#[test]
+fn an_export_carries_the_creation_time_and_track_titles_it_is_given() {
+    let (p, seq, m) = project();
+    let day = 1_797_379_200; // 2026-12-16 00:00 UTC
+    for (format, ext) in [(Format::H264, "mp4"), (Format::ProRes, "mov")] {
+        let metadata =
+            ExportMetadata { creation_time: Some(day), video_track_title: "Picture".into(), audio_track_title: " Dialogue ".into(), ..Default::default() };
+        let set = ExportSettings { format, path: tmp(&format!("ctime-set.{ext}")), metadata, ..Default::default() };
+        export(&p, seq, &set, &m, &Progress::default()).unwrap();
+        let f = filmcraft_isobmff::open(std::fs::read(&set.path).unwrap().as_slice()).unwrap();
+        assert_eq!(f.creation_time, Some(day as u64 + filmcraft_isobmff::SECONDS_FROM_1904_TO_1970), "{}", format.label());
+        let titles: Vec<_> = f.tracks.iter().map(|t| (t.kind, t.name.as_deref())).collect();
+        assert!(titles.contains(&(filmcraft_isobmff::TrackKind::Video, Some("Picture"))), "{}: {titles:?}", format.label());
+        assert!(titles.contains(&(filmcraft_isobmff::TrackKind::Audio, Some("Dialogue"))), "{}: {titles:?}", format.label());
+    }
+    let plain = ExportSettings { format: Format::H264, path: tmp("ctime-none.mp4"), ..Default::default() };
+    export(&p, seq, &plain, &m, &Progress::default()).unwrap();
+    let f = filmcraft_isobmff::open(std::fs::read(&plain.path).unwrap().as_slice()).unwrap();
+    assert_eq!(f.creation_time, None, "no time asked for, none written");
+    assert!(f.tracks.iter().all(|t| t.name.is_none()), "no titles unless asked");
+    // before 1904 there is no time to write: unknown
+    assert_eq!(ExportMetadata { creation_time: Some(-3_000_000_000), ..Default::default() }.mp4_creation_time(), None);
+}
+
 fn tmp(name: &str) -> String {
     let d = std::env::temp_dir().join(format!("fc-export-det-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();

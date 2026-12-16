@@ -116,6 +116,34 @@ fn hostile_export_ranges_are_rejected_without_panicking() {
     }
 }
 
+/// An export says when it was made: the time its job starts, in the MP4 / QuickTime headers
+/// (they used to say 0, unknown), unless the settings give one (`metadata.creationTime`, for
+/// example the shoot day), with the track titles they give.
+#[test]
+fn an_export_carries_the_time_it_was_made_or_the_one_asked_for() {
+    let mut s = demo();
+    let dir = Scratch::new("ctime");
+    let read = |path: &str| filmcraft_isobmff::open(std::fs::read(path).unwrap().as_slice()).unwrap();
+    let unix = |since_1904: u64| i64::try_from(since_1904 - filmcraft_isobmff::SECONDS_FROM_1904_TO_1970).unwrap();
+    let range = json!({"format": "h264", "range": "custom", "startSeconds": 0, "endSeconds": 0.2, "audio": false, "wait": true});
+    let now = dir.path("now.mp4");
+    let before = filmcraft_export::unix_now().unwrap();
+    let mut p = range.clone();
+    p["path"] = json!(now);
+    s.execute("file.exportMedia", p).unwrap();
+    let after = filmcraft_export::unix_now().unwrap();
+    let made = read(&now).creation_time.map(unix);
+    assert!(made.is_some_and(|t| (before..=after).contains(&t)), "{made:?} is not when the export ran ({before}..={after})");
+    let set = dir.path("set.mp4");
+    let mut p = range;
+    p["path"] = json!(set);
+    p["settings"] = json!({"metadata": {"creationTime": 1_797_379_200, "videoTrackTitle": "Picture"}});
+    s.execute("file.exportMedia", p).unwrap();
+    let f = read(&set);
+    assert_eq!(f.creation_time.map(unix), Some(1_797_379_200));
+    assert!(f.tracks.iter().any(|t| t.name.as_deref() == Some("Picture")));
+}
+
 /// #1544: an export started without `wait` says where it can be followed: `jobs.list` (not
 /// `export.queue.list`, which lists the Export Queue only) and `jobs.cancel` to stop it.
 #[test]

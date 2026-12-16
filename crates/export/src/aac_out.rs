@@ -134,11 +134,13 @@ pub(crate) fn export(
     } else {
         let mut opts = WriterOptions::new(Brand::Mp4);
         opts.metadata = settings.metadata.udta();
+        opts.creation_time = settings.metadata.mp4_creation_time();
         if let Some(q) = project.sequence(seq) {
             opts.chapters = crate::chapters_out::chapters(&q.markers, range.start, range.end());
         }
         let mut mux = Mp4Writer::new(Out::create(settings)?, opts).map_err(|e| ExportError::Io(e.to_string()))?;
-        let track = coded_audio_track(entry, a.sr, enc.priming());
+        let mut track = coded_audio_track(entry, a.sr, enc.priming());
+        track.name = crate::ExportMetadata::track_title(&settings.metadata.audio_track_title);
         let track = mux.add_track(track).map_err(|e| ExportError::Io(e.to_string()))?;
         Sink::Mp4 { mux, track, frame: enc.frame_size() }
     };

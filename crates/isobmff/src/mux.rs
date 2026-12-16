@@ -22,6 +22,10 @@ pub struct WriterOptions {
     pub brand: Brand,
     /// Movie timescale (`mvhd`); default 1000.
     pub movie_timescale: u32,
+    /// Creation and modification time of the movie and its tracks (`mvhd`, `tkhd`, `mdhd`), in
+    /// seconds since 1904-01-01 00:00 UTC: Unix time plus [`crate::SECONDS_FROM_1904_TO_1970`].
+    /// `None` writes 0, for unknown. A time past 2040 takes the 64-bit (version 1) headers.
+    pub creation_time: Option<u64>,
     /// Text metadata written to `moov/udta` (keys like `©nam`, `©ART`, `©cmt`, `©too`).
     pub metadata: Vec<(String, String)>,
     /// Chapter marks (starts in `movie_timescale`). [`Mp4Writer`] writes them both as a QuickTime
@@ -34,13 +38,16 @@ pub struct WriterOptions {
     pub compatible_brands: Vec<FourCc>,
 }
 
+/// Longest track title written ([`TrackConfig::name`]), in bytes.
+pub const MAX_TRACK_TITLE_BYTES: usize = 255;
+
 /// Most extra compatible brands [`WriterOptions::compatible_brands`] takes: far more than a file
 /// needs, and far fewer than the 64 KiB `ftyp` the demuxer reads.
 pub const MAX_EXTRA_BRANDS: usize = 256;
 
 impl WriterOptions {
     pub fn new(brand: Brand) -> Self {
-        WriterOptions { brand, movie_timescale: 1000, metadata: Vec::new(), chapters: Vec::new(), compatible_brands: Vec::new() }
+        WriterOptions { brand, movie_timescale: 1000, creation_time: None, metadata: Vec::new(), chapters: Vec::new(), compatible_brands: Vec::new() }
     }
 }
 
@@ -59,6 +66,11 @@ pub struct TrackConfig {
     pub media_start: Option<i64>,
     /// `hdlr` name; a sensible default is used when `None`.
     pub handler_name: Option<String>,
+    /// Track title written to `trak/udta/name` (the stream `title` ffmpeg and OBS write), when
+    /// set; read back as the demuxed track's `name`. Control characters are dropped, and the
+    /// title is cut to [`MAX_TRACK_TITLE_BYTES`] on a char boundary, so the plain written form
+    /// can't be misread as a length-prefixed one on the way back in.
+    pub name: Option<String>,
     /// `uuid` boxes written at the end of the track's `trak` (user type, payload): Spherical
     /// Video V1 metadata ([`crate::spherical::SPHERICAL_V1_UUID`]).
     pub uuid_boxes: Vec<([u8; 16], Vec<u8>)>,
@@ -80,6 +92,7 @@ impl TrackConfig {
             edits: Vec::new(),
             media_start: None,
             handler_name: None,
+            name: None,
             uuid_boxes: Vec::new(),
             roll_distance: None,
         }
@@ -233,17 +246,30 @@ fn presentation_duration(t: &WTrack, movie_ts: u32) -> u64 {
     if e.is_empty() { rescale(t.t.media_duration, t.cfg.timescale, movie_ts) } else { e.iter().map(|e| e.segment_duration).sum() }
 }
 
-fn write_mvhd(b: &mut BoxBuf, timescale: u32, duration: u64, next_id: u32) {
-    let v1 = duration > u32::MAX as u64;
+/// Whether a header box needs version 1, whose times and duration have 64 bits.
+fn needs_v1(created: u64, duration: u64) -> bool {
+    created.max(duration) > u32::MAX as u64
+}
+
+/// The creation and modification times that start `mvhd`, `tkhd` and `mdhd`, both `created`.
+fn write_times(b: &mut BoxBuf, v1: bool, created: u64) {
+    for _ in 0..2 {
+        if v1 {
+            b.u64(created);
+        } else {
+            b.u32(created as u32);
+        }
+    }
+}
+
+fn write_mvhd(b: &mut BoxBuf, timescale: u32, created: u64, duration: u64, next_id: u32) {
+    let v1 = needs_v1(created, duration);
     let m = b.start_full(b"mvhd", v1 as u8, 0);
+    write_times(b, v1, created);
     if v1 {
-        b.u64(0);
-        b.u64(0);
         b.u32(timescale);
         b.u64(duration);
     } else {
-        b.u32(0);
-        b.u32(0);
         b.u32(timescale);
         b.u32(duration as u32);
     }
@@ -258,21 +284,18 @@ fn write_mvhd(b: &mut BoxBuf, timescale: u32, duration: u64, next_id: u32) {
     b.end(m);
 }
 
-fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, qt: bool, shift: u64, force_co64: bool) -> Result<()> {
+fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, created: u64, qt: bool, shift: u64, force_co64: bool) -> Result<()> {
     let trak = b.start(b"trak");
     let dur = presentation_duration(t, movie_ts);
-    let v1 = dur > u32::MAX as u64;
+    let v1 = needs_v1(created, dur);
     // a chapter track is in the movie but disabled: players list it as chapters, never show it
     let m = b.start_full(b"tkhd", v1 as u8, if t.handler == Handler::Text { 2 } else { 3 });
+    write_times(b, v1, created);
     if v1 {
-        b.u64(0);
-        b.u64(0);
         b.u32(t.id);
         b.u32(0);
         b.u64(dur);
     } else {
-        b.u32(0);
-        b.u32(0);
         b.u32(t.id);
         b.u32(0);
         b.u32(dur as u32);
@@ -329,16 +352,13 @@ fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, qt: bool, shift: u64, f
         b.end(r);
     }
     let mdia = b.start(b"mdia");
-    let mv1 = t.t.media_duration > u32::MAX as u64;
+    let mv1 = needs_v1(created, t.t.media_duration);
     let m = b.start_full(b"mdhd", mv1 as u8, 0);
+    write_times(b, mv1, created);
     if mv1 {
-        b.u64(0);
-        b.u64(0);
         b.u32(t.cfg.timescale);
         b.u64(t.t.media_duration);
     } else {
-        b.u32(0);
-        b.u32(0);
         b.u32(t.cfg.timescale);
         b.u32(t.t.media_duration as u32);
     }
@@ -540,6 +560,23 @@ fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, qt: bool, shift: u64, f
     b.end(stbl);
     b.end(minf);
     b.end(mdia);
+    if let Some(name) = &t.cfg.name {
+        // Control characters (an embedded NUL above all) can't round-trip through the
+        // NUL-terminated reading, so they are dropped rather than cutting the title. The bounded
+        // prefix is built directly, so a huge title never allocates past the limit.
+        let mut cleaned = String::with_capacity(name.len().min(MAX_TRACK_TITLE_BYTES));
+        for c in name.chars().filter(|c| !c.is_control()) {
+            if cleaned.len() + c.len_utf8() > MAX_TRACK_TITLE_BYTES {
+                break;
+            }
+            cleaned.push(c);
+        }
+        if !cleaned.is_empty() {
+            let u = b.start(b"udta");
+            b.leaf(b"name", cleaned.as_bytes());
+            b.end(u);
+        }
+    }
     for (user_type, payload) in &t.cfg.uuid_boxes {
         let u = b.start(b"uuid");
         b.bytes(user_type);
@@ -864,9 +901,10 @@ impl<W: Write + Seek> Mp4Writer<W> {
         let ts = self.opts.movie_timescale.max(1);
         let mut b = BoxBuf::new();
         let m = b.start(b"moov");
-        write_mvhd(&mut b, ts, movie_duration(&self.tracks, ts), self.tracks.len() as u32 + 1);
+        let created = self.opts.creation_time.unwrap_or(0);
+        write_mvhd(&mut b, ts, created, movie_duration(&self.tracks, ts), self.tracks.len() as u32 + 1);
         for t in &self.tracks {
-            write_trak(&mut b, t, ts, qt, shift, force_co64)?;
+            write_trak(&mut b, t, ts, created, qt, shift, force_co64)?;
         }
         write_udta(&mut b, &self.opts.metadata, &self.opts.chapters, ts);
         b.end(m);
@@ -990,9 +1028,10 @@ impl<W: Write> FragmentedWriter<W> {
         let mut b = BoxBuf::new();
         write_ftyp(&mut b, self.opts.brand, &self.opts.compatible_brands)?;
         let m = b.start(b"moov");
-        write_mvhd(&mut b, ts, 0, self.tracks.len() as u32 + 1);
+        let created = self.opts.creation_time.unwrap_or(0);
+        write_mvhd(&mut b, ts, created, 0, self.tracks.len() as u32 + 1);
         for t in &self.tracks {
-            write_trak(&mut b, t, ts, qt, 0, false)?;
+            write_trak(&mut b, t, ts, created, qt, 0, false)?;
         }
         let mv = b.start(b"mvex");
         for t in &self.tracks {
@@ -1111,6 +1150,47 @@ mod tests {
 
     fn avc_entry() -> SampleEntry {
         SampleEntry::avc(AvcConfig::new(vec![vec![0x67, 0x42, 0, 0x1E]], vec![vec![0x68, 0xCE]], 4), 64, 48)
+    }
+
+    /// The creation time a header box (`mvhd`, `tkhd`, `mdhd`) of `out` holds, and its version.
+    fn header_time(out: &[u8], kind: &[u8; 4]) -> (u8, u64) {
+        let at = out.windows(4).position(|w| w == kind).expect("header box") + 4;
+        let v = out[at];
+        let t = if v == 1 {
+            u64::from_be_bytes(out[at + 4..at + 12].try_into().unwrap())
+        } else {
+            u64::from(u32::from_be_bytes(out[at + 4..at + 8].try_into().unwrap()))
+        };
+        (v, t)
+    }
+
+    /// Both writers store the creation time in the movie and every track (it used to be 0), past
+    /// 2040 in the 64-bit header fields, and the fields after it still read back (craft-libs
+    /// 82521b9c1).
+    #[test]
+    fn the_creation_time_reads_back_from_the_movie_and_its_tracks() {
+        for created in [None, Some(1), Some(u64::from(u32::MAX)), Some(u64::from(u32::MAX) + 1)] {
+            let mut opts = WriterOptions::new(Brand::Mp4);
+            opts.creation_time = created;
+            let config = TrackConfig::new(avc_entry(), 12800);
+            let sample = WriteSample { data: &[1], duration: 512, composition_offset: 0, is_sync: true };
+            let mut whole = Mp4Writer::new(Cursor::new(Vec::new()), opts.clone()).unwrap();
+            whole.add_track(config.clone()).unwrap();
+            whole.write_sample(0, sample).unwrap();
+            let mut fragmented = FragmentedWriter::new(Vec::new(), opts);
+            fragmented.add_track(config).unwrap();
+            fragmented.write_sample(0, sample).unwrap();
+            for out in [whole.finish().unwrap().into_inner(), fragmented.finish().unwrap()] {
+                let f = crate::open(out.as_slice()).unwrap();
+                assert_eq!(f.creation_time, created);
+                let v1 = u8::from(created.is_some_and(|c| c > u64::from(u32::MAX)));
+                for kind in [b"tkhd", b"mdhd"] {
+                    assert_eq!(header_time(&out, kind), (v1, created.unwrap_or(0)), "{}", String::from_utf8_lossy(kind));
+                }
+                let t = &f.tracks[0];
+                assert_eq!((f.timescale, t.id, t.timescale, t.duration, t.width), (1000, 1, 12800, 512, 64));
+            }
+        }
     }
 
     #[test]
