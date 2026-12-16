@@ -588,17 +588,11 @@ pub struct Vp9Decoder {
     primaries: Option<filmcraft_color::Primaries>,
 }
 
-/// Colour primaries from an ISO/IEC 23091-2 code.
+/// Colour primaries from an ISO/IEC 23091-2 code, as [`filmcraft_color::Primaries::nearest_from_code`]
+/// reads it: SMPTE 240M (7) is the 525-line primaries of SMPTE 170M, and DCI-P3 (11) is P3 D65
+/// (the same red, green and blue). Every reader of a stream's or a picture's code goes through it.
 pub(crate) fn primaries_from_code(c: u8) -> Option<filmcraft_color::Primaries> {
-    use filmcraft_color::Primaries;
-    match c {
-        1 => Some(Primaries::Bt709),
-        5 => Some(Primaries::Bt601_625),
-        6 => Some(Primaries::Bt601_525),
-        9 => Some(Primaries::Bt2020),
-        12 => Some(Primaries::P3D65),
-        _ => None,
-    }
+    filmcraft_color::Primaries::nearest_from_code(c).map(|(p, _)| p)
 }
 
 impl Vp9Decoder {
@@ -1797,7 +1791,11 @@ mod prores_color_tests {
     /// are all the renderer has to tell BT.2020 or P3 D65 SDR from Rec. 709.
     #[test]
     fn stated_primaries_are_kept() {
-        for (primaries, want) in [(9, Primaries::Bt2020), (12, Primaries::P3D65), (1, Primaries::Bt709), (2, Primaries::Bt709)] {
+        // DCI-P3 (11) reads as P3 D65 and SMPTE 240M (7) as the SMPTE 170M primaries it shares
+        // (craft-libs 0032a5003, d7ffc5d12); both used to fall back to the default
+        for (primaries, want) in
+            [(9, Primaries::Bt2020), (12, Primaries::P3D65), (11, Primaries::P3D65), (7, Primaries::Bt601_525), (1, Primaries::Bt709), (2, Primaries::Bt709)]
+        {
             let color = filmcraft_prores::ColorInfo { primaries, transfer: 1, matrix: 1 };
             let decoded = ProResDecoder::new().decode(&frame_with(1280, 720, color), 0).expect("decode");
             let color = decoded.first().map(|d| d.frame.color).expect("one frame");

@@ -123,13 +123,7 @@ pub(crate) fn av1_color(width: u32, height: u32, matrix_coefficients: u8, transf
     if let Some(t) = Transfer::from_code(transfer) {
         color.transfer = t;
     }
-    color.primaries = match primaries {
-        9 => Primaries::Bt2020,
-        12 => Primaries::P3D65,
-        5 => Primaries::Bt601_625,
-        6 => Primaries::Bt601_525,
-        _ => Primaries::Bt709,
-    };
+    color.primaries = primaries_from_code(primaries).unwrap_or(Primaries::Bt709);
     if full_range {
         color.range = filmcraft_color::Range::Full;
     }
@@ -303,5 +297,17 @@ mod tests {
         assert!(i.parameters_changed(&[0x0a, 0x02, 0xe0, 0x00]));
         // no sequence header in the sample: nothing changed
         assert!(!i.parameters_changed(&[0x12, 0x00]));
+    }
+
+    /// AV1 (software and hardware decoders alike): DCI-P3 (11) reads as P3 D65 and SMPTE 240M (7)
+    /// as the 525-line primaries, where both read as BT.709 (craft-libs 4d7847b18); BT.2020
+    /// constant luminance (matrix 10) decodes with the BT.2020 matrix.
+    #[test]
+    fn av1_reads_dci_p3_and_smpte_240m_primaries() {
+        let c = av1_color(1920, 1080, 10, 18, 11, false);
+        assert_eq!((c.matrix, c.primaries), (filmcraft_color::Matrix::Bt2020Ncl, Primaries::P3D65));
+        assert_eq!(av1_color(1920, 1080, 1, 1, 7, false).primaries, Primaries::Bt601_525);
+        assert_eq!(av1_color(1920, 1080, 1, 1, 2, false).primaries, Primaries::Bt709, "unspecified keeps BT.709");
+        assert_eq!(av1_color(1920, 1080, 1, 1, 12, false).primaries, Primaries::P3D65);
     }
 }
