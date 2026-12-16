@@ -14,6 +14,37 @@ Tests: `crates/engine/src/keyboard_tests.rs` (no key used twice in one scope; be
 keyboard commands, with undo) and `crates/ui-egui/tests/it/keyboard_ui.rs` (no dangling ids in the
 tables, no conflicts in FilmCraft Default or the Premiere preset, keys pressed in the headless app).
 
+## Edit (A B T, F9 F10)
+
+Choose **Edit ▸ Keyboard Shortcuts… ▸ Edit (A B T, F9 F10)** for a layout based on the Edit page
+of DaVinci Resolve (its reference manual's keyboard chapter). The table is `RESOLVE` in
+`crates/engine/src/shortcut_presets.rs`. Switching shortcut sets leaves the workspace and theme
+alone. Save any changes to a custom set before switching. Choose **FilmCraft Default** to restore
+the usual shortcuts.
+
+| Action | Windows and Linux | macOS |
+|---|---|---|
+| Selection, Razor, Ripple Edit | A, B, T | A, B, T |
+| Insert, Overwrite from Source | F9, F10 | F9, F10 |
+| Add Edit, toggle clip enabled, Match Frame | Ctrl+B, D, F | Command+B, D, F |
+| Clear In, Out, both | Alt+I, Alt+O, Alt+X | Option+I, Option+O, Option+X |
+| Trim backward, forward | Comma, period | Comma, period |
+| Toggle snapping, fit sequence | N, Shift+Z | N, Shift+Z |
+| Zoom Timeline in, out | Ctrl+=, Ctrl+- | Command+=, Command+- |
+| Clear selected Timeline clips and leave a gap | Backspace | Delete (⌫) |
+| Ripple delete selected Timeline clips and close the gap | Delete | Forward Delete (⌦) or Fn+Delete |
+
+T selects FilmCraft's Ripple Edit tool. Roll, Slip and Slide remain separate tools.
+The zoom and deletion shortcuts above apply when the Timeline has focus: they take those keys
+there and leave the commands' other keys alone, so Script's Clear, the application-wide deletion
+keys and the bare `=` / `-` zoom keys still work. Other panels keep their own shortcuts. Undo
+restores the clips and their positions. On keyboards that use the function row for system
+controls, you may need Fn for F9 and F10. (Ported from upstream FilmCraft #4957.)
+
+On Windows the **Premiere Pro Compatible** set keeps FilmCraft's Windows marker keys (Ctrl+Alt+M
+clears the selected marker, Ctrl+Alt+Shift+M every marker) instead of the macOS pair, which there
+would put Clear Markers on Ctrl+Alt+M (upstream FilmCraft #6234).
+
 ## Keyboard-only commands (M3.12)
 
 Premiere has these as keys only (most are not in a menu). Modules: `filmcraft_engine::keyboard`

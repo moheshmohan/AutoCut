@@ -419,6 +419,49 @@ pub const FINAL_CUT: &[Entry] = &[
     ("sequence.renderInToOut", "Ctrl+Shift+R", ""),
 ];
 
+/// The "Edit (A B T, F9 F10)" set: the Edit page keys of DaVinci Resolve, for editors coming from
+/// it (upstream FilmCraft #4957). T uses FilmCraft's Ripple Edit tool. The Timeline entries are
+/// assigned in the Timeline only, leaving their commands' other keys alone
+/// ([`crate::shortcuts::Shortcuts::builtin`]): Backspace clears and forward Delete ripple-deletes
+/// there, and the zoom keys win over the track-height ones.
+pub const RESOLVE: &[Entry] = &[
+    ("edit.clear", "Backspace", "Timeline"),
+    ("edit.rippleDelete", "Delete", "Timeline"),
+    ("tool.selection", "A", ""),
+    ("tool.razor", "B", ""),
+    ("tool.ripple", "T", ""),
+    ("source.insert", "F9", ""),
+    ("source.overwrite", "F10", ""),
+    ("sequence.addEdit", "Cmd+B", ""),
+    ("markers.markIn", "I", ""),
+    ("markers.markOut", "O", ""),
+    ("markers.markClip", "X", ""),
+    ("markers.clearIn", "Alt+I", ""),
+    ("markers.clearOut", "Alt+O", ""),
+    ("markers.clearInOut", "Alt+X", ""),
+    ("markers.goToIn", "Shift+I", ""),
+    ("markers.goToOut", "Shift+O", ""),
+    ("markers.add", "M", ""),
+    ("playhead.nextEdit", "Down", ""),
+    ("playhead.prevEdit", "Up", ""),
+    ("playback.toggle", "Space", ""),
+    ("playback.reverse", "J", ""),
+    ("playback.stop", "K", ""),
+    ("playback.forward", "L", ""),
+    ("playback.loop", "Cmd+/", ""),
+    ("sequence.snap", "N", ""),
+    ("view.zoomIn", "Cmd+=", "Timeline"),
+    ("view.zoomOut", "Cmd+-", "Timeline"),
+    ("view.zoomToSequence", "Shift+Z", ""),
+    ("sequence.applyVideoTransition", "Cmd+T", ""),
+    ("clip.speedDuration", "Cmd+R", ""),
+    ("clip.enable", "D", ""),
+    ("sequence.matchFrame", "F", ""),
+    ("trim.backward", ",", ""),
+    ("trim.forward", ".", ""),
+    ("file.import", "Cmd+I", ""),
+];
+
 /// Avid Media Composer's default keys for the equivalent FilmCraft commands.
 pub const AVID: &[Entry] = &[
     ("playback.reverse", "J", ""),

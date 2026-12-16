@@ -225,6 +225,171 @@ fn compat_presets_map_other_editors() {
     assert_eq!(s.shortcuts.primary("source.insert").as_deref(), Some(","));
 }
 
+/// The built-in set `name` as it is built on `platform`.
+fn preset_on(s: &Session, name: &str, platform: Platform) -> Shortcuts {
+    let mut sc = s.shortcuts.clone();
+    sc.bindings = sc.builtin_for(name, platform).unwrap();
+    sc
+}
+
+/// What `keys` runs with `panel` focused on `platform`.
+fn runs(sc: &Shortcuts, keys: &str, panel: Option<&str>, platform: Platform) -> Option<String> {
+    sc.resolve(&Chord::parse(keys).unwrap(), panel, platform).map(|b| b.command.clone())
+}
+
+/// The Edit (A B T, F9 F10) set: tools, Source edits and the other listed keys run in the
+/// Timeline on every platform; the other panels' deletion keys are as in FilmCraft Default
+/// (upstream FilmCraft #4957).
+#[test]
+fn edit_preset_switches_tools_and_source_edits_and_preserves_other_panels() {
+    let mut s = Session::default();
+    with_ui_commands(&mut s);
+    for platform in [Platform::Windows, Platform::Linux, Platform::Mac] {
+        let default = preset_on(&s, crate::shortcuts::DEFAULT_PRESET, platform);
+        let edit = preset_on(&s, crate::shortcuts::RESOLVE_PRESET, platform);
+        let deletes = |sc: &Shortcuts| {
+            ["Project", "Script", "Source", "Program", "History", "Text"]
+                .map(|panel| ["Backspace", "Delete", "Shift+Backspace", "Shift+Delete"].map(|key| runs(sc, key, Some(panel), platform)))
+        };
+        for (key, id) in [
+            ("F9", "source.insert"),
+            ("F10", "source.overwrite"),
+            ("B", "tool.razor"),
+            ("F", "sequence.matchFrame"),
+            ("D", "clip.enable"),
+            ("Cmd+B", "sequence.addEdit"),
+            ("Alt+X", "markers.clearInOut"),
+            (",", "trim.backward"),
+            (".", "trim.forward"),
+        ] {
+            assert_eq!(runs(&edit, key, Some("Timeline"), platform).as_deref(), Some(id), "{platform:?} {key}");
+        }
+        assert_eq!(deletes(&edit), deletes(&default), "{platform:?}");
+        assert_eq!(runs(&edit, "Shift+Delete", Some("Timeline"), platform).as_deref(), Some("edit.rippleDelete"));
+        // Script's Clear and the application-wide deletion keys stay
+        assert!(edit.for_command("edit.clear").iter().any(|b| b.panel.as_deref() == Some("Script")), "{platform:?}");
+        assert_eq!(runs(&default, ",", Some("Timeline"), platform).as_deref(), Some("source.insert"));
+        assert_eq!(runs(&default, "Delete", Some("Timeline"), platform).as_deref(), Some("edit.clear"));
+    }
+    // loading it by name works and has no same-context conflicts on any platform
+    s.execute("shortcuts.loadPreset", json!({"name": "Edit (A B T, F9 F10)"})).unwrap();
+    assert_eq!(s.shortcuts.preset, crate::shortcuts::RESOLVE_PRESET);
+    for platform in [Platform::Windows, Platform::Linux, Platform::Mac] {
+        let edit = preset_on(&s, crate::shortcuts::RESOLVE_PRESET, platform);
+        assert!(edit.conflicts(platform).is_empty(), "{platform:?}: {:?}", edit.conflicts(platform));
+    }
+}
+
+/// In the Timeline the Edit set's Cmd+= / Cmd+- zoom instead of resizing the tracks; the bare
+/// `=` / `-` keep zooming. FilmCraft Default keeps the track-height keys.
+#[test]
+fn edit_preset_zooms_the_timeline_instead_of_resizing_tracks() {
+    let mut s = Session::default();
+    s.shortcuts.register_external(vec![
+        CommandInfo::new("view.zoomIn", "Zoom In", &["View"], Some("=")),
+        CommandInfo::new("view.zoomOut", "Zoom Out", &["View"], Some("-")),
+        CommandInfo::new("timeline.increaseVideoHeight", "Increase Video Tracks Height", &[], None),
+        CommandInfo::new("timeline.decreaseVideoHeight", "Decrease Video Tracks Height", &[], None),
+    ]);
+    for platform in [Platform::Windows, Platform::Linux, Platform::Mac] {
+        let edit = preset_on(&s, crate::shortcuts::RESOLVE_PRESET, platform);
+        let command = |sc: &Shortcuts, key| runs(sc, key, Some("Timeline"), platform);
+        assert_eq!(command(&edit, "Cmd+=").as_deref(), Some("view.zoomIn"), "{platform:?}");
+        assert_eq!(command(&edit, "Cmd+-").as_deref(), Some("view.zoomOut"), "{platform:?}");
+        assert_eq!(command(&edit, "=").as_deref(), Some("view.zoomIn"), "{platform:?}");
+        assert_eq!(command(&edit, "-").as_deref(), Some("view.zoomOut"), "{platform:?}");
+        let default = preset_on(&s, crate::shortcuts::DEFAULT_PRESET, platform);
+        assert_eq!(command(&default, "Cmd+=").as_deref(), Some("timeline.increaseVideoHeight"), "{platform:?}");
+        assert_eq!(command(&default, "Cmd+-").as_deref(), Some("timeline.decreaseVideoHeight"), "{platform:?}");
+    }
+}
+
+/// With the Timeline focused, the Edit set's Backspace clears the selected clip (leaving a gap)
+/// and forward Delete ripple-deletes it (closing the gap); undo restores the clips.
+#[test]
+fn edit_preset_clears_or_ripples_the_middle_clip_and_undo_restores_it() {
+    let mut s = Session::default();
+    with_ui_commands(&mut s);
+    s.execute("file.newSequence", json!({"fps": 25, "video": 1, "audio": 0})).unwrap();
+    let matte = s.execute("file.newColorMatte", json!({"seconds": 1, "color": "#006699"})).unwrap()["item"].clone();
+    for second in 0..3 {
+        s.execute("timeline.place", json!({"item": matte, "track": "V1", "seconds": second})).unwrap();
+    }
+    let layout = |s: &Session| s.active_sequence().unwrap().video_tracks[0].items.iter().map(|c| (c.id, c.start, c.duration)).collect::<Vec<_>>();
+    let before = layout(&s);
+    assert_eq!(before.len(), 3);
+    assert_eq!(before[0].1 + before[0].2, before[1].1);
+    assert_eq!(before[1].1 + before[1].2, before[2].1);
+    for platform in [Platform::Windows, Platform::Linux, Platform::Mac] {
+        let edit = preset_on(&s, crate::shortcuts::RESOLVE_PRESET, platform);
+        for (key, command, last) in [("Backspace", "edit.clear", before[2].1), ("Delete", "edit.rippleDelete", before[1].1)] {
+            s.execute("timeline.select", json!({"clips": [before[1].0.0]})).unwrap();
+            let resolved = runs(&edit, key, Some("Timeline"), platform).unwrap();
+            assert_eq!(resolved, command, "{platform:?} {key}");
+            s.execute(&resolved, json!({})).unwrap();
+            assert_eq!(layout(&s), [before[0], (before[2].0, last, before[2].2)], "{platform:?} {key}");
+            s.execute("edit.undo", json!({})).unwrap();
+            assert_eq!(layout(&s), before);
+        }
+    }
+}
+
+/// A custom set saved from the Edit set with Delete given back to Clear in the Timeline keeps
+/// that; the built-in set still ripple-deletes.
+#[test]
+fn edit_preset_preserves_a_saved_timeline_delete_override() {
+    let dir = temp_dir("edit-delete");
+    let mut s = Session::default();
+    s.shortcuts.set_dir(&dir);
+    s.execute("shortcuts.loadPreset", json!({"name": crate::shortcuts::RESOLVE_PRESET})).unwrap();
+    s.execute("shortcuts.set", json!({"command": "edit.clear", "keys": "Delete", "panel": "Timeline", "add": true})).unwrap();
+    s.execute("shortcuts.savePreset", json!({"name": "Custom clear"})).unwrap();
+    let mut reopened = Session::default();
+    reopened.shortcuts.set_dir(&dir);
+    for (name, command) in [(crate::shortcuts::RESOLVE_PRESET, "edit.rippleDelete"), ("Custom clear", "edit.clear")] {
+        reopened.execute("shortcuts.loadPreset", json!({"name": name})).unwrap();
+        assert_eq!(runs(&reopened.shortcuts, "Delete", Some("Timeline"), Platform::current()).as_deref(), Some(command), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// #6234: on Windows the Premiere set keeps the catalog's marker keys, so the unshifted
+/// Ctrl+Alt+M clears the selected marker, not every marker; macOS keeps Premiere's pair. Undo
+/// brings the markers back (upstream FilmCraft 43f062126 and 80b53aa39).
+#[test]
+fn premiere_marker_shortcuts_clear_one_or_all_and_undo() {
+    for (platform, one, all) in [(Platform::Windows, "Cmd+Alt+M", "Cmd+Alt+Shift+M"), (Platform::Mac, "Alt+M", "Cmd+Alt+M")] {
+        let mut s = Session::default();
+        s.execute("file.newSequence", json!({"fps": 25, "width": 640, "height": 360})).unwrap();
+        let premiere = preset_on(&s, crate::shortcuts::PREMIERE_PRESET, platform);
+        for time in [0, filmcraft_time::TICKS_PER_SECOND] {
+            s.execute("markers.add", json!({"time": time, "target": "program"})).unwrap();
+        }
+        let original = s.active_sequence().unwrap().markers.clone();
+        assert_eq!(original.len(), 2);
+        for (keys, remaining) in [(one, 1), (all, 0)] {
+            let command = runs(&premiere, keys, Some("Timeline"), platform).unwrap();
+            s.execute(&command, json!({"target": "program"})).unwrap();
+            assert_eq!(s.active_sequence().unwrap().markers.len(), remaining, "{platform:?} {keys} ran {command}");
+            s.execute("edit.undo", json!({})).unwrap();
+            assert_eq!(s.active_sequence().unwrap().markers, original);
+        }
+    }
+}
+
+/// A custom set that put Clear Markers on Ctrl+Alt+M keeps it on Windows; the Premiere and
+/// default sets give the key to Clear Selected Marker.
+#[test]
+fn premiere_marker_shortcuts_leave_saved_windows_bindings_alone() {
+    let mut s = Session::default();
+    for name in [crate::shortcuts::PREMIERE_PRESET, crate::shortcuts::DEFAULT_PRESET] {
+        let sc = preset_on(&s, name, Platform::Windows);
+        assert_eq!(runs(&sc, "Cmd+Alt+M", Some("Timeline"), Platform::Windows).as_deref(), Some("markers.clearCurrent"), "{name}");
+    }
+    s.execute("shortcuts.set", json!({"command": "markers.clearAll", "keys": "Cmd+Alt+M"})).unwrap();
+    assert_eq!(runs(&s.shortcuts, "Cmd+Alt+M", Some("Timeline"), Platform::Windows).as_deref(), Some("markers.clearAll"), "a custom set");
+}
+
 #[test]
 fn custom_presets_persist_export_and_import() {
     let dir = temp_dir("presets");

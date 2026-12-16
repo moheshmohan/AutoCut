@@ -17,9 +17,10 @@
 //! the macOS Control key.
 //!
 //! Built-in presets: **FilmCraft Default** (each command's default plus the Premiere-default audit,
-//! see [`Shortcuts::audit`]), **Premiere Pro Compatible**, **Final Cut Pro Compatible** and
-//! **Avid Media Composer Compatible** ([`crate::shortcut_presets`]). Custom presets are JSON files in
-//! `<data dir>/Keyboard Shortcuts/`; the active set persists in `active.json` there.
+//! see [`Shortcuts::audit`]), **Premiere Pro Compatible**, **Final Cut Pro Compatible**,
+//! **Avid Media Composer Compatible** and **Edit (A B T, F9 F10)** ([`crate::shortcut_presets`]).
+//! Custom presets are JSON files in `<data dir>/Keyboard Shortcuts/`; the active set persists in
+//! `active.json` there.
 //!
 //! Commands the frontend owns (tools, transport, panels, workspaces) are registered with
 //! [`Shortcuts::register_external`] so they can be listed, bound and resolved here too.
@@ -61,7 +62,9 @@ pub const DEFAULT_PRESET: &str = "FilmCraft Default";
 pub const PREMIERE_PRESET: &str = "Premiere Pro Compatible";
 pub const FCP_PRESET: &str = "Final Cut Pro Compatible";
 pub const AVID_PRESET: &str = "Avid Media Composer Compatible";
-pub const BUILTIN_PRESETS: [&str; 4] = [DEFAULT_PRESET, PREMIERE_PRESET, FCP_PRESET, AVID_PRESET];
+/// The Edit page keys of DaVinci Resolve ([`presets::RESOLVE`]), named for what they are.
+pub const RESOLVE_PRESET: &str = "Edit (A B T, F9 F10)";
+pub const BUILTIN_PRESETS: [&str; 5] = [DEFAULT_PRESET, PREMIERE_PRESET, FCP_PRESET, AVID_PRESET, RESOLVE_PRESET];
 
 const FILE_FORMAT: &str = "filmcraft-keyboard-shortcuts";
 const DIR_NAME: &str = "Keyboard Shortcuts";
@@ -630,16 +633,46 @@ impl Shortcuts {
     pub(crate) fn builtin_for(&self, name: &str, p: Platform) -> Option<Vec<Binding>> {
         let mut b = self.base_defaults();
         b.extend(self.audit_for(p));
-        let table: Vec<Entry> = match name {
+        let mut table: Vec<Entry> = match name {
             DEFAULT_PRESET => Vec::new(),
             PREMIERE_PRESET => presets::premiere(),
             FCP_PRESET => presets::FINAL_CUT.to_vec(),
             AVID_PRESET => presets::AVID.to_vec(),
+            RESOLVE_PRESET => presets::RESOLVE.to_vec(),
             _ => return None,
         };
+        // Windows keeps the catalog's marker keys: the Premiere table's macOS pair would put
+        // Ctrl+Alt+M on Clear Markers instead of Clear Selected Marker (upstream #6234)
+        if name == PREMIERE_PRESET && p == Platform::Windows {
+            table.retain(|(id, _, _)| !matches!(*id, "markers.clearCurrent" | "markers.clearAll"));
+        }
+        // The Edit set's Timeline keys win in the Timeline only: they take their key there and
+        // leave their commands' other keys alone (Script's Clear, the application-wide deletion
+        // keys, the bare zoom keys)
+        let in_timeline: Vec<Entry> = if name == RESOLVE_PRESET {
+            let (panel, rest): (Vec<Entry>, Vec<Entry>) = table.into_iter().partition(|e| e.2 == "Timeline");
+            table = rest;
+            panel
+        } else {
+            Vec::new()
+        };
         self.apply_table(&mut b, &table);
+        self.assign_keys(&mut b, &in_timeline);
         drop_control_collisions(&mut b, p);
         Some(b)
+    }
+
+    /// Give each entry's command its key in the entry's context, taking the key from whatever else
+    /// had it there, and leave the command's other keys as they are.
+    fn assign_keys(&self, b: &mut Vec<Binding>, entries: &[Entry]) {
+        for (c, k, p) in entries {
+            if !self.known(c) {
+                continue;
+            }
+            let nb = Binding::new(c, k, panel_opt(p));
+            b.retain(|o| !(o.context() == nb.context() && o.chord() == nb.chord()));
+            b.push(nb);
+        }
     }
 
     /// Apply a preset table: listed commands get exactly the listed keys, and a listed key is taken
