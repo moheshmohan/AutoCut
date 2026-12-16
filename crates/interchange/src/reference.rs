@@ -69,11 +69,20 @@ fn written_sequences(project: &Project, root: ItemId) -> Vec<&Sequence> {
 /// any sequence the file holds that a file read back can't give back as they are.
 pub(crate) fn warn_flag_loss(project: &Project, seq: ItemId, fcpxml: bool, report: &mut Report) {
     let _ = fcpxml;
-    let mut mono = false;
+    let (mut mono, mut fft) = (false, false);
     for e in written_sequences(project, seq).into_iter().flat_map(|s| s.all_tracks()).flat_map(|t| &t.items).flat_map(|it| &it.effects) {
         // a Convolution Reverb saved before FilmCraft kept the channels apart sums its input to
         // mono; the file's reader keeps them apart (upstream FilmCraft 96c27d585, 120a2c44f, 62488f466)
         mono |= e.effect == "convolution_reverb" && !flagged(e, REFERENCE_STEREO);
+        // a saved FFT Filter curve that is (or may be) Linear runs on a log axis; a file read back
+        // runs Linear in hertz, and one without Interpolation comes back Linear, not Smooth
+        // (upstream FilmCraft ee805ecba)
+        fft |= e.effect == "fft_filter"
+            && !e.uses_linear_fft_hz()
+            && e.param("interp").is_none_or(|p| p.value == ParamValue::Choice(0) || p.keyframes.iter().any(|k| k.value == ParamValue::Choice(0)));
+    }
+    if fft {
+        report.warn("A saved FFT Filter curve may change when this file is opened. Use a FilmCraft project or OTIO to keep its original sound.");
     }
     // one note covers all of them
     if mono {

@@ -132,3 +132,30 @@ fn convolution_reverb_read_from_xml_is_true_stereo_and_a_mono_sum_is_warned_abou
         }
     }
 }
+
+/// An FFT Filter read from FCP7 XML or FCPXML is a new instance, Linear in hertz when Linear
+/// (upstream FilmCraft ee805ecba). A saved Linear curve (or one without Interpolation, which plays
+/// Smooth) would come back sounding different, so its export says so; a saved Smooth curve and a
+/// new curve don't.
+#[test]
+fn fft_filter_read_from_xml_is_linear_in_hertz_and_saved_curves_are_warned_about() {
+    const NOTE: &str = "FFT Filter curve may change";
+    for format in [Format::Fcp7Xml, Format::Fcpxml] {
+        let (new, saved) = new_and_saved("fft_filter", "fft_linear_hz");
+        let mut smooth = saved.clone();
+        smooth.param_mut("interp").unwrap().value = ParamValue::Choice(1);
+        let mut unset = saved.clone();
+        unset.params.remove("interp");
+        for (fx, warned) in [(saved, true), (unset, true), (smooth, false), (new, false)] {
+            let (mut p, s) = project();
+            let a1 = p.sequence(s).unwrap().audio_tracks[0].items[0].id;
+            p.sequence_mut(s).unwrap().find_item_mut(a1).unwrap().1.effects.push(fx.clone());
+            assert_eq!(export_report(&p, s, format).mentions(NOTE), warned, "{format:?}: {:?}", fx.param("interp"));
+            let (imp, _, _) = roundtrip(&p, s, format, &ExportOptions::default());
+            let q = imp.project.sequence(only_seq(&imp)).unwrap();
+            assert!(q.audio_tracks.iter().flat_map(|t| &t.items).flat_map(|i| &i.effects).filter(|e| e.effect == "fft_filter").all(|e| e.uses_linear_fft_hz()));
+            let (p, root) = nested(TrackKind::Audio, fx, 2);
+            assert_eq!(export_report(&p, root, format).mentions(NOTE), warned, "{format:?}, nested");
+        }
+    }
+}

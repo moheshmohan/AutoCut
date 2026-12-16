@@ -622,8 +622,12 @@ mod tests {
         use filmcraft_project::{Keyframe, ParamValue, SequenceSettings, TrackKind};
         use filmcraft_time::{FrameRate, Tick, TimeRange};
         // (effect, a keyframed parameter, the flag's name as files store it)
-        const FLAGGED: &[(&str, &str, &str)] =
-            &[("vr_projection", "pan", "reference_sign"), ("rotate_3d", "rot_x", "reference_sign"), ("convolution_reverb", "mix", "reference_stereo")];
+        const FLAGGED: &[(&str, &str, &str)] = &[
+            ("vr_projection", "pan", "reference_sign"),
+            ("rotate_3d", "rot_x", "reference_sign"),
+            ("convolution_reverb", "mix", "reference_stereo"),
+            ("fft_filter", "p1_gain", "fft_linear_hz"),
+        ];
 
         let mut p = Project::new("Reference flags");
         let rate = FrameRate::FPS_25;
