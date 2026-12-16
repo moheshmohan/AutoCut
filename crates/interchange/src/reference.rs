@@ -32,6 +32,11 @@ pub(crate) fn as_written(e: &EffectInstance) -> Cow<'_, EffectInstance> {
         return Cow::Borrowed(e);
     }
     let mut out = e.clone();
+    // a saved Lens Distortion leaves its uncovered corners transparent: the file says Fill Alpha off
+    // (#6510), so the instance read back, which fills like the reference, keeps them so
+    if e.effect == "lens_distortion" {
+        out.params.entry("fill_alpha".to_string()).or_insert_with(|| filmcraft_project::Param::new(ParamValue::Bool(false)));
+    }
     for id in signed {
         let Some(p) = out.params.get_mut(*id) else { continue };
         for v in std::iter::once(&mut p.value).chain(p.keyframes.iter_mut().map(|k| &mut k.value)) {
@@ -68,18 +73,40 @@ fn written_sequences(project: &Project, root: ItemId) -> Vec<&Sequence> {
 /// Warns, once per export of `seq` to FCP7 XML (`fcpxml` false) or FCPXML, about the instances in
 /// any sequence the file holds that a file read back can't give back as they are.
 pub(crate) fn warn_flag_loss(project: &Project, seq: ItemId, fcpxml: bool, report: &mut Report) {
-    let _ = fcpxml;
     let (mut mono, mut fft) = (false, false);
+    let (mut lens_picture, mut lens_fill_keys) = (0, 0);
     for e in written_sequences(project, seq).into_iter().flat_map(|s| s.all_tracks()).flat_map(|t| &t.items).flat_map(|it| &it.effects) {
         // a Convolution Reverb saved before FilmCraft kept the channels apart sums its input to
         // mono; the file's reader keeps them apart (upstream FilmCraft 96c27d585, 120a2c44f, 62488f466)
         mono |= e.effect == "convolution_reverb" && !flagged(e, REFERENCE_STEREO);
+        // Lens Distortion (upstream FilmCraft 25d28ee74, 302f9fe34, 7b9453faa): a saved instance
+        // that bends or decentres keeps its values in the file, but one read back follows the
+        // reference model, so the picture differs; and neither format writes the keys of a colour,
+        // so an animated Fill Color comes back as its stored colour (AutoCut's FCPXML keeps a static
+        // Fill Alpha and Fill Color, so only the keys are lost there)
+        if e.effect == "lens_distortion" {
+            let used = |id: &str| e.param(id).is_some_and(|p| p.is_animated() || p.value.as_f64().is_some_and(|v| v != 0.0));
+            let saved = !flagged(e, REFERENCE_SIGN);
+            lens_picture += u32::from(saved && ["curvature", "v_decentering", "h_decentering"].into_iter().any(used));
+            // the stored colour and every key: a colour animated from white to red is tinted though its stored value is white
+            let tinted = e
+                .param("fill_color")
+                .is_some_and(|p| std::iter::once(&p.value).chain(p.keyframes.iter().map(|k| &k.value)).any(|v| v.as_color().is_some_and(|c| c != [1.0; 4])));
+            lens_fill_keys += u32::from(!saved && tinted && e.param("fill_color").is_some_and(|p| p.is_animated()));
+        }
         // a saved FFT Filter curve that is (or may be) Linear runs on a log axis; a file read back
         // runs Linear in hertz, and one without Interpolation comes back Linear, not Smooth
         // (upstream FilmCraft ee805ecba)
         fft |= e.effect == "fft_filter"
             && !e.uses_linear_fft_hz()
             && e.param("interp").is_none_or(|p| p.value == ParamValue::Choice(0) || p.keyframes.iter().any(|k| k.value == ParamValue::Choice(0)));
+    }
+    let format = if fcpxml { "FCPXML" } else { "FCP7 XML" };
+    for _ in 0..lens_picture {
+        report.warn("A Lens Distortion saved before FilmCraft matched the reference keeps its values in this file, but a file read back bends and decentres by the reference model: the picture differs.");
+    }
+    for _ in 0..lens_fill_keys {
+        report.warn(format!("{format} cannot hold Lens Distortion's animated Fill Color: the file keeps the stored colour without its keyframes."));
     }
     if fft {
         report.warn("A saved FFT Filter curve may change when this file is opened. Use a FilmCraft project or OTIO to keep its original sound.");

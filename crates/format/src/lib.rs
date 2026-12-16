@@ -627,6 +627,7 @@ mod tests {
             ("rotate_3d", "rot_x", "reference_sign"),
             ("convolution_reverb", "mix", "reference_stereo"),
             ("fft_filter", "p1_gain", "fft_linear_hz"),
+            ("lens_distortion", "curvature", "reference_sign"),
         ];
 
         let mut p = Project::new("Reference flags");

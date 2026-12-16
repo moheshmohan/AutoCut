@@ -3790,6 +3790,12 @@ fn build() -> Vec<CommandSpec> {
                         _ => None,
                     }
                     .ok_or_else(|| bad("effects.setParam", "no such effect on clip"))?;
+                    if !e.param_applies(&pid) {
+                        return Err(bad(
+                            "effects.setParam",
+                            format!("`{pid}` applies to new Lens Distortion instances only; this one was saved before it existed and ignores it"),
+                        ));
+                    }
                     // the parameter's definition (a mask's own parameters have none)
                     let def = if pq.get("mask").is_none_or(Value::is_null) { e.def().and_then(|d| d.param(&pid)) } else { None };
                     // a choice takes its option name as well as its index, as transition parameters do
@@ -3873,6 +3879,12 @@ fn build() -> Vec<CommandSpec> {
                     _ => None,
                 }
                 .ok_or_else(|| bad("effects.toggleAnimation", "no such effect"))?;
+                if !e.param_applies(&pid) {
+                    return Err(bad(
+                        "effects.toggleAnimation",
+                        format!("`{pid}` applies to new Lens Distortion instances only; this one was saved before it existed and ignores it"),
+                    ));
+                }
                 // a parameter an older instance lacks (added to the effect later) starts from its
                 // default, as the UI shows it, without touching an existing one
                 if p.get("mask").is_none_or(Value::is_null)
@@ -4368,8 +4380,9 @@ fn reset_params(e: &mut filmcraft_project::EffectInstance, only: Option<&str>, f
     resolve_auto_points(&mut fresh, if d.intrinsic { frame } else { source }, source);
     let mut any = false;
     for (id, prm) in fresh.params {
-        // a hidden flag such as `reference_sign` is not a parameter: it stays as the instance has it
-        if only.is_some_and(|o| o != id) || d.param(&id).is_none() {
+        // a hidden flag such as `reference_sign` is not a parameter: it stays as the instance has it,
+        // and a parameter that does nothing on this instance (a saved Lens Distortion's Fill) isn't added
+        if only.is_some_and(|o| o != id) || d.param(&id).is_none() || !e.param_applies(&id) {
             continue;
         }
         any = true;

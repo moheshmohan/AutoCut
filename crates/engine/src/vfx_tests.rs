@@ -92,7 +92,7 @@ fn switches_take_no_keyframes_but_existing_ones_can_be_removed() {
 /// Rotation, turn the old way after the reset as before.
 #[test]
 fn reset_and_set_param_leave_the_reference_sign_alone() {
-    for (effect, signed) in [("vr_projection", &["pan"][..]), ("rotate_3d", &["rot_x", "rot_y"][..])] {
+    for (effect, signed) in [("vr_projection", &["pan"][..]), ("rotate_3d", &["rot_x", "rot_y"][..]), ("lens_distortion", &["curvature"][..])] {
         reset_and_set_param_leave_the_reference_sign_alone_on(effect, signed);
     }
 }
@@ -145,6 +145,40 @@ fn reset_and_set_param_leave_the_reference_sign_alone_on(effect: &str, signed: &
     s.execute("effects.reset", json!({"clip": clip, "index": fresh})).unwrap();
     let it = s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.clone();
     assert_eq!(it.effects[fresh].params.get("reference_sign").map(|p| &p.value), Some(&ParamValue::Bool(true)), "{effect}");
+}
+
+/// Fill Alpha and Fill Color belong to the reference model (upstream FilmCraft 25d28ee74, #6510). An
+/// instance saved before it (no flag, no Fill fields) refuses them in `effects.setParam` and
+/// `effects.toggleAnimation` with a message saying so, and Reset does not add them; a new instance
+/// takes both.
+#[test]
+fn lens_distortion_fill_controls_are_for_new_instances_only() {
+    use filmcraft_project::{ClipId, ParamValue};
+    let mut s = demo();
+    let clip = first_v1_clip(&s);
+    let r = s.execute("effects.apply", json!({"clips": [clip], "effect": "lens_distortion"})).unwrap();
+    let idx = r["applied"][0]["index"].as_u64().unwrap() as usize;
+    s.execute("effects.setParam", json!({"clip": clip, "effect": idx, "param": "fill_alpha", "value": false})).unwrap();
+    s.execute("effects.setParam", json!({"clip": clip, "effect": idx, "param": "fill_color", "value": [0.0, 0.0, 1.0, 1.0]})).unwrap();
+    let params = |s: &Session| s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.effects[idx].params.clone();
+    assert_eq!(params(&s)["fill_alpha"].value, ParamValue::Bool(false));
+    s.edit_sequence("Old Lens Distortion", |q, _, _| {
+        let (_, it) = q.find_item_mut(ClipId(clip)).unwrap();
+        for k in ["reference_sign", "fill_alpha", "fill_color"] {
+            it.effects[idx].params.remove(k);
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (param, value) in [("fill_alpha", json!(false)), ("fill_color", json!([0.0, 0.0, 1.0, 1.0]))] {
+        let err = s.execute("effects.setParam", json!({"clip": clip, "effect": idx, "param": param, "value": value})).unwrap_err();
+        assert!(err.to_string().contains("new Lens Distortion instances only"), "{err}");
+    }
+    let err = s.execute("effects.toggleAnimation", json!({"clip": clip, "effect": idx, "param": "fill_color"})).unwrap_err();
+    assert!(err.to_string().contains("new Lens Distortion instances only"), "{err}");
+    s.execute("effects.reset", json!({"clip": clip, "index": idx})).unwrap();
+    let after = params(&s);
+    assert!(after.contains_key("curvature") && !after.contains_key("fill_alpha") && !after.contains_key("fill_color"), "{:?}", after.keys());
 }
 
 fn video_effects() -> Vec<&'static filmcraft_project::EffectDef> {

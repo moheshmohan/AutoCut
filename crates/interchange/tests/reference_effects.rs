@@ -61,8 +61,11 @@ fn flagged(e: &EffectInstance, flag: &str) -> bool {
 
 /// Effects whose sign turns round on new instances, with the parameters it turns and the values a
 /// saved (keyframed) and a new instance get: (effect, [(param, saved value, last key, new value)]).
-const SIGNED: &[(&str, &[(&str, f64, f64, f64)])] =
-    &[("vr_projection", &[("pan", 30.0, 90.0, 60.0)]), ("rotate_3d", &[("rot_x", 30.0, 45.0, 15.0), ("rot_y", -20.0, 25.0, 25.0)])];
+const SIGNED: &[(&str, &[(&str, f64, f64, f64)])] = &[
+    ("vr_projection", &[("pan", 30.0, 90.0, 60.0)]),
+    ("rotate_3d", &[("rot_x", 30.0, 45.0, 15.0), ("rot_y", -20.0, 25.0, 25.0)]),
+    ("lens_distortion", &[("curvature", 40.0, -60.0, 25.0)]),
+];
 
 /// FCP7 XML and FCPXML hold the reference's directions (upstream FilmCraft 7ba012788 and its
 /// series). An instance saved before FilmCraft took them (no `reference_sign` flag, keyframed) and
@@ -156,6 +159,62 @@ fn fft_filter_read_from_xml_is_linear_in_hertz_and_saved_curves_are_warned_about
             assert!(q.audio_tracks.iter().flat_map(|t| &t.items).flat_map(|i| &i.effects).filter(|e| e.effect == "fft_filter").all(|e| e.uses_linear_fft_hz()));
             let (p, root) = nested(TrackKind::Audio, fx, 2);
             assert_eq!(export_report(&p, root, format).mentions(NOTE), warned, "{format:?}, nested");
+        }
+    }
+}
+
+/// A Lens Distortion through FCP7 XML and FCPXML (upstream FilmCraft 6c9c19c1f to 7b9453faa,
+/// #6510). A new one comes back with its Fill Alpha and Fill Color (AutoCut's FCPXML keeps static
+/// values of every type). A saved one (no flag, no Fill fields) is written with Fill Alpha off, as
+/// it renders, so its corners stay transparent; it comes back following the reference model, so an
+/// export of one that bends or decentres says the picture differs, once for each, in nested
+/// sequences too. An animated Fill Color loses its keys in both formats and is warned about; a
+/// static or always-white one is not.
+#[test]
+fn lens_distortion_through_xml_keeps_its_fill_and_warns_about_what_changes() {
+    const PICTURE: &str = "the picture differs";
+    const KEYS: &str = "animated Fill Color";
+    let count = |rep: &Report, needle: &str| rep.entries.iter().filter(|e| e.message.contains(needle)).map(|e| e.count).sum::<u32>();
+    let red = [1.0, 0.0, 0.0, 1.0];
+    for format in [Format::Fcp7Xml, Format::Fcpxml] {
+        let (mut new, mut saved) = new_and_saved("lens_distortion", "reference_sign");
+        new.params.insert("fill_alpha".into(), Param::new(ParamValue::Bool(false)));
+        new.params.insert("fill_color".into(), Param::new(ParamValue::Color(red)));
+        saved.params.remove("fill_alpha");
+        saved.params.remove("fill_color");
+        let mut bent = saved.clone();
+        bent.params.insert("curvature".into(), Param::new(ParamValue::Float(30.0)));
+        let (mut p, s) = project();
+        let v1 = p.sequence(s).unwrap().video_tracks[0].items[0].id;
+        p.sequence_mut(s).unwrap().find_item_mut(v1).unwrap().1.effects.extend([new.clone(), saved.clone(), bent.clone(), bent.clone()]);
+        let rep = export_report(&p, s, format);
+        assert_eq!(count(&rep, PICTURE), 2, "{format:?}: the two saved instances that bend: {rep:?}");
+        assert_eq!(count(&rep, KEYS), 0, "{format:?}: a static colour loses nothing");
+        let (imp, text, _) = roundtrip(&p, s, format, &ExportOptions::default());
+        let after = effects_of(&imp.project, only_seq(&imp), TrackKind::Video, "lens_distortion");
+        assert_eq!(after.len(), 4, "{format:?}: {text}");
+        assert!(after.iter().all(|e| flagged(e, "reference_sign")));
+        let fill = |e: &EffectInstance| (e.param("fill_alpha").map(|p| p.value.clone()), e.param("fill_color").map(|p| p.value.clone()));
+        assert_eq!(fill(after[0]), (Some(ParamValue::Bool(false)), Some(ParamValue::Color(red))), "{format:?}: the new instance's Fill");
+        for e in &after[1..] {
+            assert_eq!(fill(e).0, Some(ParamValue::Bool(false)), "{format:?}: a saved instance comes back with transparent corners");
+        }
+        // three levels down
+        let (p, root) = nested(TrackKind::Video, bent.clone(), 3);
+        assert_eq!(count(&export_report(&p, root, format), PICTURE), 1, "{format:?}, nested");
+        let (p, root) = nested(TrackKind::Video, saved.clone(), 3);
+        assert_eq!(count(&export_report(&p, root, format), PICTURE), 0, "{format:?}: a saved instance that does not bend looks the same");
+        // an animated Fill Color: its keys are lost, unless it is white all along
+        let animated = |base: [f32; 4], key: [f32; 4]| {
+            let mut e = filmcraft_project::find_effect("lens_distortion").unwrap().instance();
+            let mut c = Param::new(ParamValue::Color(base));
+            c.keyframes = vec![Keyframe::new(RATE.tick_of(0), ParamValue::Color(key))];
+            e.params.insert("fill_color".into(), c);
+            e
+        };
+        for (fx, warned) in [(animated([1.0; 4], red), 1), (animated([1.0; 4], [1.0; 4]), 0)] {
+            let (p, root) = nested(TrackKind::Video, fx, 1);
+            assert_eq!(count(&export_report(&p, root, format), KEYS), warned, "{format:?}");
         }
     }
 }
