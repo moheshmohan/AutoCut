@@ -46,6 +46,33 @@ mod flow_tests;
 #[cfg(test)]
 mod tests;
 
+/// Flicker's pattern position at `t`: the progress at the first frame of each hold (Hold Frames,
+/// upstream #6293). The two moving sources are still decoded at the actual playhead time.
+pub(crate) fn flicker_progress(tr: &filmcraft_project::Transition, t: Tick, frame: Tick) -> f32 {
+    let hold = tr.effect.f64_at("hold_frames", Tick::ZERO);
+    let hold = if hold.is_finite() { hold.round().clamp(1.0, 10.0) as i64 } else { 1 };
+    let elapsed = (t - tr.start).0;
+    if hold <= 1 || frame.0 <= 0 || elapsed <= 0 || elapsed >= tr.duration.0 {
+        return tr.progress(t) as f32;
+    }
+    let block = frame.0.saturating_mul(hold).max(1);
+    tr.progress(tr.start + Tick(elapsed - elapsed % block)) as f32
+}
+
+/// Transition `tr` at sequence time `t` (`frame`: the sequence's frame duration), as the timeline
+/// draws it. Reversed, it plays backwards (an iris closing on the outgoing clip) while still going
+/// from A to B. Only Flicker's seeded pattern holds for whole frames; its endpoints and envelopes
+/// follow the live time.
+pub(crate) fn apply_timed(tr: &filmcraft_project::Transition, a: &Image, b: &Image, t: Tick, frame: Tick, scale: f32, field: Option<&content::Field>) -> Image {
+    let p = tr.progress(t) as f32;
+    let pattern = (filmcraft_project::creator_transitions::base_id(&tr.effect.effect) == "flicker").then(|| flicker_progress(tr, t, frame));
+    if tr.reverse {
+        apply_with_pattern(&tr.effect, b, a, 1.0 - p, pattern.map(|v| 1.0 - v), scale, field)
+    } else {
+        apply_with_pattern(&tr.effect, a, b, p, pattern, scale, field)
+    }
+}
+
 /// Render transition `e` at progress `p` (full-resolution parameters).
 pub fn apply(e: &EffectInstance, a: &Image, b: &Image, p: f32) -> Image {
     apply_scaled(e, a, b, p, 1.0)
@@ -61,6 +88,11 @@ pub fn apply_scaled(e: &EffectInstance, a: &Image, b: &Image, p: f32, scale: f32
 /// timeline's, computed once from the clips at the cut. Without one (or for one of another
 /// size) such a transition analyses `a` and `b` themselves.
 pub fn apply_with(e: &EffectInstance, a: &Image, b: &Image, p: f32, scale: f32, field: Option<&content::Field>) -> Image {
+    apply_with_pattern(e, a, b, p, None, scale, field)
+}
+
+/// [`apply_with`] with Flicker's held pattern position (`None`: the live progress).
+fn apply_with_pattern(e: &EffectInstance, a: &Image, b: &Image, p: f32, pattern: Option<f32>, scale: f32, field: Option<&content::Field>) -> Image {
     // a Creator preset is drawn by its base transition (`filmcraft_project::creator_transitions`)
     let resolved = filmcraft_project::creator_transitions::resolve(e);
     let e = resolved.as_ref();
@@ -85,7 +117,7 @@ pub fn apply_with(e: &EffectInstance, a: &Image, b: &Image, p: f32, scale: f32, 
         .or_else(|| wipe::apply(id, &t))
         .or_else(|| motion::apply(id, &t))
         .or_else(|| lights::apply(id, &t))
-        .or_else(|| grunge::apply(id, &t))
+        .or_else(|| grunge::apply(id, &t, pattern.filter(|v| v.is_finite()).map_or(p, |v| v.clamp(0.0, 1.0))))
         .or_else(|| special::apply(id, &t))
         .unwrap_or_else(|| paint(t.w, t.h, |x, y| mix(t.sa(x, y), t.sb(x, y), p)))
 }

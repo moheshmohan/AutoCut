@@ -438,3 +438,44 @@ fn an_iris_centre_edited_in_effect_controls_stays_on_the_picture() {
     drag_axis(&mut d, "y", 200.0);
     assert_eq!(point(&mut d), json!({"x": width, "y": height}), "y stops at the bottom edge");
 }
+
+/// The demo with its first transition between two clips replaced by `effect`, keeping only the
+/// settings `kept` names (a transition saved before the others existed), selected in Effect
+/// Controls; and its id.
+fn saved_transition(effect: &str, kept: impl Fn(&str) -> bool) -> (Driver, u64) {
+    use filmcraft_engine::project::{EffectKind, vtransition::find_transition};
+    let mut session = demo_session();
+    let seq = std::sync::Arc::make_mut(&mut session.project).sequence_mut(session.state.active_sequence.unwrap()).unwrap();
+    let tr = seq.video_tracks.iter_mut().flat_map(|t| &mut t.transitions).find(|t| t.from.is_some() && t.to.is_some()).unwrap();
+    let id = tr.id.0;
+    tr.effect = find_transition(effect, EffectKind::VideoTransition).unwrap().instance();
+    tr.effect.params.retain(|k, _| kept(k));
+    let mut d = Driver::open(session);
+    d.click(&format!("timeline.transition.{id}"));
+    (d, id)
+}
+
+/// Upstream #6293: a saved Flicker shows the Hold Frames and Blend it renders with (1 and 100 %)
+/// without storing them; each has a reset of its own that leaves the other settings alone, in
+/// one undo step.
+#[test]
+fn flicker_resets_hold_and_blend_separately() {
+    let (mut d, id) = saved_transition("Flicker", |k| !matches!(k, "hold_frames" | "blend"));
+    assert_eq!(d.label("effectControls.transition.param.hold_frames"), "1");
+    assert_eq!(d.label("effectControls.transition.param.blend"), "100");
+    assert!(d.transition(id).unwrap()["params"]["hold_frames"].is_null());
+    d.exec("sequence.setTransition", json!({"transition": id, "params": {"hold_frames": 7, "blend": 25, "seed": 42}}));
+    d.frames(4);
+    d.click("effectControls.transition.param.hold_frames.reset");
+    let tr = d.transition(id).unwrap();
+    assert_eq!(tr["params"]["hold_frames"], json!({"Float": 3.0}));
+    assert_eq!(tr["params"]["blend"], json!({"Float": 25.0}));
+    d.click("effectControls.transition.param.blend.reset");
+    let tr = d.transition(id).unwrap();
+    assert_eq!(tr["params"]["blend"], json!({"Float": 60.0}));
+    assert_eq!(tr["params"]["hold_frames"], json!({"Float": 3.0}));
+    assert_eq!(tr["params"]["seed"], json!({"Float": 42.0}));
+    d.exec("edit.undo", json!({}));
+    assert_eq!(d.transition(id).unwrap()["params"]["blend"], json!({"Float": 25.0}));
+    assert!(d.find("effectControls.transition.param.seed.reset").is_none(), "only Hold Frames and Blend reset on their own");
+}

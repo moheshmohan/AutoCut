@@ -21,7 +21,8 @@
 //!
 //! Automation ids: `effectControls.transition.duration`, `.alignment` (+ `.alignment.option.<center|
 //! start|end>` while open), `.reverse`, `.reset`, `.param.<id>` (a point's are `.param.<id>.x` /
-//! `.y`; a list's entries `.param.<id>.option.<n>` while open); its timeline's
+//! `.y`; a list's entries `.param.<id>.option.<n>` while open; a setting with a reset of its own
+//! has `.param.<id>.reset`); its timeline's
 //! `effectControls.transition.timeline`, `.timeline.ruler`, `.timeline.a` / `.timeline.b` (the
 //! clips, labelled with their names), `.timeline.span` (the transition) with its ends
 //! `.timeline.span.in` / `.timeline.span.out`, `.timeline.cut` (the cut line over the transition,
@@ -37,6 +38,7 @@ use filmcraft_time::{FrameRate, Tick};
 use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
+use crate::icons::{self, Icon};
 use crate::state::TransitionDurationDraft;
 use crate::theme::Tokens;
 
@@ -169,11 +171,23 @@ pub fn effect_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, id
             // an iris opens from a point of the picture: its centre is kept on it (upstream #6327)
             let on_picture = x.effect.effect.starts_with("iris_");
             for pd in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
-                let value = x.effect.params.get(pd.id).map_or(&pd.default, |p| &p.value);
+                // a setting a saved transition lacks shows the value it renders with
+                let value = x.effect.params.get(pd.id).map_or_else(|| x.effect.missing_value(pd), |p| &p.value);
                 ui.label(crate::i18n::t(pd.label));
-                if let Some(v) = param_widget(ui, &mut elems, pd.id, &pd.kind, value, (fw, fh), on_picture) {
-                    changes.push(v);
-                }
+                ui.horizontal(|ui| {
+                    if let Some(v) = param_widget(ui, &mut elems, pd.id, &pd.kind, value, (fw, fh), on_picture) {
+                        changes.push(v);
+                    }
+                    if own_reset(&x, pd.id) {
+                        let (r, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::click());
+                        let resp = resp.on_hover_text(tl!("Reset Parameter"));
+                        icons::paint(ui.painter(), r.shrink(2.0), Icon::Reset, if resp.hovered() { t.text } else { t.text_dim });
+                        elems.push((format!("effectControls.transition.param.{}.reset", pd.id), r, "Reset Parameter".into()));
+                        if resp.clicked() {
+                            changes.push(json!({"params": { pd.id: reset_value(pd, (fw, fh)) }}));
+                        }
+                    }
+                });
                 ui.end_row();
                 row_line(ui);
             }
@@ -472,6 +486,25 @@ fn paint_ruler(p: &egui::Painter, ruler: Rect, view: (Tick, Tick), rate: FrameRa
 }
 
 /// An edited axis of a point kept on the picture: from 0 to the frame's `size` on that axis.
+/// Whether setting `pid` of `x` has a reset of its own beside it (settings tuned one at a time,
+/// as upstream's: Flicker's Hold Frames and Blend, #6293).
+fn own_reset(x: &Transition, pid: &str) -> bool {
+    matches!((x.effect.effect.as_str(), pid), ("flicker", "hold_frames" | "blend"))
+}
+
+/// What a setting's own reset sets, as `sequence.setTransition` takes it: its default (a centre:
+/// the middle of the `frame`).
+fn reset_value(pd: &filmcraft_project::ParamDef, frame: (f64, f64)) -> Value {
+    match &pd.default {
+        ParamValue::Float(v) => json!(v),
+        ParamValue::Choice(c) => json!(c),
+        ParamValue::Bool(b) => json!(b),
+        ParamValue::Color(c) => json!(c),
+        ParamValue::Vec2(_) => json!([frame.0 / 2.0, frame.1 / 2.0]),
+        _ => Value::Null,
+    }
+}
+
 fn on_frame(v: f64, size: f64) -> f64 {
     v.max(0.0).min(size.max(0.0))
 }

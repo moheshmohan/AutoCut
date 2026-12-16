@@ -145,6 +145,9 @@ impl EffectInstance {
         match (self.effect.as_str(), pd.id) {
             // Burn Alpha burned orange before #6369; a saved transition without the colour keeps it
             ("burn_alpha", "burn_color") => &ParamValue::Color([1.0, 0.45, 0.1, 1.0]),
+            // Flicker sampled every frame and showed only the shot its pattern chose before #6293
+            ("flicker", "hold_frames") => &ParamValue::Float(1.0),
+            ("flicker", "blend") => &ParamValue::Float(100.0),
             // GuitarSuite started with 30 % compressor, 40 % distortion and the Clean Combo before #6467, and the Loudness Meter aimed at −23 LUFS
             ("guitar_suite", "compressor") => &ParamValue::Float(30.0),
             ("guitar_suite", "distortion") => &ParamValue::Float(40.0),

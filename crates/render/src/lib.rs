@@ -240,16 +240,10 @@ pub(crate) fn render_seq_tracks(project: &Project, seq: &Sequence, t: Tick, opts
             };
             let la = la.map(|l| l.0).unwrap_or_else(|| Image::new(w, h));
             let lb = lb.map(|l| l.0).unwrap_or_else(|| Image::new(w, h));
-            let p = tr.progress(t) as f32;
             // a flow transition or the Content-Aware Wipe reads what it learnt from the clips
             let field = transition_content(project, seq, track, tr, opts, sources);
-            // Reverse plays the transition backwards (e.g. an iris closing on the outgoing clip)
-            // while still going from A to B.
-            let mixed = if tr.reverse {
-                transitions::apply_with(&tr.effect, &lb, &la, 1.0 - p, opts.scale, field.as_deref())
-            } else {
-                transitions::apply_with(&tr.effect, &la, &lb, p, opts.scale, field.as_deref())
-            };
+            // reversed, it plays backwards (an iris closing on the outgoing clip) from A to B
+            let mixed = transitions::apply_timed(tr, &la, &lb, t, seq.settings.frame_rate.frame_duration(), opts.scale, field.as_deref());
             blend::composite(canvas.get(), &mixed, 1.0, bl);
             continue;
         }
