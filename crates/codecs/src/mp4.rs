@@ -182,7 +182,12 @@ fn audio_starts(file: &Mp4File, bytes: &crate::Src, ti: usize, rate: u32) -> Vec
             i64::try_from(at).unwrap_or(i64::MAX)
         })
         .collect();
-    let first = || file.read_sample(bytes, ti, 0).unwrap_or_default();
+    // The first packet is read whole for its header; a size over the limit in the sample table is
+    // damage (see MAX_SAMPLE_BYTES): it isn't read, and the durations give the starts.
+    let first = || {
+        let small = t.samples.first().is_some_and(|s| u64::from(s.size) <= crate::MAX_SAMPLE_BYTES);
+        if small { file.read_sample(bytes, ti, 0).unwrap_or_default() } else { Vec::new() }
+    };
     let frame = match t.entries.first().map(|e| &e.codec) {
         Some(CodecConfig::Aac(a)) => fixed_packet_samples(FixedFrames::Aac(&a.asc), &[], rate),
         Some(CodecConfig::Mp3) => fixed_packet_samples(FixedFrames::MpegAudio, &first(), rate),
@@ -423,10 +428,16 @@ impl Mp4Source {
                 info.width = info.width.saturating_mul(2);
                 info.bitrate = info.bitrate.map(|b| b.saturating_mul(2));
             }
+            // A first frame over the size limit isn't read for its header: a size that big in a
+            // table is damage, not a picture (see MAX_SAMPLE_BYTES), and the entry's defaults stay.
+            // Below it the read is still capped at the file's length.
+            let first_frame = || {
+                let s0 = t.samples.first().filter(|s| u64::from(s.size) <= crate::MAX_SAMPLE_BYTES)?;
+                filmcraft_media::reader::read_range(&*bytes.0, s0.offset, usize::try_from(s0.size).ok()?).ok()
+            };
             if matches!(entry.codec, CodecConfig::Dnx { .. }) {
                 // the sample entry doesn't say which VC-3 compression ID it is: read the first frame header
-                let s0 = &t.samples[0];
-                if let Some(h) = filmcraft_media::reader::read_range(&*bytes.0, s0.offset, s0.size as usize).ok().and_then(|d| filmcraft_dnx::probe(&d).ok()) {
+                if let Some(h) = first_frame().and_then(|d| filmcraft_dnx::probe(&d).ok()) {
                     info.codec = filmcraft_dnx::cid_name(h.cid);
                     let sub = match h.chroma {
                         filmcraft_dnx::ChromaFormat::Yuv420 => "YUV 4:2:0",
@@ -439,9 +450,7 @@ impl Mp4Source {
             }
             if matches!(entry.codec, CodecConfig::ProRes { .. }) {
                 // a 4444 fourcc doesn't mean the frames carry alpha (alpha_channel_type does): read the first frame header
-                let s0 = &t.samples[0];
-                if let Some(h) = filmcraft_media::reader::read_range(&*bytes.0, s0.offset, s0.size as usize).ok().and_then(|d| filmcraft_prores::probe(&d).ok())
-                {
+                if let Some(h) = first_frame().and_then(|d| filmcraft_prores::probe(&d).ok()) {
                     info.has_alpha = h.alpha != filmcraft_prores::AlphaType::None;
                     let sub = match h.chroma {
                         filmcraft_prores::ChromaFormat::Yuv422 => "4:2:2 10-bit",
@@ -1583,6 +1592,86 @@ mod tests {
             let v = s.info().video.as_ref().expect("video");
             assert_eq!((v.pixel_format.as_str(), v.has_alpha), (want, alpha), "{}", String::from_utf8_lossy(fourcc));
         }
+    }
+
+    /// A reader for a file of `bytes` padded with zeros past the sample size limit, which keeps the
+    /// largest read it was asked for: a sample table naming a first sample over the limit points
+    /// inside the file, so nothing but the cap stops a read of that size.
+    struct Padded {
+        bytes: Arc<[u8]>,
+        largest: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Padded {
+        fn new(bytes: Arc<[u8]>) -> Arc<Self> {
+            Arc::new(Self { bytes, largest: std::sync::atomic::AtomicUsize::new(0) })
+        }
+        fn largest(&self) -> u64 {
+            self.largest.load(std::sync::atomic::Ordering::Relaxed) as u64
+        }
+    }
+
+    impl filmcraft_media::reader::ByteReader for Padded {
+        fn len(&self) -> u64 {
+            self.bytes.len() + crate::MAX_SAMPLE_BYTES + 16
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+            self.largest.fetch_max(buf.len(), std::sync::atomic::Ordering::Relaxed);
+            buf.fill(0);
+            let held = usize::try_from(offset).ok().and_then(|from| self.bytes.get(from..)).unwrap_or_default();
+            let n = held.len().min(buf.len());
+            buf[..n].copy_from_slice(&held[..n]);
+            Ok(())
+        }
+    }
+
+    /// `movie` with its (first) sample table giving the first sample `size` bytes, whatever the
+    /// file holds.
+    fn with_first_sample_size(movie: &[u8], size: u32) -> Arc<[u8]> {
+        let mut movie = movie.to_vec();
+        let at = movie.windows(4).position(|w| w == b"stsz").expect("a sample table");
+        // after the version and flags, one size that every sample shares, or 0 and a size per sample
+        let field = if movie[at + 8..at + 12] == [0; 4] { at + 16 } else { at + 8 };
+        movie[field..field + 4].copy_from_slice(&size.to_be_bytes());
+        movie.into()
+    }
+
+    /// Upstream #6140 (432f5740d, 0b7bf63cb): a DNx or ProRes first frame over the size limit isn't
+    /// read for its header (it used to be read whole, up to 4 GiB); the file opens with the sample
+    /// entry's defaults.
+    #[test]
+    fn a_prores_first_frame_over_the_size_limit_is_not_read() {
+        use filmcraft_prores::{ChromaFormat, Profile};
+        let bytes = prores_mov(Profile::P4444, b"ap4h", ChromaFormat::Yuv444, true);
+        let read = Padded::new(bytes.clone());
+        let s = Mp4Source::open_reader("p.mov", read.clone()).expect("open");
+        assert!(s.info().video.as_ref().expect("video").has_alpha, "under the limit the header is read");
+        let limit = u32::try_from(crate::MAX_SAMPLE_BYTES).expect("limit fits a stsz entry");
+        let read = Padded::new(with_first_sample_size(&bytes, limit + 1));
+        let s = Mp4Source::open_reader("p.mov", read.clone()).expect("a first frame over the limit doesn't fail the open");
+        assert!(read.largest() <= crate::MAX_SAMPLE_BYTES, "read {} bytes at open", read.largest());
+        let v = s.info().video.as_ref().expect("video");
+        assert!(!v.has_alpha, "over the limit, the entry's defaults: {}", v.pixel_format);
+    }
+
+    /// The same cap for the first audio packet, read whole for its frame length when the packet
+    /// starts are worked out at open.
+    #[test]
+    fn a_first_audio_packet_over_the_size_limit_is_not_read() {
+        let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).expect("writer");
+        let entry = SampleEntry::audio(FourCc(*b".mp3"), CodecConfig::Mp3, 2, 48_000.0, 16);
+        let t = mux.add_track(TrackConfig::new(entry, 48_000)).expect("track");
+        // an MPEG-1 Layer III frame header (128 kb/s, 48 kHz) and some payload
+        let mut frame = vec![0u8; 384];
+        frame[..4].copy_from_slice(&[0xFF, 0xFB, 0x94, 0x00]);
+        for _ in 0..2 {
+            mux.write_sample(t, WriteSample { data: &frame, duration: 1152, composition_offset: 0, is_sync: true }).expect("sample");
+        }
+        let bytes: Arc<[u8]> = mux.finish().expect("finish").into_inner().into();
+        let limit = u32::try_from(crate::MAX_SAMPLE_BYTES).expect("limit fits a stsz entry");
+        let read = Padded::new(with_first_sample_size(&bytes, limit + 1));
+        Mp4Source::open_reader("a.mp4", read.clone()).expect("open");
+        assert!(read.largest() <= crate::MAX_SAMPLE_BYTES, "read {} bytes at open", read.largest());
     }
 
     #[test]

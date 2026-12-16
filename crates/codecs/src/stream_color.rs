@@ -14,6 +14,12 @@ use crate::video::primaries_from_code;
 /// ITU-T H.273 `Unspecified`.
 const UNSPECIFIED: u8 = 2;
 
+/// The largest compressed sample read whole when a file opens (a first frame probed for its
+/// header or colour, a first audio packet probed for its length). An 8K intra frame at a high bit
+/// rate is a few megabytes; a larger size in a file's tables is damage, not a picture, and must
+/// not drive the allocation.
+pub const MAX_SAMPLE_BYTES: u64 = 64 << 20;
+
 /// Colour code points (ITU-T H.273 / ISO/IEC 23091-2) and range as one place in a file (a
 /// container colour box, a sequence header) signals them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

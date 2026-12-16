@@ -40,6 +40,7 @@ pub mod mpeg;
 pub mod mxf;
 pub mod ogg;
 mod stream_color;
+pub use stream_color::MAX_SAMPLE_BYTES;
 pub mod video;
 mod vr;
 /// An Insta360 gyroscope's counts a degree a second, and how many of its samples are averaged
