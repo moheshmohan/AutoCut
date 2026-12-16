@@ -89,13 +89,15 @@ pub fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, bar: Rect, which: Whi
         (ids[1], "Drag In point", RangeEdge::In, inside),
         (ids[2], "Drag Out point", RangeEdge::Out, outside),
     ] {
-        if which == Which::Program
-            && match edge {
-                RangeEdge::In => view.mark_in.is_none(),
-                RangeEdge::Out => view.mark_out.is_none(),
-                RangeEdge::Move => view.mark_in.is_none() || view.mark_out.is_none(),
-            }
-        {
+        let unmarked = match edge {
+            RangeEdge::In => view.mark_in.is_none(),
+            RangeEdge::Out => view.mark_out.is_none(),
+            RangeEdge::Move => view.mark_in.is_none() || view.mark_out.is_none(),
+        };
+        // Program shows only the marks set. Source keeps its In and Out handles (at the clip's ends
+        // when unset), but its band moves only a range both marks were set for: with no mark or
+        // one, a drag on the band scrubs like the rest of the bar (upstream #3671)
+        if unmarked && (which == Which::Program || edge == RangeEdge::Move) {
             continue;
         }
         if (edge == RangeEdge::In && !shows(selected.start)) || (edge == RangeEdge::Out && !shows(selected.end())) {

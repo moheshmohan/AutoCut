@@ -95,14 +95,15 @@ for this contribution was performed on Windows; macOS/Linux have not been run lo
 ## Adjust Source marks on the ruler
 
 Drag either In/Out handle to trim the selected span, or drag the interior gray band to move
-both marks while keeping the duration. Handles show an original red bracket and arrows on
-hover. Edits snap to source frames, stay within the clip and retain at least one frame.
+both marks while keeping the duration. The band moves only once both marks are set: with no
+mark or only one, dragging it scrubs like the rest of the ruler (#3671). Handles show an
+original red bracket and arrows on hover. Edits snap to source frames, stay within the clip and retain at least one frame.
 A gesture previews without editing the project and commits one undoable `project.setMarks`
 command on release. Escape cancels; opening another source or a concurrent project edit
 also cancels the draft. Subclip handles are currently disabled.
 
-Automation ids are `source.range.in`, `source.range.out`, `source.range.body` and
-`source.settings.loop`. Clicking the band's interior still scrubs.
+Automation ids are `source.range.in`, `source.range.out`, `source.range.body` (only while
+both marks are set) and `source.settings.loop`. Clicking the band's interior still scrubs.
 
 Source-focused Go to In/Out, clear individual/both marks, clip-marker commands and
 previous/next marker address the open Source clip. Shift+Left/Right step multiple Source

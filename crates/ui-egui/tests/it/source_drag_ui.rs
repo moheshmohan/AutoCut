@@ -194,6 +194,44 @@ fn range_handles_preview_then_commit_one_undo_step() {
         assert_eq!(marked_range(&h), changed);
     }
 }
+/// #3671 (upstream 2df664589, 443d4e2f2, 2c6585400, ba5675a1c): with no mark or only one, the
+/// Source band is no range to move: a drag on it scrubs, making and moving no marks.
+#[test]
+fn source_range_body_seeks_until_both_marks_are_set() {
+    let has = |h: &Harness<'static, FilmcraftApp>, id: &str| h.state().auto.elements.iter().any(|e| e.id == id);
+    let in_mark = Tick::from_seconds_f64(2.0);
+    let out_mark = Tick::from_seconds_f64(4.0);
+    for (marks, expected) in [
+        (json!({"item":5,"in":null,"out":null}), (None, None)),
+        (json!({"item":5,"in":in_mark.0,"out":null}), (Some(in_mark), None)),
+        (json!({"item":5,"in":null,"out":out_mark.0}), (None, Some(out_mark))),
+    ] {
+        let mut h = marked_harness();
+        // the movable body's lane in this same view: an incomplete range has no body to aim at
+        let body_y = control_rect(&h, "source.range.body").center().y;
+        h.state_mut().session.execute("project.setMarks", marks).unwrap();
+        step_repaint(&mut h);
+        let view = filmcraft_engine::clip_ops::source_view(&h.state().session, filmcraft_engine::project::ItemId(5)).unwrap();
+        assert_eq!((view.mark_in, view.mark_out), expected, "the selected source's stored marks");
+        let before = h.state().session.project.to_json();
+        let source_time = h.state().session.state.source_playhead;
+        assert!(has(&h, "source.range.in") && has(&h, "source.range.out"), "the In and Out handles stay");
+        assert!(!has(&h, "source.range.body"), "an incomplete range has no band to move");
+        let in_x = control_rect(&h, "source.range.in").center().x;
+        let out_x = control_rect(&h, "source.range.out").center().x;
+        let span = (out_x - in_x).abs();
+        assert!(span > 8.0, "the incomplete range has a band to drag on");
+        // both pointer positions inside the band, the narrower Out-only one included
+        let from = egui::pos2((in_x + out_x) / 2.0, body_y);
+        let to = from + egui::vec2(35.0_f32.min(span / 4.0), 0.0);
+        pointer(&mut h, from, Some(true));
+        pointer(&mut h, to, None);
+        assert!(filmcraft_ui_egui::panels::source_range::preview(h.state(), &h.ctx).is_none(), "no range move previewed");
+        pointer(&mut h, to, Some(false));
+        assert_eq!(h.state().session.project.to_json(), before, "no mark made or moved");
+        assert_ne!(h.state().session.state.source_playhead, source_time, "the drag scrubbed");
+    }
+}
 #[test]
 fn range_drag_escape_and_concurrent_edits_cancel_without_overwriting_marks() {
     for concurrent in [false, true] {
