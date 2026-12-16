@@ -569,7 +569,7 @@ fn modern_radial_iris_reveals_the_centre_and_keeps_the_pictures_registered() {
         for y in [0, 71] {
             assert_eq!(frame.get(64, y), vertical.get(64, y), "vertical edge at {f}");
         }
-        for (px, source) in frame.px.chunks_exact(4).zip(a.px.chunks_exact(4)) {
+        for (px, source) in frame.px.as_chunks::<4>().0.iter().zip(a.px.as_chunks::<4>().0) {
             // the feather's coverage combines the same coordinates in floating point
             assert!((px[0] - source[0]).abs() <= f32::EPSILON && (px[1] - source[1]).abs() <= f32::EPSILON);
         }
