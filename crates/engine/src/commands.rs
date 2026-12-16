@@ -3815,11 +3815,11 @@ fn build() -> Vec<CommandSpec> {
                     if eff == json!("opacity") || eff == json!("motion") {
                         e.enabled = true;
                     }
-                    // instances saved before a parameter existed get it from the definition
+                    // instances saved before a parameter existed get it, at the value they render with
                     if !e.params.contains_key(&pid)
-                        && let Some(d) = e.def().and_then(|d| d.param(&pid))
+                        && let Some(v) = e.def().and_then(|d| d.param(&pid)).map(|d| e.missing_value(d).clone())
                     {
-                        e.params.insert(pid.clone(), filmcraft_project::Param::new(d.default.clone()));
+                        e.params.insert(pid.clone(), filmcraft_project::Param::new(v));
                     }
                     let (keyframes, v) = {
                         let prm = crate::masks::target_param(e, &pq, &pid).ok_or_else(|| bad("effects.setParam", format!("no param `{pid}`")))?;
@@ -3885,13 +3885,14 @@ fn build() -> Vec<CommandSpec> {
                         format!("`{pid}` applies to new Lens Distortion instances only; this one was saved before it existed and ignores it"),
                     ));
                 }
-                // a parameter an older instance lacks (added to the effect later) starts from its
-                // default, as the UI shows it, without touching an existing one
+                // a parameter an older instance lacks (added to the effect later, or whose default
+                // changed) starts from the value it renders with (`missing_value`), without touching
+                // an existing one
                 if p.get("mask").is_none_or(Value::is_null)
                     && !e.params.contains_key(&pid)
-                    && let Some(d) = e.def().and_then(|d| d.param(&pid))
+                    && let Some(v) = e.def().and_then(|d| d.param(&pid)).map(|d| e.missing_value(d).clone())
                 {
-                    e.params.insert(pid.clone(), filmcraft_project::Param::new(d.default.clone()));
+                    e.params.insert(pid.clone(), filmcraft_project::Param::new(v));
                 }
                 // a parameter without a stopwatch (a switch, a choice) gets no keys; turning animation
                 // off still clears the keys an older file may hold

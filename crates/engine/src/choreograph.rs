@@ -723,11 +723,13 @@ fn apply(q: &mut Sequence, plan: &Plan) -> Result<Value> {
             if def.is_some_and(|d| !d.animatable) {
                 return Err(bad(CMD, format!("tweens[{i}]: `{}` cannot be animated", t.prop)));
             }
+            // a parameter an older instance lacks starts from the value it renders with
             if mask.is_none()
                 && !e.params.contains_key(&t.prop)
                 && let Some(d) = def
             {
-                e.params.insert(t.prop.clone(), filmcraft_project::Param::new(d.default.clone()));
+                let v = e.missing_value(d).clone();
+                e.params.insert(t.prop.clone(), filmcraft_project::Param::new(v));
             }
             let effect_id = e.effect.clone();
             // an effect with a definition hands out only the parameters it declares: a hidden flag

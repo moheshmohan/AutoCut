@@ -121,7 +121,7 @@ impl EffectDef {
 /// definition (Effects panel, `effects.apply`, FCP7 XML and FCPXML import) gets it. An instance
 /// saved without it keeps the direction it was made with, so opening a saved project never changes
 /// its picture. It is not a declared parameter: Effect Controls and `effects.list` don't show it,
-/// `effects.setParam`, the keyframe commands and `effects.choreograph` refuse it, and Reset leaves
+/// `effects.setParam`, the keyframe commands and `keyframes.choreograph` refuse it, and Reset leaves
 /// it as it is.
 pub const REFERENCE_SIGN: &str = "reference_sign";
 

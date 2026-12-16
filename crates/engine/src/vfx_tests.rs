@@ -232,6 +232,39 @@ fn vr_point_count_accepts_a_zero_based_index_or_display_name() {
     assert!(item.effects.iter().find(|e| e.effect == "vr_color_gradients").unwrap().vr_gradient_point_count() <= 8);
 }
 
+/// A parameter an older instance lacks starts animating from the value it renders with
+/// (`missing_value`), not the newer default (upstream FilmCraft a9e78f043, #6374): a Camera Blur
+/// saved before its default became 25 keys 0, by the stopwatch and by a tween alike, and a picture
+/// keyed that way looks the same as before.
+#[test]
+fn toggle_animation_starts_a_missing_parameter_from_its_rendered_value() {
+    use filmcraft_project::ClipId;
+    for how in ["toggle", "tween"] {
+        let mut s = demo();
+        let clip = first_v1_clip(&s);
+        s.execute("effects.apply", json!({"clips": [clip], "effect": "camera_blur"})).unwrap();
+        s.edit_sequence("Old Camera Blur", |q, _, _| {
+            let (_, it) = q.find_item_mut(ClipId(clip)).unwrap();
+            it.effects.iter_mut().find(|e| e.effect == "camera_blur").unwrap().params.remove("percent");
+            Ok(())
+        })
+        .unwrap();
+        match how {
+            "toggle" => s.execute("effects.toggleAnimation", json!({"clip": clip, "effect": "camera_blur", "param": "percent"})).unwrap(),
+            _ => s
+                .execute(
+                    "keyframes.choreograph",
+                    json!({"target": {"clip": clip, "effect": "camera_blur"}, "tweens": [{"prop": "percent", "to": 50, "duration": 1}]}),
+                )
+                .unwrap(),
+        };
+        let it = s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.clone();
+        let prm = it.effect("camera_blur").unwrap().param("percent").unwrap().clone();
+        assert!(prm.is_animated(), "{how}: the parameter is animated");
+        assert_eq!(prm.keyframes[0].value.as_f64(), Some(0.0), "{how}: keyed at the rendered 0, not the new default: {:?}", prm.keyframes);
+    }
+}
+
 fn video_effects() -> Vec<&'static filmcraft_project::EffectDef> {
     effect_defs().iter().filter(|d| d.kind == EffectKind::Video && !d.intrinsic && !filmcraft_project::graphic::is_layer_id(d.id)).collect()
 }
