@@ -150,6 +150,7 @@ fn explainer_shots_whose_thread_is_refused_fail() {
     let mut b = crate::motion_graphics::tests::bench("spawn-refused-explainer-shots");
     b.s.execute("script.timeline", json!({"text": script, "estimate": true, "place": {"width": 128, "height": 72, "fps": 30}})).unwrap();
     let out = b.dir.join("renders");
-    refused(&mut b.s, crate::explainer_shots::CMD, json!({"source": b.source(), "output": out.to_string_lossy(), "exact": false}));
+    let params = json!({"source": b.source(), "output": out.to_string_lossy(), "exact": false});
+    refused(&mut b.s, crate::explainer_shots::CMD, params);
     assert!(b.calls().iter().all(|c| !c.starts_with("render ")), "nothing was rendered: {:?}", b.calls());
 }
