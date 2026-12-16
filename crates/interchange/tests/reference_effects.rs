@@ -40,7 +40,8 @@ fn flagged(e: &EffectInstance, flag: &str) -> bool {
 
 /// Effects whose sign turns round on new instances, with the parameters it turns and the values a
 /// saved (keyframed) and a new instance get: (effect, [(param, saved value, last key, new value)]).
-const SIGNED: &[(&str, &[(&str, f64, f64, f64)])] = &[("vr_projection", &[("pan", 30.0, 90.0, 60.0)])];
+const SIGNED: &[(&str, &[(&str, f64, f64, f64)])] =
+    &[("vr_projection", &[("pan", 30.0, 90.0, 60.0)]), ("rotate_3d", &[("rot_x", 30.0, 45.0, 15.0), ("rot_y", -20.0, 25.0, 25.0)])];
 
 /// FCP7 XML and FCPXML hold the reference's directions (upstream FilmCraft 7ba012788 and its
 /// series). An instance saved before FilmCraft took them (no `reference_sign` flag, keyframed) and

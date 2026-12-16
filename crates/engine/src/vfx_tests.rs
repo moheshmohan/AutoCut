@@ -86,16 +86,22 @@ fn switches_take_no_keyframes_but_existing_ones_can_be_removed() {
     assert_eq!(keys(&s), 0);
 }
 
-/// The hidden `reference_sign` flag is not a parameter (upstream FilmCraft 7ba012788).
-/// `effects.setParam` and the keyframe commands refuse it on a new VR Projection, and Reset keeps
-/// an instance saved before the change without it, so its keyframed Pan turns the old way after
-/// the reset as before.
+/// The hidden `reference_sign` flag is not a parameter (upstream FilmCraft 7ba012788, dc8d20b7e).
+/// `effects.setParam` and the keyframe commands refuse it on a new VR Projection or 3D Rotate, and
+/// Reset keeps an instance saved before the change without it, so its keyframed Pan, or X and Y
+/// Rotation, turn the old way after the reset as before.
 #[test]
 fn reset_and_set_param_leave_the_reference_sign_alone() {
+    for (effect, signed) in [("vr_projection", &["pan"][..]), ("rotate_3d", &["rot_x", "rot_y"][..])] {
+        reset_and_set_param_leave_the_reference_sign_alone_on(effect, signed);
+    }
+}
+
+fn reset_and_set_param_leave_the_reference_sign_alone_on(effect: &str, signed: &[&str]) {
     use filmcraft_project::{ClipId, ParamValue};
     let mut s = demo();
     let clip = first_v1_clip(&s);
-    let r = s.execute("effects.apply", json!({"clips": [clip], "effect": "vr_projection"})).unwrap();
+    let r = s.execute("effects.apply", json!({"clips": [clip], "effect": effect})).unwrap();
     let idx = r["applied"][0]["index"].as_u64().unwrap() as usize;
     for (cmd, extra) in [
         ("effects.setParam", json!({"value": false})),
@@ -105,37 +111,40 @@ fn reset_and_set_param_leave_the_reference_sign_alone() {
     ] {
         let mut p = json!({"clip": clip, "effect": idx, "param": "reference_sign"});
         p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        assert!(s.execute(cmd, p).is_err(), "{cmd} reached the hidden flag");
+        assert!(s.execute(cmd, p).is_err(), "{effect}: {cmd} reached the hidden flag");
     }
     let flag = |s: &Session| s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.effects[idx].params.get("reference_sign").cloned();
     let kept = flag(&s).unwrap();
-    assert_eq!((kept.value, kept.keyframes.len()), (ParamValue::Bool(true), 0));
-    // an instance saved before the change: no flag, Pan keyframed
+    assert_eq!((kept.value, kept.keyframes.len()), (ParamValue::Bool(true), 0), "{effect}");
+    // an instance saved before the change: no flag, its signed parameters keyframed
     let keys = s
-        .edit_sequence("Old VR Projection", |q, _, _| {
+        .edit_sequence("Old instance", |q, _, _| {
             let (_, it) = q.find_item_mut(ClipId(clip)).unwrap();
             let start = it.source_in;
             let e = &mut it.effects[idx];
             e.params.remove("reference_sign");
-            let pan = e.params.get_mut("pan").unwrap();
-            pan.keyframes = vec![
-                filmcraft_project::Keyframe::new(start, ParamValue::Float(0.0)),
-                filmcraft_project::Keyframe::new(start + filmcraft_time::Tick::from_seconds_f64(1.0), ParamValue::Float(90.0)),
-            ];
-            Ok(pan.keyframes.iter().map(|k| k.time).collect::<Vec<_>>())
+            for id in signed {
+                e.params.get_mut(*id).unwrap().keyframes = vec![
+                    filmcraft_project::Keyframe::new(start, ParamValue::Float(0.0)),
+                    filmcraft_project::Keyframe::new(start + filmcraft_time::Tick::from_seconds_f64(1.0), ParamValue::Float(30.0)),
+                ];
+            }
+            Ok(e.params[signed[0]].keyframes.iter().map(|k| k.time).collect::<Vec<_>>())
         })
         .unwrap();
     s.execute("effects.reset", json!({"clip": clip, "index": idx})).unwrap();
-    assert!(flag(&s).is_none(), "Reset gave the saved instance the new direction");
+    assert!(flag(&s).is_none(), "{effect}: Reset gave the saved instance the new direction");
     let it = s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.clone();
-    let kept: Vec<_> = it.effects[idx].params["pan"].keyframes.iter().map(|k| k.time).collect();
-    assert!(keys.iter().all(|t| kept.contains(t)), "{keys:?} not in {kept:?}");
+    for id in signed {
+        let kept: Vec<_> = it.effects[idx].params[*id].keyframes.iter().map(|k| k.time).collect();
+        assert!(keys.iter().all(|t| kept.contains(t)), "{effect}.{id}: {keys:?} not in {kept:?}");
+    }
     // and a new instance keeps its flag through Reset
-    let r = s.execute("effects.apply", json!({"clips": [clip], "effect": "vr_projection"})).unwrap();
+    let r = s.execute("effects.apply", json!({"clips": [clip], "effect": effect})).unwrap();
     let fresh = r["applied"][0]["index"].as_u64().unwrap() as usize;
     s.execute("effects.reset", json!({"clip": clip, "index": fresh})).unwrap();
     let it = s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.clone();
-    assert_eq!(it.effects[fresh].params.get("reference_sign").map(|p| &p.value), Some(&ParamValue::Bool(true)));
+    assert_eq!(it.effects[fresh].params.get("reference_sign").map(|p| &p.value), Some(&ParamValue::Bool(true)), "{effect}");
 }
 
 fn video_effects() -> Vec<&'static filmcraft_project::EffectDef> {
