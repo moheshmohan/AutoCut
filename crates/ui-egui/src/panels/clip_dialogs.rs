@@ -384,7 +384,8 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let can_save = app.session.path.is_some() || crate::native_dialogs::FileDialog::SaveProject { name: String::new() }.available(&app.hooks);
     // the title is translated; the window keeps one id whatever the interface language
     let id = egui::Id::new(("clip-dialog", pre));
-    egui::Window::new(title).id(id).collapsible(false).resizable(false).default_width(360.0).centered(ctx).show(ctx, |ui| {
+    let prompt = is_save_prompt(&d.command);
+    let body = |ui: &mut egui::Ui| {
         let p = &mut d.params;
         match d.command.as_str() {
             "edit.pasteAttributes" | "edit.removeAttributes" => {
@@ -681,7 +682,20 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 action = Some("ok");
             }
         });
-    });
+    };
+    if prompt {
+        // The Save / Don't Save / Cancel prompt is modal (upstream #6190, 2d7567533): it dims the
+        // editor and blocks it, so no edit can be made behind it and then thrown away by Don't
+        // Save. A click on the shade does nothing; Escape is Cancel (below).
+        egui::Modal::new(id).show(ctx, |ui| {
+            ui.set_max_width(420.0);
+            ui.label(RichText::new(title).strong().size(15.0));
+            ui.separator();
+            body(ui);
+        });
+    } else {
+        egui::Window::new(title).id(id).collapsible(false).resizable(false).default_width(360.0).centered(ctx).show(ctx, body);
+    }
     for (id, r, l) in elems {
         app.auto.add(&id, r, &l);
     }

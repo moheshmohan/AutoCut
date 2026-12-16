@@ -327,6 +327,46 @@ fn quitting_with_unsaved_changes_asks_to_save() {
     assert!(!d.sent(&egui::ViewportCommand::CancelClose), "the confirmed quit goes through");
 }
 
+/// Upstream #6190 (2d7567533, 52435b76c): the window-close Save prompt is modal. It shades the
+/// editor, and no edit can be made behind it (a click, a shortcut, the menu bar) that Don't Save
+/// would then throw away; Cancel gives the editor back.
+#[test]
+fn the_quit_prompt_is_modal_and_blocks_edits_behind_it() {
+    let mut d = Driver::new();
+    d.edit();
+    let b = d.v1(2);
+    let selection = d.app().session.state.selection.clone();
+    assert!(d.harness.ctx.memory(|m| m.top_modal_layer()).is_none(), "no modal before the prompt");
+    d.request_close();
+    assert!(d.sent(&egui::ViewportCommand::CancelClose), "the dirty window stays open for the decision");
+    d.frames(2);
+    assert!(d.has("quit.save") && d.has("quit.dontSave") && d.has("quit.cancel"));
+    assert!(d.harness.ctx.memory(|m| m.top_modal_layer()).is_some(), "the prompt is a modal");
+    let undo = d.app().session.history.undo.len();
+    let project = d.app().session.project.clone();
+    // a shortcut behind it: Backspace would clear the selected clip
+    d.ok("ui.key", json!({"key": "Backspace"}));
+    d.frames(2);
+    // a click behind it: on another clip of the Timeline
+    if d.has(&format!("timeline.clip.{}", b.id.0)) {
+        d.click(&format!("timeline.clip.{}", b.id.0));
+    }
+    // the macOS menu bar: Undo
+    let (tx, rx) = channel();
+    d.app().command_inbox = Some(rx);
+    tx.send("edit.undo".to_string()).unwrap();
+    d.frames(2);
+    assert!(std::sync::Arc::ptr_eq(&d.app().session.project, &project), "nothing behind the prompt changed the project");
+    assert_eq!(d.app().session.history.undo.len(), undo);
+    assert_eq!(d.app().session.state.selection, selection, "the Timeline selection is unchanged");
+    assert!(d.has("quit.dontSave"), "the prompt is still asking");
+    // Cancel gives the editor back
+    d.click("quit.cancel");
+    assert!(d.app().ui.clip_dialog.is_none() && !d.app().quit_confirmed);
+    assert!(d.harness.ctx.memory(|m| m.top_modal_layer()).is_none(), "the shade is gone");
+    assert!(d.app().session.is_dirty(), "Cancel keeps the edited project open");
+}
+
 /// #1943: the macOS menu bar's Quit (Cmd+Q) sends `app.quit` to the command inbox; with unsaved
 /// changes that closes the window through the prompt instead of quitting outright.
 #[test]

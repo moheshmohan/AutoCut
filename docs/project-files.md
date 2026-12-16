@@ -261,7 +261,9 @@ Premiere's auto-save can lose up to one interval of work. FilmCraft also keeps a
 - A normal quit with nothing unsaved removes the session directory. Quitting with unsaved changes
   (Quit, Cmd+Q or the window's close button) first asks *"Save changes to 'X' before closing?"*
   with **Cancel**, **Don't Save** and **Save** (Save on a never-saved project opens the Save dialog);
-  Don't Save discards the changes and their snapshot. A quit that does not ask (the control
+  Don't Save discards the changes and their snapshot. This prompt, like the ones before Close
+  Project, New and Open, is modal: it shades the editor, and no click, shortcut or menu-bar command
+  (other than Quit) edits the project behind it. A quit that does not ask (the control
   channel's `app.quit`, the OS ending the session) keeps the snapshot, marked `cleanExit`, and FilmCraft offers it on the next launch ("FilmCraft was
   closed while … had unsaved changes").
 

@@ -1853,7 +1853,17 @@ impl FilmcraftApp {
             .any(|e| e.response_id == Some(focused) && (e.id.starts_with("dock.gutter.") || (e.id.starts_with("panel.float.") && e.id.ends_with(".resize"))))
     }
 
+    /// The Save / Don't Save / Cancel prompt (quit, close, new, open) is showing: it is modal.
+    pub(crate) fn save_prompt_open(&self) -> bool {
+        self.ui.clip_dialog.as_ref().is_some_and(|d| panels::clip_dialogs::is_prompt(&d.command))
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        // The Save / Don't Save / Cancel prompt is modal: no shortcut edits the project behind it,
+        // where Don't Save would throw the edit away (upstream #6190). Escape is its Cancel.
+        if self.save_prompt_open() {
+            return;
+        }
         let workspaces = (dock::names(&self.workspaces), self.ui.workspace.clone());
         if self.bindings_rev != self.session.shortcuts.revision || workspaces != self.menu_workspaces {
             self.menu_workspaces = workspaces;
@@ -2229,8 +2239,9 @@ impl FilmcraftApp {
                     continue;
                 }
                 // the app is modal while a file dialog is open: menu commands do nothing (upstream
-                // #2018), but Quit still quits, as on macOS
-                if self.native_dialog_open() && id != "app.quit" {
+                // #2018), but Quit still quits, as on macOS; likewise while the Save / Don't Save /
+                // Cancel prompt is open (upstream #6190: an edit behind it went with Don't Save)
+                if (self.native_dialog_open() || self.save_prompt_open()) && id != "app.quit" {
                     continue;
                 }
                 if let Err(e) = menus::activate_native(self, &ctx, &id) {
