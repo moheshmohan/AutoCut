@@ -1005,6 +1005,7 @@ impl Persistence {
             last_change: Instant::now(),
             next_autosave: Instant::now(),
             meta: JournalMeta { pid, started_unix: started, generator: filmcraft_format::generator(), ..Default::default() },
+            space_retry: SpaceRetry::default(),
         };
         w.next_autosave = Instant::now() + w.autosave_interval();
         let thread = std::thread::Builder::new().name("filmcraft-autosave".into()).spawn(move || w.run(rx))?;
@@ -1146,6 +1147,35 @@ impl Drop for Persistence {
     }
 }
 
+/// How the recovery journal backs off while the disk is full: the first failure is reported and
+/// retried after 2 s, each one after it waits twice as long (up to a minute) and is not reported
+/// again, so a full disk neither re-serializes the project on every change nor repeats its error.
+/// Any other error, a write that succeeds and a cleared journal end the back-off. An explicit flush
+/// (quit, save) still tries at once.
+#[derive(Debug, Default)]
+struct SpaceRetry {
+    /// No journal write before this.
+    deadline: Option<Instant>,
+    delay: Duration,
+}
+
+impl SpaceRetry {
+    const FIRST: Duration = Duration::from_secs(2);
+    const MAX: Duration = Duration::from_secs(60);
+
+    /// Note a failed journal write at `now`; whether to report it.
+    fn report(&mut self, kind: io::ErrorKind, now: Instant) -> bool {
+        if kind != io::ErrorKind::StorageFull {
+            *self = Self::default();
+            return true;
+        }
+        let first = self.deadline.is_none();
+        self.delay = if first { Self::FIRST } else { self.delay.saturating_mul(2).min(Self::MAX) };
+        self.deadline = Some(now.checked_add(self.delay).unwrap_or(now));
+        first
+    }
+}
+
 struct Worker {
     data_dir: PathBuf,
     session_dir: PathBuf,
@@ -1162,6 +1192,8 @@ struct Worker {
     last_change: Instant,
     next_autosave: Instant,
     meta: JournalMeta,
+    /// The back-off of the journal while the disk is full.
+    space_retry: SpaceRetry,
 }
 
 impl Worker {
@@ -1175,7 +1207,9 @@ impl Worker {
             return None;
         }
         let max = self.first_pending.unwrap_or(self.last_change) + Duration::from_secs(self.prefs.recovery_interval_seconds as u64);
-        Some((self.last_change + self.debounce).min(max))
+        let due = (self.last_change + self.debounce).min(max);
+        // a full disk is tried again only when its back-off is over
+        Some(self.space_retry.deadline.map_or(due, |retry| due.max(retry)))
     }
 
     fn run(mut self, rx: Receiver<Msg>) {
@@ -1269,15 +1303,19 @@ impl Worker {
         let write_ms = t1.elapsed().as_secs_f64() * 1000.0;
         match r {
             Ok(()) => {
+                self.space_retry = SpaceRetry::default();
                 self.journaled = s.revision;
                 self.first_pending = None;
                 let _ = self.events.send(WorkerEvent::Journaled { revision: s.revision, unix, serialize_ms, write_ms, bytes: bytes.len() });
             }
             Err(e) => {
-                // Try again at the next interval rather than spinning.
+                // Try again at the next interval rather than spinning; on a full disk, later and
+                // later, saying so once.
                 self.first_pending = Some(Instant::now());
                 self.last_change = Instant::now();
-                self.error(format!("recovery journal: {e}"));
+                if self.space_retry.report(e.kind(), self.last_change) {
+                    self.error(format!("recovery journal: {e}"));
+                }
             }
         }
     }
@@ -1285,6 +1323,7 @@ impl Worker {
     fn clear_journal(&mut self) {
         let _ = fs::remove_file(self.session_dir.join(META));
         let _ = fs::remove_file(self.session_dir.join(SNAPSHOT));
+        self.space_retry = SpaceRetry::default();
         self.journaled = 0;
     }
 
@@ -1346,5 +1385,70 @@ impl Worker {
                 Err(m)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod space_retry_tests {
+    use super::*;
+
+    /// Ported from upstream FilmCraft 9376cf85f: a full disk is reported once and retried later and
+    /// later (2 s, then twice as long, up to a minute); another error is reported and ends it.
+    #[test]
+    fn full_volume_retries_slow_down_without_hiding_a_different_error() {
+        let mut retry = SpaceRetry::default();
+        let now = Instant::now();
+        assert!(retry.report(io::ErrorKind::StorageFull, now), "the first full disk is reported");
+        let first = retry.deadline.unwrap();
+        assert_eq!(first - now, SpaceRetry::FIRST);
+        assert!(!retry.report(io::ErrorKind::StorageFull, first), "the next ones are not");
+        assert!(retry.deadline.unwrap() - first > first - now, "each wait is longer");
+        for _ in 0..20 {
+            retry.report(io::ErrorKind::StorageFull, now);
+        }
+        assert_eq!(retry.deadline.unwrap() - now, SpaceRetry::MAX, "up to a minute");
+        assert!(retry.report(io::ErrorKind::PermissionDenied, now), "another error is reported");
+        assert!(retry.deadline.is_none(), "and ends the back-off");
+        assert!(retry.report(io::ErrorKind::StorageFull, now), "a full disk after it is reported again");
+    }
+
+    /// While the disk is full, a change does not bring the journal's next write forward: it waits
+    /// for the back-off, so the project isn't serialized again on every edit.
+    #[test]
+    fn a_change_waits_for_the_full_disk_back_off() {
+        let (events, _rx) = channel();
+        let now = Instant::now();
+        let mut w = Worker {
+            data_dir: PathBuf::new(),
+            session_dir: PathBuf::new(),
+            local_offset: |_| 0,
+            debounce: Duration::from_millis(500),
+            prefs: AutoSavePrefs { recovery_journal: true, ..Default::default() },
+            events,
+            latest: Some(Snapshot {
+                project: Arc::new(Project::new("full disk")),
+                media: Arc::new(crate::MediaPool::default()),
+                revision: 2,
+                path: None,
+                based_on: None,
+            }),
+            journaled: 1,
+            autosaved: 0,
+            first_pending: Some(now),
+            last_change: now,
+            next_autosave: now,
+            meta: JournalMeta::default(),
+            space_retry: SpaceRetry::default(),
+        };
+        let due = w.journal_due().unwrap();
+        assert!(due <= now + Duration::from_millis(500), "without a full disk the debounce decides");
+        for _ in 0..4 {
+            w.space_retry.report(io::ErrorKind::StorageFull, now);
+        }
+        let backed_off = w.journal_due().unwrap();
+        assert_eq!(backed_off, w.space_retry.deadline.unwrap(), "the back-off decides");
+        assert!(backed_off > due);
+        w.space_retry = SpaceRetry::default();
+        assert_eq!(w.journal_due(), Some(due), "a write that succeeds ends it");
     }
 }
