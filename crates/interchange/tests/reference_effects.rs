@@ -4,7 +4,7 @@
 
 mod support;
 
-use filmcraft_interchange::{ExportOptions, Format};
+use filmcraft_interchange::{ExportOptions, Format, Report, export};
 use filmcraft_project::{EffectInstance, ItemId, Keyframe, Param, ParamValue, Project, TrackKind};
 use filmcraft_time::{FrameRate, Tick};
 use support::*;
@@ -19,6 +19,27 @@ fn project() -> (Project, ItemId) {
     clip(&mut p, s, TrackKind::Video, 0, a, 0, 60, 0);
     clip(&mut p, s, TrackKind::Audio, 0, a, 0, 60, 0);
     (p, s)
+}
+
+/// A chain of `depth` sequences, each nested in the next, the innermost with one clip on `kind`
+/// that has `fx`; the outermost.
+fn nested(kind: TrackKind, fx: EffectInstance, depth: usize) -> (Project, ItemId) {
+    let mut p = Project::new("P");
+    let a = media(&mut p, "/m/a.mov", true, true, RATE);
+    let mut inner = sequence(&mut p, "Inner", RATE, false);
+    let c = clip(&mut p, inner, kind, 0, a, 0, 60, 0);
+    p.sequence_mut(inner).unwrap().find_item_mut(c).unwrap().1.effects.push(fx);
+    for i in 0..depth {
+        let outer = sequence(&mut p, &format!("Level {i}"), RATE, false);
+        clip(&mut p, outer, TrackKind::Video, 0, inner, 0, 60, 0);
+        inner = outer;
+    }
+    (p, inner)
+}
+
+/// The report of exporting `s` to `format`.
+fn export_report(p: &Project, s: ItemId, format: Format) -> Report {
+    export(p, s, format, &ExportOptions::default()).expect("export").1
 }
 
 /// A new instance of `effect`, and one saved before its hidden flag `flag` existed.
@@ -80,6 +101,34 @@ fn signs_survive_xml_round_trips() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A Convolution Reverb read from FCP7 XML or FCPXML keeps the channels apart, as the reference
+/// does, whether or not the one written had the `reference_stereo` flag (upstream FilmCraft
+/// 1cf109457). The file can't keep a saved reverb's mono sum, so an export of one, in the sequence
+/// or nested in it at any depth, says so once; a new reverb gives no such note (96c27d585,
+/// 120a2c44f, 62488f466).
+#[test]
+fn convolution_reverb_read_from_xml_is_true_stereo_and_a_mono_sum_is_warned_about() {
+    const NOTE: &str = "sums its input to mono";
+    for format in [Format::Fcp7Xml, Format::Fcpxml] {
+        let (mut p, s) = project();
+        let (new, saved) = new_and_saved("convolution_reverb", "reference_stereo");
+        let a1 = p.sequence(s).unwrap().audio_tracks[0].items[0].id;
+        p.sequence_mut(s).unwrap().find_item_mut(a1).unwrap().1.effects.extend([saved.clone(), saved]);
+        let rep = export_report(&p, s, format);
+        assert_eq!(rep.entries.iter().filter(|e| e.message.contains(NOTE)).map(|e| e.count).sum::<u32>(), 1, "{format:?}: {rep:?}");
+        let (imp, text, _) = roundtrip(&p, s, format, &ExportOptions::default());
+        let q = imp.project.sequence(only_seq(&imp)).unwrap();
+        let after: Vec<_> = q.audio_tracks.iter().flat_map(|t| &t.items).flat_map(|i| &i.effects).filter(|e| e.effect == "convolution_reverb").collect();
+        assert_eq!(after.len(), 2, "{format:?}: {text}");
+        assert!(after.iter().all(|e| flagged(e, "reference_stereo")), "{format:?}");
+        // three levels down, and only for the saved instance
+        for (fx, warned) in [(new_and_saved("convolution_reverb", "reference_stereo").1, true), (new.clone(), false)] {
+            let (p, root) = nested(TrackKind::Audio, fx, 3);
+            assert_eq!(export_report(&p, root, format).mentions(NOTE), warned, "{format:?}");
         }
     }
 }

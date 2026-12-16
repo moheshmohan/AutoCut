@@ -1070,6 +1070,7 @@ struct Exp<'a, 'r> {
 
 pub(crate) fn export(p: &Project, seq_id: ItemId, opts: &ExportOptions, report: &mut Report) -> Result<String> {
     crate::warn_marker_metadata_loss(p, seq_id, report);
+    crate::reference::warn_flag_loss(p, seq_id, false, report);
     p.sequence(seq_id).ok_or(Error::NoSequence(seq_id))?;
     let mut x = Exp {
         p,
