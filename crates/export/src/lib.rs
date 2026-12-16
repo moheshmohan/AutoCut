@@ -442,8 +442,15 @@ pub struct ExportSettings {
     pub max_render_quality: bool,
     pub audio: AudioSettings,
     pub multiplexer: Multiplexer,
-    /// Captions ▸ Create Sidecar File: `srt` or `vtt` next to the output (written by the engine).
+    /// Captions ▸ Create Sidecar File: a caption file next to the output, in a format
+    /// `filmcraft_captions` writes (`srt`, `vtt`, `scc`, `mcc`, `stl`, `ttml`, `dfxp`, `ass`;
+    /// written by the engine).
     pub caption_sidecar: Option<String>,
+    /// An MCC sidecar has a packet on every frame of the export, as SDI and frame-wrapped MXF
+    /// carry them, rather than only on the frames with caption data (needs 29.97 fps output;
+    /// the engine refuses it otherwise, and without an MCC `caption_sidecar`).
+    #[serde(default)]
+    pub caption_sidecar_every_frame: bool,
     /// Captions ▸ Embed in Output File: the first enabled caption track as CEA-608 / CEA-708
     /// closed captions in the H.264 / H.265 stream (ATSC A/53 `cc_data` SEI in every frame,
     /// [`filmcraft_captions::embed`]). H.264 and H.265 (MP4 or QuickTime) only.
@@ -721,6 +728,7 @@ impl Default for ExportSettings {
             audio: AudioSettings::default(),
             multiplexer: Multiplexer::Mp4,
             caption_sidecar: None,
+            caption_sidecar_every_frame: false,
             embed_captions: false,
             effects: ExportEffects::default(),
             metadata: ExportMetadata::default(),

@@ -1351,3 +1351,10 @@ speech	Language	Мова
 	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, без стиснення 8 біт 4:2:2 (2vuy), PCM 24 біт, 48 кГц
 	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, без стиснення 10 біт 4:2:2 (v210) з 8-бітного SDR-рендера, PCM 24 біт, 48 кГц
 	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, без стиснення RGB 24 біт (raw), PCM 24 біт, 48 кГц
+	SCC closed captions (.scc)	Субтитри SCC (.scc)
+	MCC closed captions (.mcc)	Субтитри MCC (.mcc)
+	A Packet on Every Frame	Пакет на кожному кадрі
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Для SDI та MXF з покадровим пакуванням: пакет на кожному кадрі експорту 29,97 кадр/с, а не лише на кадрах із субтитрами
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Для SDI та MXF з покадровим пакуванням: пакет на кожному кадрі послідовності 29,97 кадр/с, а не лише на кадрах із субтитрами
+	SubRip Subtitle (.srt)	Субтитри SubRip (.srt)
+	WebVTT (.vtt)	WebVTT (.vtt)

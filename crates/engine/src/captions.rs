@@ -508,19 +508,81 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // to the sequence's end, at least one frame: an Entire Sequence export of an empty sequence
     // still renders a frame, so its sidecar has that frame's packet
-    let until = || seq.duration().max(seq.settings.frame_rate.frame_duration());
-    let opts = WriteOptions { drop_frame: df, rate: Some(seq.settings.frame_rate), every_frame_until: every_frame.then(until) };
-    let bytes = filmcraft_captions::write(&doc, format, opts);
+    let until = seq.duration().max(seq.settings.frame_rate.frame_duration());
+    if every_frame && until > filmcraft_captions::mcc::RATE.tick_of(filmcraft_captions::mcc::MAX_PADDED_FRAMES) {
+        warnings.push("An MCC time code counts 24 hours: the packets on every frame stop there".to_string());
+    }
+    let opts = WriteOptions { drop_frame: df, rate: Some(seq.settings.frame_rate), every_frame_until: every_frame.then_some(until) };
     let n = doc.cues.len();
     crate::output_safety::protect(s, &s.project, &path, "captions.export")?;
     let overwrite = p.get("overwrite").map_or(Ok(true), |v| v.as_bool().ok_or_else(|| bad("captions.export", "overwrite must be boolean")))?;
-    if overwrite { s.services.write_file(&path, &bytes) } else { s.services.write_file_new(&path, &bytes) }.map_err(|e| EngineError::Other(e.to_string()))?;
-    let mut out = json!({"path": path, "format": format.name(), "captions": n, "bytes": bytes.len()});
+    // an MCC with a packet on every frame of a long programme is written as it is made, never
+    // held in memory (upstream FilmCraft d7e1c1605); a new file is published whole
+    let bytes = if overwrite {
+        write_streamed(s, &path, &doc, format, opts)
+    } else {
+        let bytes = filmcraft_captions::write(&doc, format, opts);
+        s.services.write_file_new(&path, &bytes).map(|()| bytes.len() as u64)
+    }
+    .map_err(|e| EngineError::Other(e.to_string()))?;
+    let mut out = json!({"path": path, "format": format.name(), "captions": n, "bytes": bytes});
     if every_frame {
         out["everyFrame"] = json!(true);
         out["warnings"] = json!(warnings);
     }
     Ok(out)
+}
+
+/// The end of an export's MCC sidecar with a packet on every frame (`option` asked for it) up to
+/// `end`, for [`WriteOptions::every_frame_until`]. MCC is written at 29.97 fps, so there is one
+/// packet per video frame only when the export's `rate` is 29.97 fps: any other rate is refused,
+/// as is another format or more than the 24 hours an MCC time code counts (upstream FilmCraft
+/// d7e1c1605). `captions.export` warns instead (AutoCut, AV167): it writes the file asked for.
+pub(crate) fn every_frame_until(cmd: &str, option: &str, format: Format, rate: filmcraft_time::FrameRate, end: Tick) -> Result<Tick> {
+    let mcc = filmcraft_captions::mcc::RATE;
+    if format != Format::Mcc {
+        return Err(bad(cmd, format!("`{option}` is for MCC files, not {}", format.name())));
+    }
+    if rate != mcc {
+        return Err(bad(
+            cmd,
+            format!("`{option}` needs {} fps video, as MCC is written at {} fps, and this is {} fps", mcc.label(), mcc.label(), rate.label()),
+        ));
+    }
+    if end > mcc.tick_of(filmcraft_captions::mcc::MAX_PADDED_FRAMES) {
+        return Err(bad(cmd, format!("`{option}` covers at most 24 hours, and this is longer")));
+    }
+    Ok(end)
+}
+
+/// Write `doc` to `path` as it is made, so an MCC with a packet on every frame of a long programme
+/// is never held in memory. Returns the bytes written.
+pub(crate) fn write_streamed(s: &Session, path: &str, doc: &Document, format: Format, opts: WriteOptions) -> std::io::Result<u64> {
+    let mut bytes = 0u64;
+    s.services.write_file_with(path, &mut |out: &mut dyn std::io::Write| -> std::io::Result<()> {
+        let mut out = Counted { inner: out, bytes: 0 };
+        filmcraft_captions::write_to(&mut out, doc, format, opts)?;
+        bytes = out.bytes;
+        Ok(())
+    })?;
+    Ok(bytes)
+}
+
+/// A writer that counts the bytes it passes on.
+struct Counted<'a> {
+    inner: &'a mut dyn std::io::Write,
+    bytes: u64,
+}
+
+impl std::io::Write for Counted<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.bytes = self.bytes.saturating_add(n as u64);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 fn delta_p(s: &Session, p: &Value) -> Option<Tick> {

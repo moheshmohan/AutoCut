@@ -4638,3 +4638,8 @@ speech	Language	언어
 	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, 비압축 8비트 4:2:2 (2vuy), 24비트 48 kHz PCM
 	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, 8비트 SDR 렌더에서 만든 비압축 10비트 4:2:2 (v210), 24비트 48 kHz PCM
 	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, 비압축 24비트 RGB (raw), 24비트 48 kHz PCM
+	SCC closed captions (.scc)	SCC 캡션 (.scc)
+	MCC closed captions (.mcc)	MCC 캡션 (.mcc)
+	A Packet on Every Frame	모든 프레임에 패킷
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	SDI와 프레임 래핑 MXF용: 캡션이 있는 프레임뿐 아니라 29.97fps 내보내기의 모든 프레임에 패킷을 씁니다
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	SDI와 프레임 래핑 MXF용: 캡션이 있는 프레임뿐 아니라 29.97fps 시퀀스의 모든 프레임에 패킷을 씁니다

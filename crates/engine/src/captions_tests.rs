@@ -517,3 +517,166 @@ fn select_toggle_removes_a_selected_caption_and_keeps_the_rest() {
     s.execute("captions.select", json!({"captions": [a], "add": true, "toggle": true})).unwrap();
     assert_eq!(s.state.caption_selection, vec![ClipId(b), ClipId(a)], "and toggles back in");
 }
+
+/// The frame each MCC packet is labelled with (its time code read at MCC's 29.97 fps).
+fn mcc_label_frames(bytes: &[u8]) -> Vec<i64> {
+    let text = String::from_utf8_lossy(bytes);
+    text.lines().filter_map(|l| l.split_once('\t')).map(|(tc, _)| filmcraft_captions::scc::parse_timecode(tc).unwrap()).collect()
+}
+
+/// The frames an export of `range` writes at MCC's 29.97 fps.
+fn mcc_frames(range: filmcraft_time::TimeRange) -> usize {
+    let (f0, f1) = filmcraft_export::frame_span(filmcraft_captions::mcc::RATE, range);
+    usize::try_from(f1 - f0).unwrap()
+}
+
+/// A 29.97 fps drop-frame sequence starting at 01:00:00;00 (a master), with captions at `at`
+/// seconds when given.
+fn master(at: &[f64]) -> Session {
+    let mut s = Session::default();
+    s.execute("file.newSequence", json!({"name": "Master", "fps": 29.97, "width": 16, "height": 16, "video": 1, "audio": 0})).unwrap();
+    s.edit_sequence("Timing", |q, _, _| {
+        q.settings.drop_frame = true;
+        q.start_timecode = 107_892; // 01:00:00;00
+        Ok(())
+    })
+    .unwrap();
+    for (i, t) in at.iter().enumerate() {
+        s.execute("captions.add", json!({"text": format!("Caption {i}"), "seconds": t, "durationSeconds": 1.0})).unwrap();
+    }
+    s
+}
+
+/// `file.exportMedia` of frames `[in_frame, out_frame)` (29.97) as WAV with a `captionSidecar`
+/// (and `extra`); the sidecar's bytes, or the error.
+fn sidecar(s: &mut Session, dir: &std::path::Path, name: &str, (in_frame, out_frame): (i64, i64), extra: serde_json::Value) -> crate::Result<Vec<u8>> {
+    let rate = filmcraft_captions::mcc::RATE;
+    let out = dir.join(format!("{name}.wav")).to_string_lossy().to_string();
+    let mut p =
+        json!({"format": "wav", "path": out, "wait": true, "range": "custom", "startTime": rate.tick_of(in_frame).0, "endTime": rate.tick_of(out_frame).0});
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    s.execute("file.exportMedia", p)?;
+    let ext = extra["captionSidecar"].as_str().unwrap_or("mcc");
+    Ok(std::fs::read(dir.join(format!("{name}.{ext}"))).unwrap_or_default())
+}
+
+/// An export's MCC sidecar with `captionSidecarEveryFrame` has a packet on every frame it exports
+/// (upstream FilmCraft d7e1c1605, 51f263519), and the option is refused for a sidecar that is not
+/// MCC, an export that is not 29.97 fps, no sidecar at all and a value that is not true or false.
+#[test]
+fn mcc_sidecar_has_a_packet_on_every_exported_frame_on_request() {
+    let dir = crate::media_test_util::tmp_dir("mcc-sidecar");
+    let mut s = master(&[1.0]);
+    let range = (15, 90);
+    let sparse = sidecar(&mut s, &dir, "sparse", range, json!({"captionSidecar": "mcc"})).unwrap();
+    let padded = sidecar(&mut s, &dir, "padded", range, json!({"captionSidecar": "mcc", "captionSidecarEveryFrame": true})).unwrap();
+    let rate = filmcraft_captions::mcc::RATE;
+    let frames = mcc_frames(filmcraft_time::TimeRange::new(rate.tick_of(range.0), rate.tick_of(range.1 - range.0)));
+    assert!(mcc_label_frames(&sparse).len() < frames, "{} packets, {frames} frames", mcc_label_frames(&sparse).len());
+    let labels = mcc_label_frames(&padded);
+    assert!(labels.len() >= frames, "{} packets for {frames} frames", labels.len());
+    let exported: Vec<i64> = (107_892 + range.0..107_892 + range.1).collect();
+    assert_eq!(labels[..frames], exported[..], "a packet on every exported frame, each with its master time code");
+    let read = |b: &[u8]| filmcraft_captions::parse(b, filmcraft_captions::Format::Mcc).unwrap().cues.len();
+    assert_eq!((read(&sparse), read(&padded)), (1, 1), "the caption reads back from both");
+    for (name, extra, says) in [
+        ("srt", json!({"captionSidecar": "srt", "captionSidecarEveryFrame": true}), "for MCC"),
+        ("pal", json!({"captionSidecar": "mcc", "captionSidecarEveryFrame": true, "fps": 25}), "needs 29.97 fps video"),
+        ("none", json!({"captionSidecarEveryFrame": true}), "set captionSidecar to mcc"),
+        ("odd", json!({"captionSidecar": "mcc", "captionSidecarEveryFrame": "yes"}), "true or false"),
+    ] {
+        let err = sidecar(&mut s, &dir, name, range, extra).unwrap_err().to_string();
+        assert!(err.contains(says), "{name}: {err}");
+        assert!(!dir.join(format!("{name}.wav")).exists(), "{name}: refused before anything is written");
+    }
+}
+
+/// A ranged every-frame MCC sidecar of a master starting at 01:00:00;00: the packets carry the
+/// master's time codes and cover exactly the exported frames, one label after the other, and the
+/// caption keeps the time codes the sparse sidecar gives it (upstream FilmCraft f29b15245).
+#[test]
+fn every_frame_mcc_sidecar_of_a_range_pads_the_exported_frames_with_master_time_codes() {
+    let dir = crate::media_test_util::tmp_dir("mcc-sidecar");
+    let mut s = master(&[12.0]);
+    let (in_frame, out_frame) = (300, 600); // 01:00:10;00 up to 01:00:20;00
+    let sparse = sidecar(&mut s, &dir, "sparse", (in_frame, out_frame), json!({"captionSidecar": "mcc"})).unwrap();
+    let padded = sidecar(&mut s, &dir, "padded", (in_frame, out_frame), json!({"captionSidecar": "mcc", "captionSidecarEveryFrame": true})).unwrap();
+    let frames = mcc_label_frames(&padded);
+    let exported: Vec<i64> = (107_892 + in_frame..107_892 + out_frame).collect();
+    assert_eq!(frames.first(), exported.first(), "the first packet is the first exported frame's (01:00:10;00)");
+    assert!(frames.len() >= exported.len(), "{} packets for {} frames", frames.len(), exported.len());
+    assert_eq!(frames[..exported.len()], exported[..], "a packet on every exported frame, each labelled one frame after the last");
+    assert!(frames[exported.len()..].iter().all(|f| *f >= 107_892 + out_frame), "only end-of-caption packets after the last frame");
+    let read = |b: &[u8]| {
+        filmcraft_captions::parse(b, filmcraft_captions::Format::Mcc).unwrap().cues.iter().map(|c| (c.start, c.end, c.text.clone())).collect::<Vec<_>>()
+    };
+    let caption = read(&sparse);
+    assert_eq!(caption.len(), 1, "{caption:?}");
+    assert_eq!(read(&padded), caption, "padding keeps the caption's time codes");
+}
+
+/// An every-frame MCC sidecar is a continuous stream for a frame-wrapped MXF even with no
+/// captions: with no caption track and with one empty track the export writes the same MCC, one
+/// empty packet per exported frame labelled with its master time code (upstream FilmCraft
+/// 51f263519). A sparse sidecar of no captions is not written, as before.
+#[test]
+fn every_frame_mcc_sidecar_is_written_with_no_caption_track_or_an_empty_one() {
+    let dir = crate::media_test_util::tmp_dir("mcc-sidecar");
+    let (in_frame, out_frame) = (300, 600);
+    let export = |empty_track: bool| {
+        let mut s = master(&[]);
+        if empty_track {
+            s.execute("captions.newTrack", json!({})).unwrap();
+        }
+        let name = if empty_track { "empty" } else { "none" };
+        let bytes = sidecar(&mut s, &dir, name, (in_frame, out_frame), json!({"captionSidecar": "mcc", "captionSidecarEveryFrame": true})).unwrap();
+        assert!(!bytes.is_empty(), "{name}: the MCC is written");
+        if !empty_track {
+            sidecar(&mut s, &dir, "sparse-none", (in_frame, out_frame), json!({"captionSidecar": "mcc"})).unwrap();
+            assert!(!dir.join("sparse-none.mcc").exists(), "no captions, no sparse sidecar");
+        }
+        bytes
+    };
+    let (none, empty) = (export(false), export(true));
+    let exported: Vec<i64> = (107_892 + in_frame..107_892 + out_frame).collect();
+    for (name, bytes) in [("no track", &none), ("an empty track", &empty)] {
+        assert_eq!(mcc_label_frames(bytes), exported, "{name}: one packet per exported frame, master time codes");
+        assert!(filmcraft_captions::parse(bytes, filmcraft_captions::Format::Mcc).unwrap().cues.is_empty(), "{name}: no captions");
+    }
+    assert_eq!(mcc_label_frames(&none), mcc_label_frames(&empty), "an empty track makes no difference");
+}
+
+/// A caption at the In point of a ranged every-frame MCC sidecar: the file has no frames before
+/// the range to load it in, so it is painted on from about its start frame rather than shown once
+/// a load of two characters a frame is done (upstream FilmCraft e667d21e8).
+#[test]
+fn every_frame_mcc_sidecar_shows_a_caption_at_the_in_point_from_its_start() {
+    let dir = crate::media_test_util::tmp_dir("mcc-sidecar");
+    let (in_frame, out_frame) = (300, 600);
+    let mut s = master(&[]);
+    s.execute("playhead.set", json!({"frame": in_frame})).unwrap();
+    s.execute("captions.add", json!({"text": "A caption at the In point, long enough to load", "durationSeconds": 3.0})).unwrap();
+    let rate = filmcraft_captions::mcc::RATE;
+    let master_in = 107_892 + in_frame;
+    // how long a load takes: a sparse export of the whole sequence loads the caption before it
+    let whole = dir.join("whole.mcc").to_string_lossy().to_string();
+    s.execute("captions.export", json!({"path": whole})).unwrap();
+    let load = master_in - mcc_label_frames(&std::fs::read(&whole).unwrap())[0];
+    assert!(load > 8, "a long caption takes a while to load: {load} frames");
+    let padded = sidecar(&mut s, &dir, "padded", (in_frame, out_frame), json!({"captionSidecar": "mcc", "captionSidecarEveryFrame": true})).unwrap();
+    assert_eq!(mcc_label_frames(&padded)[0], master_in, "no packet before the range");
+    let cues = filmcraft_captions::parse(&padded, filmcraft_captions::Format::Mcc).unwrap().cues;
+    assert_eq!(cues.len(), 1, "{cues:?}");
+    let late = rate.frame_at(cues[0].start) - master_in;
+    assert!((0..load / 4).contains(&late), "shown {late} frames after the In point; a load takes {load}");
+}
+
+/// The export Settings carry the every-frame choice like any other setting, and a project or
+/// preset saved before it reads as off.
+#[test]
+fn caption_sidecar_every_frame_is_a_setting() {
+    let s: filmcraft_export::ExportSettings = serde_json::from_value(json!({"captionSidecar": "mcc", "captionSidecarEveryFrame": true})).unwrap();
+    assert!(s.caption_sidecar_every_frame);
+    let old: filmcraft_export::ExportSettings = serde_json::from_value(json!({"captionSidecar": "mcc"})).unwrap();
+    assert!(!old.caption_sidecar_every_frame);
+}

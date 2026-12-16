@@ -4611,3 +4611,8 @@ speech	Language	Jezik
 	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, nekomprimirano 8-bitno 4:2:2 (2vuy), 24-bit 48 kHz PCM
 	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, nekomprimirano 10-bitno 4:2:2 (v210) iz 8-bitnog SDR renderiranja, 24-bit 48 kHz PCM
 	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, nekomprimirano 24-bitno RGB (raw), 24-bit 48 kHz PCM
+	SCC closed captions (.scc)	SCC titlovi (.scc)
+	MCC closed captions (.mcc)	MCC titlovi (.mcc)
+	A Packet on Every Frame	Paket na svakom kadru
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Za SDI i MXF s omotanim kadrovima: paket na svakom kadru izvoza od 29,97 fps, ne samo na kadrovima s titlovima
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Za SDI i MXF s omotanim kadrovima: paket na svakom kadru sekvence od 29,97 fps, ne samo na kadrovima s titlovima

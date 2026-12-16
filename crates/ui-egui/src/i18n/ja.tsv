@@ -5126,3 +5126,8 @@ speech	Language	言語
 	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime、非圧縮 8-bit 4:2:2 (2vuy)、24-bit 48 kHz PCM
 	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime、8-bit SDR レンダリングからの非圧縮 10-bit 4:2:2 (v210)、24-bit 48 kHz PCM
 	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime、非圧縮 24-bit RGB (raw)、24-bit 48 kHz PCM
+	SCC closed captions (.scc)	SCC キャプション (.scc)
+	MCC closed captions (.mcc)	MCC キャプション (.mcc)
+	A Packet on Every Frame	すべてのフレームにパケット
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	SDI とフレームラップ MXF 用：キャプションのあるフレームだけでなく、29.97 fps の書き出しのすべてのフレームにパケットを書き込みます
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	SDI とフレームラップ MXF 用：キャプションのあるフレームだけでなく、29.97 fps のシーケンスのすべてのフレームにパケットを書き込みます

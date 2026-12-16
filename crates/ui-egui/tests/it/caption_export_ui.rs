@@ -289,3 +289,36 @@ fn caption_export_writes_the_caption_track_chosen_in_the_dialog() {
     assert!(read("missing.vtt").contains("Hello captions"), "{}", d.status());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// MCC offers A Packet on Every Frame (`captions.export everyFrame`, upstream FilmCraft
+/// d7e1c1605): ticked, the file has a packet on every 29.97 frame to the sequence's end; the row is
+/// shown for MCC only.
+#[test]
+fn caption_export_dialog_writes_an_mcc_packet_on_every_frame() {
+    let dir = tmp("every-frame");
+    let mut s = Session::default();
+    s.execute("file.newSequence", json!({"name": "Main Edit", "fps": 29.97, "audio": 1, "video": 1})).unwrap();
+    s.execute("captions.add", json!({"text": "Hello captions", "seconds": 1.0})).unwrap();
+    let mut d = Driver::new(s, dir.clone());
+    let packets = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap().lines().filter(|l| l.contains('\t')).count();
+    d.ok("ui.menu.invoke", json!({"id": "captions.export", "params": {"format": "srt"}}));
+    d.frames(3);
+    assert!(d.ids("captionExport.everyFrame").is_empty(), "SubRip has no packets");
+    d.ok("ui.click", json!({"id": "captionExport.cancel"}));
+    d.frames(3);
+    for (name, every) in [("sparse", false), ("every", true)] {
+        *d.typed.lock().unwrap() = Some(name.into());
+        d.ok("ui.menu.invoke", json!({"id": "captions.export", "params": {"format": "mcc"}}));
+        d.frames(3);
+        assert_eq!(d.ids("captionExport.everyFrame"), ["captionExport.everyFrame"]);
+        if every {
+            d.ok("ui.click", json!({"id": "captionExport.everyFrame"}));
+            d.frames(3);
+        }
+        d.ok("ui.click", json!({"id": "captionExport.ok"}));
+        d.frames(4);
+    }
+    let (sparse, every) = (packets("sparse.mcc"), packets("every.mcc"));
+    assert!(every > sparse * 2 && every >= 30, "{sparse} packets, then {every} on every frame: {}", d.status());
+    let _ = std::fs::remove_dir_all(dir);
+}

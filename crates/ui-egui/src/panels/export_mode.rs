@@ -669,12 +669,31 @@ fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             }
             if let Some(kind) = s.caption_sidecar.clone() {
                 row(ui, &t, tl!("File Format"), |ui| {
-                    let formats = [tl!("SubRip Subtitle (.srt)"), tl!("WebVTT (.vtt)")];
-                    let cur = if kind == "vtt" { formats[1] } else { formats[0] };
-                    if let Some(i) = combo(ui, &mut reg, "export.captions.format", cur, &opts(&formats), 220.0) {
-                        s.caption_sidecar = Some(if i == 0 { "srt" } else { "vtt" }.into());
+                    // the broadcast formats too: SCC and MCC carry the master's time codes
+                    let formats = autocut::sidecar_formats();
+                    let labels: Vec<&str> = formats.iter().map(|(_, l)| *l).collect();
+                    let cur = formats.iter().find(|(k, _)| *k == kind).map_or(labels[0], |(_, l)| *l);
+                    if let Some(i) = combo(ui, &mut reg, "export.captions.format", cur, &opts(&labels), 220.0)
+                        && let Some((k, _)) = formats.get(i)
+                    {
+                        s.caption_sidecar = Some((*k).into());
                     }
                 });
+                // MCC for SDI and frame-wrapped MXF: a packet on every exported frame (upstream
+                // FilmCraft d7e1c1605); the engine refuses it for an export that is not 29.97 fps
+                if kind == "mcc" {
+                    row(ui, &t, "", |ui| {
+                        let label = tl!("A Packet on Every Frame");
+                        let r = ui.checkbox(&mut s.caption_sidecar_every_frame, label).on_hover_text(tl!(
+                            "For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions"
+                        ));
+                        reg.add("export.captions.everyFrame", r.rect, label);
+                    });
+                }
+            }
+            // the option is for an MCC sidecar: another choice takes it away
+            if s.caption_sidecar.as_deref() != Some("mcc") {
+                s.caption_sidecar_every_frame = false;
             }
         }
         if section(ui, &mut reg, &mut ex.open_sections, "effects", tl!("Effects"), &t) {

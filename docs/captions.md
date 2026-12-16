@@ -64,6 +64,23 @@ captions and a one-frame minimum. Sync-locked caption tracks follow insert, extr
 edits on the media tracks (a caption across an insert point is split). `Add Edit to All Tracks` (⇧⌘K)
 also splits captions.
 
+An MCC file has a packet only on the frames with caption data unless one on every frame is asked
+for, as SDI and frame-wrapped MXF (SMPTE 436M) carry them. File ▸ Export ▸ Captions… has **A
+Packet on Every Frame** for MCC (`captions.export` `everyFrame`). An export's caption sidecar
+(Export ▸ Captions ▸ Create Sidecar File, now also in SCC or MCC) has it too, for MCC:
+`file.exportMedia` `"captionSidecar": "mcc", "captionSidecarEveryFrame": true`. Such a sidecar has
+one packet on every frame the export writes, each labelled with its master time code (from the
+sequence's start timecode). It is written even when the sequence has no captions or no caption
+track (empty packets only). The option is refused without `"captionSidecar": "mcc"`, for an
+export that is not 29.97 fps (MCC is written at 29.97 fps) and past the 24 hours an MCC time code
+counts; `captions.export` warns instead. On the desktop the file is written as it is made, not
+held in memory; in the browser it is built in memory. A ranged sidecar pads only the exported
+frames: it starts at the first exported frame, and after the last one it has at most the clear of
+a caption still on screen there. So a caption that starts at the first exported frame, or less
+than its loading time after it, has no frames before it to load in (CEA-608 loads two characters
+a frame). It is then painted on from its start frame instead, so its text shows a few frames after
+that frame rather than up to about a second late (upstream FilmCraft #4024).
+
 ## Timeline and Text panel
 
 - Caption rows: header with `C1…` badge, lock, output eye, name and format; caption blocks in

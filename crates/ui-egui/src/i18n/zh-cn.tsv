@@ -4768,3 +4768,8 @@ speech	Language	语言
 	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime，未压缩 8 位 4:2:2（2vuy），24 位 48 kHz PCM
 	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime，由 8 位 SDR 渲染生成的未压缩 10 位 4:2:2（v210），24 位 48 kHz PCM
 	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime，未压缩 24 位 RGB（raw），24 位 48 kHz PCM
+	SCC closed captions (.scc)	SCC 字幕（.scc）
+	MCC closed captions (.mcc)	MCC 字幕（.mcc）
+	A Packet on Every Frame	每帧一个数据包
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	用于 SDI 和按帧封装的 MXF：在 29.97 fps 导出的每一帧都写入数据包，而不只是有字幕的帧
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	用于 SDI 和按帧封装的 MXF：在 29.97 fps 序列的每一帧都写入数据包，而不只是有字幕的帧

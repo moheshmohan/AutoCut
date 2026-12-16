@@ -346,6 +346,9 @@ pub fn settings_from_params(s: &Session, p: &Value, cmd: &str) -> Result<(Option
     if let Some(v) = str_p(p, "captionSidecar") {
         settings.caption_sidecar = (!v.is_empty() && v != "none").then(|| v.to_ascii_lowercase());
     }
+    if let Some(v) = p.get("captionSidecarEveryFrame").filter(|v| !v.is_null()) {
+        settings.caption_sidecar_every_frame = v.as_bool().ok_or_else(|| bad(cmd, "captionSidecarEveryFrame must be true or false"))?;
+    }
     if let Some(v) = f64_p(p, "loudnessLufs") {
         settings.effects.loudness.enabled = true;
         settings.effects.loudness.target_lufs = v;
@@ -526,25 +529,56 @@ pub(crate) fn output_path(s: &Session, p: &Value, seq: ItemId, settings: &Export
 
 /// Write the caption sidecar (`settings.caption_sidecar`) next to `path` for `range` of `seq`.
 fn write_sidecar(s: &Session, project: &Project, seq: ItemId, settings: &ExportSettings) -> Result<Option<String>> {
-    let Some(kind) = settings.caption_sidecar.as_deref() else { return Ok(None) };
+    const CMD: &str = "file.exportMedia";
+    let Some(kind) = settings.caption_sidecar.as_deref() else {
+        if settings.caption_sidecar_every_frame {
+            return Err(bad(CMD, "captionSidecarEveryFrame pads an MCC sidecar: set captionSidecar to mcc"));
+        }
+        return Ok(None);
+    };
     let q = project.sequence(seq).ok_or(EngineError::NoSequence)?;
-    let Some(track) = q.caption_tracks.first() else { return Ok(None) };
-    let format = filmcraft_captions::Format::from_name(kind).ok_or_else(|| bad("export", format!("caption sidecar `{kind}`: srt | vtt")))?;
+    // a packet on every frame is asked for a continuous stream (SDI, frame-wrapped MXF), so that
+    // MCC is written with or without a caption track (empty packets only, then); a sparse
+    // sidecar needs captions (upstream FilmCraft 51f263519)
+    let track = q.caption_tracks.first();
+    if track.is_none() && !settings.caption_sidecar_every_frame {
+        return Ok(None);
+    }
+    let format = filmcraft_captions::Format::from_name(kind)
+        .ok_or_else(|| bad(CMD, format!("caption sidecar `{kind}`: srt | vtt | scc | mcc | stl | ttml | dfxp | ass")))?;
     let range = filmcraft_export::export_range(project, seq, settings).map_err(|e| EngineError::Other(e.to_string()))?;
-    let mut doc = filmcraft_captions::document_from_track(track, range.start);
+    let mut opts = filmcraft_captions::WriteOptions { drop_frame: q.settings.drop_frame, rate: Some(q.settings.frame_rate), ..Default::default() };
+    // cues count from the export's start; SCC / MCC time codes from the timecode of its first frame
+    let first = q.settings.frame_rate.frame_at(range.start).saturating_add(q.start_timecode);
+    let mut start_timecode = filmcraft_captions::label_time(first, q.settings.frame_rate, q.settings.drop_frame);
+    let mut offset = range.start;
+    if settings.caption_sidecar_every_frame {
+        // one packet per frame the export writes, at the rate it writes them (MCC's 29.97 fps,
+        // which the export must be too), from its first frame `f0`: the range may start inside a
+        // frame, so count the frames written, not the range's length (upstream FilmCraft
+        // d7e1c1605, f29b15245). The writer pads from the document's time zero, so the cues count
+        // from that frame, which is labelled with its master time code.
+        let rate = settings.resolve(q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.sample_rate).rate;
+        let (f0, f1) = filmcraft_export::frame_span(rate, range);
+        let span = rate.tick_of(f1.saturating_sub(f0));
+        opts.every_frame_until = Some(crate::captions::every_frame_until(CMD, "captionSidecarEveryFrame", format, rate, span)?);
+        offset = rate.tick_of(f0);
+        let mcc = filmcraft_captions::mcc::RATE;
+        let master = filmcraft_captions::label_time(q.start_timecode, q.settings.frame_rate, q.settings.drop_frame);
+        let frames = filmcraft_captions::label_frame(master, mcc, opts.drop_frame).saturating_add(mcc.frame_at(offset));
+        start_timecode = filmcraft_captions::label_time(frames, mcc, opts.drop_frame);
+    }
+    let mut doc = track.map_or_else(filmcraft_captions::Document::default, |track| filmcraft_captions::document_from_track(track, offset));
+    let end = range.end() - offset;
     doc.cues.retain_mut(|cue| {
-        cue.end = cue.end.min(range.duration);
+        cue.end = cue.end.min(end);
         cue.start < cue.end
     });
-    // SCC / MCC time codes count from the timecode of the range's first frame
-    let first = q.settings.frame_rate.frame_at(range.start).saturating_add(q.start_timecode);
-    doc.start_timecode = filmcraft_captions::label_time(first, q.settings.frame_rate, q.settings.drop_frame);
-    let opts = filmcraft_captions::WriteOptions { drop_frame: q.settings.drop_frame, rate: Some(q.settings.frame_rate), ..Default::default() };
-    let bytes = filmcraft_captions::write(&doc, format, opts);
+    doc.start_timecode = start_timecode;
     let ext = if format == filmcraft_captions::Format::WebVtt { "vtt" } else { kind };
     let path = format!("{}.{ext}", settings.path.rsplit_once('.').map_or(settings.path.as_str(), |x| x.0));
-    crate::output_safety::protect(s, project, &path, "file.exportMedia")?;
-    s.services.write_file(&path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    crate::output_safety::protect(s, project, &path, CMD)?;
+    crate::captions::write_streamed(s, &path, &doc, format, opts).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     Ok(Some(path))
 }
 

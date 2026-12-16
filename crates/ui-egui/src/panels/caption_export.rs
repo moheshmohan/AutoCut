@@ -11,9 +11,13 @@
 //! first), so the file is the track chosen and not always the top one (#4060). With a `path` the
 //! command runs directly (agents).
 //!
+//! With MCC chosen, A Packet on Every Frame (`everyFrame`, for SDI and frame-wrapped MXF) writes a
+//! packet on every frame to the sequence's end, not only on the frames with captions.
+//!
 //! Automation ids: `captionExport.format`, `captionExport.format.option.<ext>` (`srt`, `vtt`, `scc`,
-//! `mcc`, `stl`, `ttml`, `dfxp`), `captionExport.track`, `captionExport.track.option.<n>` (the
-//! track's 1-based position, as in `C<n>`), `captionExport.ok`, `captionExport.cancel`.
+//! `mcc`, `stl`, `ttml`, `dfxp`), `captionExport.everyFrame` (shown for MCC), `captionExport.track`,
+//! `captionExport.track.option.<n>` (the track's 1-based position, as in `C<n>`), `captionExport.ok`,
+//! `captionExport.cancel`.
 
 use crate::widgets::CenteredDialog as _;
 use filmcraft_captions::Format;
@@ -57,6 +61,21 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
             });
             elems.push(("captionExport.format".into(), r.response.rect, d.format.name().into()));
             ui.end_row();
+            // MCC for SDI and frame-wrapped MXF: a packet on every frame, not only on the frames
+            // with captions (`captions.export everyFrame`, upstream FilmCraft d7e1c1605)
+            if d.format == Format::Mcc {
+                let label = tl!("A Packet on Every Frame");
+                let mut on = d.params.get("everyFrame").and_then(Value::as_bool).unwrap_or(false);
+                ui.label("");
+                let r = ui
+                    .checkbox(&mut on, label)
+                    .on_hover_text(tl!("For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions"));
+                elems.push(("captionExport.everyFrame".into(), r.rect, label.into()));
+                if r.changed() {
+                    d.params.insert("everyFrame".into(), json!(on));
+                }
+                ui.end_row();
+            }
             let tracks: Vec<(u64, String)> =
                 app.session.active_sequence().map_or_else(Vec::new, |q| q.caption_tracks.iter().map(|t| (t.id.0, t.name.clone())).collect());
             if tracks.len() > 1 {
@@ -133,6 +152,10 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     }
                 }
                 app.ui.caption_export_format = Some(format.extension().to_string());
+                if format != Format::Mcc {
+                    // asked for MCC, and the typed name chose another format
+                    p.remove("everyFrame");
+                }
                 p.insert("format".into(), json!(format.extension()));
                 p.insert("path".into(), json!(path));
                 match app.session.execute("captions.export", Value::Object(p)) {

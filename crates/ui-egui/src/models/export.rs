@@ -967,6 +967,18 @@ pub fn set_caption_mode(s: &mut ExportSettings, i: usize) {
     s.embed_captions = i == 3;
 }
 
+/// Captions ▸ File Format of a sidecar (`export.captions.format.option.<i>`): the `captionSidecar`
+/// value and its label. SubRip and WebVTT keep the first places; SCC and MCC (the time-coded
+/// broadcast formats, MCC also with a packet on every frame) follow.
+pub fn sidecar_formats() -> [(&'static str, &'static str); 4] {
+    [
+        ("srt", tl!("SubRip Subtitle (.srt)")),
+        ("vtt", tl!("WebVTT (.vtt)")),
+        ("scc", tl!("SCC closed captions (.scc)")),
+        ("mcc", tl!("MCC closed captions (.mcc)")),
+    ]
+}
+
 /// A format that cannot carry embedded captions takes the choice away.
 pub fn keep_embedding_possible(s: &mut ExportSettings) {
     if !can_embed(s.format) {

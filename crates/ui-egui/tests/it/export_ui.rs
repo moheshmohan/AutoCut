@@ -669,6 +669,43 @@ fn captions_can_be_embedded_in_h26x_exports() {
     assert!(d.has("export.captions.mode.option.2") && !d.has("export.captions.mode.option.3"));
 }
 
+/// Uncompressed QuickTime shows its Pixel Format (upstream FilmCraft #1827), and a caption sidecar
+/// can be SCC or MCC, MCC with A Packet on Every Frame (upstream FilmCraft d7e1c1605), which goes
+/// when another sidecar format is chosen.
+#[test]
+fn uncompressed_pixel_format_and_an_every_frame_mcc_sidecar() {
+    use filmcraft_engine::export::{Format, UncompressedPixelFormat};
+    let mut d = Driver::new("uncompressed-mcc");
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.frames(4);
+    d.app().ui.export.settings.format = Format::Uncompressed;
+    d.frames(3);
+    if !d.has("export.video.uncompressedPixelFormat") {
+        d.click("export.section.video");
+    }
+    d.click("export.video.uncompressedPixelFormat");
+    d.click("export.video.uncompressedPixelFormat.option.1");
+    assert_eq!(d.app().ui.export.settings.uncompressed_pixel_format, UncompressedPixelFormat::V210);
+    let label = d.ok("ui.elements", json!({"prefix": "export.video.uncompressedPixelFormat"}))[0]["label"].as_str().unwrap().to_string();
+    assert_eq!(label, "v210 10-bit 4:2:2");
+
+    if !d.has("export.captions.mode") {
+        d.click("export.section.captions");
+    }
+    d.click("export.captions.mode");
+    d.click("export.captions.mode.option.2");
+    assert!(!d.has("export.captions.everyFrame"), "SubRip has no packets");
+    d.click("export.captions.format");
+    d.click("export.captions.format.option.3");
+    assert_eq!(d.app().ui.export.settings.caption_sidecar.as_deref(), Some("mcc"));
+    d.click("export.captions.everyFrame");
+    assert!(d.app().ui.export.settings.caption_sidecar_every_frame);
+    d.click("export.captions.format");
+    d.click("export.captions.format.option.2");
+    let s = &d.app().ui.export.settings;
+    assert_eq!((s.caption_sidecar.as_deref(), s.caption_sidecar_every_frame), (Some("scc"), false), "the option is MCC's");
+}
+
 /// AutoCut: Quick Export names the file after the sequence as it is written: a Malayalam name
 /// keeps its vowel signs, virama and joiners (upstream's cleaner made them `_`), an English one its
 /// apostrophe; the file is written under that name. A hostile name is still one safe component.

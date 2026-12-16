@@ -4640,3 +4640,8 @@ speech	Language	Langue
 	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, 4:2:2 8 bits non compressé (2vuy), PCM 24 bits 48 kHz
 	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, 4:2:2 10 bits non compressé (v210) issu d'un rendu SDR 8 bits, PCM 24 bits 48 kHz
 	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, RGB 24 bits non compressé (raw), PCM 24 bits 48 kHz
+	SCC closed captions (.scc)	Sous-titres SCC (.scc)
+	MCC closed captions (.mcc)	Sous-titres MCC (.mcc)
+	A Packet on Every Frame	Un paquet sur chaque image
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Pour le SDI et le MXF encapsulé par image : un paquet sur chaque image d'un export à 29,97 i/s, pas seulement sur les images avec sous-titres
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Pour le SDI et le MXF encapsulé par image : un paquet sur chaque image d'une séquence à 29,97 i/s, pas seulement sur les images avec sous-titres

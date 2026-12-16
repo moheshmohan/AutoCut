@@ -4617,3 +4617,8 @@ speech	Language	Bahasa
 	QuickTime, uncompressed 8-bit 4:2:2 (2vuy), 24-bit 48 kHz PCM	QuickTime, 4:2:2 8-bit tanpa kompresi (2vuy), PCM 24-bit 48 kHz
 	QuickTime, uncompressed 10-bit 4:2:2 (v210) from an 8-bit SDR render, 24-bit 48 kHz PCM	QuickTime, 4:2:2 10-bit tanpa kompresi (v210) dari render SDR 8-bit, PCM 24-bit 48 kHz
 	QuickTime, uncompressed 24-bit RGB (raw), 24-bit 48 kHz PCM	QuickTime, RGB 24-bit tanpa kompresi (raw), PCM 24-bit 48 kHz
+	SCC closed captions (.scc)	Teks SCC (.scc)
+	MCC closed captions (.mcc)	Teks MCC (.mcc)
+	A Packet on Every Frame	Satu paket di setiap frame
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps export, not only on the frames with captions	Untuk SDI dan MXF terbungkus per frame: satu paket di setiap frame ekspor 29,97 fps, tidak hanya pada frame yang berteks
+	For SDI and frame-wrapped MXF: a packet on every frame of a 29.97 fps sequence, not only on the frames with captions	Untuk SDI dan MXF terbungkus per frame: satu paket di setiap frame sequence 29,97 fps, tidak hanya pada frame yang berteks
