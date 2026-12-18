@@ -238,3 +238,29 @@ Two lanes translated `Rotation` differently in `uk.tsv`; "Поворот" was ke
   - On Windows, Ctrl+Alt+M clears the selected marker.
 - **Untested here:** the GPU internal-error fix was verified upstream on DX12 only; its test skips on
   Metal.
+
+## The held items, ported 2026-12-18
+
+The channel dub was paused (its automation set to paused) while these were ported, then resumed. The
+dub renders with its own CLI build, so these changes reach it only when that build is remade.
+
+| Id | Upstream | What |
+|---|---|---|
+| AV522 | `f9acbec3d`, `671bac8ce`, `bd34d1593`, `1d49e7488`, `3ff6c87b7`, `81893f456` (P34) | The Hard Limiter's Look-Ahead Time is honoured (AutoCut had a fixed 5 ms). The delay line is always the longest look-ahead, 30 ms, so the reported latency is fixed and the hosts subtract it |
+| AV523 | `d03053ee3`, `410ee6af8` | The whole Input Boost (−30…+30 dB) and Maximum Amplitude (−30…0 dB) ranges; a negative boost attenuates |
+| AV524 | `b3a658abb`, `640251e61`, `e2a08950d` | Link Channels, with a gain ramp when it is switched during playback; older limiters get `link: true` when loaded (no schema step) |
+| AV527 | `c0a3cacb8`, `c97bdf22a` (the `dub.rs` site) | A dub pack whose thread can't start fails, and no longer blocks every later pack |
+
+Unused: AV525, AV526, AV528, AV529.
+
+What changes:
+- **Sync:** a click lands on its sample with the limiter on a clip, track, submix or the Mix, at 0, 5, 7
+  and 30 ms look-ahead, and through an export.
+- **Limiters AutoCut builds in code** (the dub mix, voice effects, Enhance Voice, the export loudness pass)
+  keep the 5 ms look-ahead. The dub's final mix is the same to 1e-6 (−14.6157 LUFS, −1.5000 dBTP).
+  Enhance Voice reports 25 ms more latency, compensated like the rest.
+- **Project Hard Limiters** honour their saved 7 ms: about 0.03 LU quieter, peaks unchanged. That covers
+  narration chains, music beds, the Mix, `audio.normalizeLoudness` and trailer music. The dub measures
+  through them, so its loudness target may move by a few hundredths of a dB.
+- **Ranges:** a music bed levelled under −35 LUFS, and `normalizeLoudness` with a true peak under about
+  −23.7 dBTP, now reach their target instead of stopping at −24 dB.
