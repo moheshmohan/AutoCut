@@ -345,12 +345,23 @@ mod tests {
             c.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
             let mut got = Vec::new();
             let mut buf = [0u8; 4096];
-            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+            // the whole request, its head and the body its Content-Length gives: answering and
+            // closing sooner can meet a client still writing its body, which then fails with a
+            // broken pipe (seen once in a full gate, 2026-12-18)
+            let mut whole = None;
+            while whole.is_none_or(|w| got.len() < w) {
                 let n = c.read(&mut buf).unwrap_or(0);
                 if n == 0 {
                     break;
                 }
                 got.extend_from_slice(&buf[..n]);
+                if whole.is_none()
+                    && let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    let head = String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+                    let length = head.lines().find_map(|l| l.strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+                    whole = Some(end + 4 + length.unwrap_or(0));
+                }
             }
             let _ = c.write_all(&answer);
             got
