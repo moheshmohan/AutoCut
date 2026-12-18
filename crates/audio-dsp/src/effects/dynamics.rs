@@ -251,7 +251,8 @@ impl AudioEffect for Gate {
 /// delay line is always the longest look-ahead, so the latency does not change with the
 /// parameter. A final clip at the ceiling guarantees the sample peak never exceeds it.
 ///
-/// Detection is linked: the loudest channel drives one common gain.
+/// With `link` on (the default) the loudest channel drives one common gain; off, each channel
+/// has its own gain envelope.
 pub struct Limiter {
     pv: ParamValues,
     sr: f32,
@@ -267,8 +268,12 @@ pub struct Limiter {
     /// Per-channel delay line (ring), length `look + det_delay + 1`.
     delay: Vec<Vec<f32>>,
     wpos: usize,
-    /// The gain envelope.
-    gain: LimiterGain,
+    /// One gain envelope per channel.
+    gains: Vec<LimiterGain>,
+    /// Per-channel detector peaks, then their gain envelopes for the current sample.
+    levels: Vec<f32>,
+    /// 1 linked, 0 per channel; ramps when Link Channels changes while audio plays.
+    link_mix: Smoothed,
     /// After the ramp shortens: the longer windows the sliding minimum keeps, each until the
     /// requests made with it have aged out (window, until sample), so a request already in it
     /// stays until its peak has left the delay line.
@@ -277,7 +282,7 @@ pub struct Limiter {
     gr_meter: f32,
 }
 
-/// The gain envelope: look-ahead ramp, sliding minimum, release and moving average.
+/// One gain envelope. Linked channels feed the same peak into each envelope.
 struct LimiterGain {
     /// Gain requests wait here for `look + 1 - ramp` samples, so the ramp starts `ramp` samples
     /// before the peak leaves the delay line, whatever the look-ahead (empty at the longest).
@@ -395,6 +400,7 @@ impl Limiter {
         ParamSpec::log("release", "Release", 1.0, 1000.0, 60.0, Unit::Milliseconds),
         ParamSpec::new("lookahead", "Look-Ahead", 0.0, Self::MAX_LOOKAHEAD_MS, 5.0, Unit::Milliseconds),
         ParamSpec::toggle("true_peak", "True Peak", true),
+        ParamSpec::toggle("link", "Link Channels", true),
     ];
     /// The longest look-ahead, and the delay the limiter always imposes: latency never depends on
     /// a parameter (the mixer compensates it once), so `lookahead` changes only how long before a
@@ -421,7 +427,9 @@ impl Limiter {
             interp: vec![Interpolator::default(); channels],
             delay: vec![vec![0.0; dlen]; channels],
             wpos: 0,
-            gain: LimiterGain::new(look),
+            gains: (0..channels).map(|_| LimiterGain::new(look)).collect(),
+            levels: vec![0.0; channels],
+            link_mix: Smoothed::with_ms(1.0, sample_rate, 5.0),
             holds: Vec::with_capacity(4),
             t: 0,
             gr_meter: 0.0,
@@ -442,9 +450,9 @@ impl Limiter {
         ((self.pv.v("lookahead") * 0.001 * self.sr).round() as usize).saturating_add(1).clamp(1, self.look + 1)
     }
 
-    /// The ramp in use now.
+    /// The ramp in use now (every envelope has the same).
     fn current_ramp(&self) -> usize {
-        self.gain.box_ring.len()
+        self.gains.first().map_or(self.look + 1, |g| g.box_ring.len())
     }
 
     fn apply_params(&mut self, snap: bool) {
@@ -452,6 +460,10 @@ impl Limiter {
         self.ceiling = db_to_gain(self.pv.v("ceiling"));
         self.rel = coef(self.pv.v("release"), self.sr);
         self.true_peak = self.pv.on("true_peak");
+        self.link_mix.set(if self.pv.on("link") { 1.0 } else { 0.0 });
+        if snap || self.t == 0 {
+            self.link_mix.snap();
+        }
         // The moving average is as long as the look-ahead, and gain requests wait for the rest
         // of the delay line first (`LimiterGain::resize`). The sliding minimum keeps its entries
         // for the longer window until they have all come out.
@@ -468,7 +480,9 @@ impl Limiter {
                 self.holds.retain(|&(w, u)| u > t && !(w <= old && u <= until));
                 self.holds.push((old, until));
             }
-            self.gain.resize(self.look, ramp, self.t);
+            for gain in &mut self.gains {
+                gain.resize(self.look, ramp, self.t);
+            }
         }
         if snap {
             self.in_gain.snap();
@@ -488,20 +502,22 @@ impl AudioEffect for Limiter {
     }
     fn reset(&mut self) {
         self.in_gain.snap();
+        self.link_mix.snap();
         self.interp.iter_mut().for_each(Interpolator::reset);
         self.delay.iter_mut().for_each(|d| d.iter_mut().for_each(|v| *v = 0.0));
         self.wpos = 0;
-        self.gain.reset();
+        self.gains.iter_mut().for_each(LimiterGain::reset);
         self.holds.clear();
         self.t = 0;
         self.gr_meter = 0.0;
     }
     fn process(&mut self, channels: &mut [&mut [f32]]) {
         let n = block_len(channels);
-        let nch = channels.len().min(self.delay.len());
+        let nch = channels.len().min(self.delay.len()).min(self.gains.len()).min(self.levels.len());
         let Some(dlen) = self.delay.first().map(Vec::len).filter(|&l| l > 0) else { return };
         // the ramp: a request is held this long, and the moving average is this long
         let window = self.current_ramp() as u64;
+        let linked = self.pv.on("link");
         let mut last_g = None;
         for i in 0..n {
             let g_in = self.in_gain.tick();
@@ -514,16 +530,26 @@ impl AudioEffect for Limiter {
                 self.delay[ch][self.wpos] = x;
                 let aligned = self.delay[ch][det_pos].abs();
                 let tp = if self.true_peak { self.interp[ch].push_peak(&self.bank, x) } else { 0.0 };
-                det = det.max(aligned.max(tp));
+                self.levels[ch] = aligned.max(tp);
+                det = det.max(self.levels[ch]);
             }
-            let g = self.gain.tick(det, self.ceiling, self.rel, self.t, held);
+            // Keep pending reductions across mode changes: every envelope runs, linked or not.
+            // Blend toward the most restrictive gain so a running switch never raises a channel
+            // above its own envelope.
+            let mut reduction = 1.0_f32;
+            for (level, gain) in self.levels[..nch].iter_mut().zip(&mut self.gains) {
+                *level = gain.tick(if linked { det } else { *level }, self.ceiling, self.rel, self.t, held);
+                reduction = reduction.min(*level);
+            }
+            let mix = self.link_mix.tick();
             for ch in 0..nch {
+                let g = if mix == 1.0 { reduction } else { self.levels[ch] + mix * (reduction - self.levels[ch]) };
                 let y = self.delay[ch][out_pos] * g;
                 channels[ch][i] = y.clamp(-self.ceiling, self.ceiling);
             }
             self.wpos = (self.wpos + 1) % dlen;
             self.t += 1;
-            last_g = Some(g);
+            last_g = Some(reduction);
         }
         if let Some(g) = last_g {
             self.gr_meter = lin_db(g);
@@ -538,6 +564,59 @@ mod tests {
     use crate::testutil::*;
 
     const SR: f32 = 48000.0;
+
+    #[test]
+    fn relinking_a_running_limiter_ramps_the_quieter_channel() {
+        let mut fx = Limiter::new(SR, 2);
+        assert!(fx.set_param("true_peak", 0.0));
+        assert!(fx.set_param("link", 0.0));
+        fx.reset();
+        let n = fx.latency() * 2;
+        let (mut left, mut right) = (vec![2.0; n], vec![0.1; n]);
+        fx.process(&mut [&mut left, &mut right]);
+        let before = right[n - 1];
+        assert_eq!(before, 0.1);
+
+        assert!(fx.set_param("link", 1.0));
+        left.fill(2.0);
+        right.fill(0.1);
+        fx.process(&mut [&mut left, &mut right]);
+        let after = right[n - 1];
+        assert!(after < before);
+        assert!((after / 0.1 - left[n - 1] / 2.0).abs() < 1e-5);
+        assert!(left.iter().all(|&v| v <= fx.ceiling));
+        let jump = (before - after) / 10.0;
+        assert!((right[0] - before).abs() < jump);
+        assert!(right.windows(2).all(|w| (w[1] - w[0]).abs() < jump));
+    }
+
+    #[test]
+    fn unlinked_limiter_matches_two_mono_limiters_without_moving_the_peak() {
+        for rate in [44100.0, 96000.0] {
+            let mut fx = Limiter::new(rate, 2);
+            let latency = fx.latency();
+            let mut left = vec![0.0; latency * 4];
+            let right = vec![0.05; left.len()];
+            left[latency] = 2.0;
+            let peak = 2 * latency;
+            let (mut l, mut r) = (left.clone(), right.clone());
+            fx.process(&mut [&mut l, &mut r]);
+            assert!(r[peak] < right[peak] * 0.6);
+            assert!((l[peak] / 2.0 - r[peak] / 0.05).abs() < 1e-5);
+
+            assert!(fx.set_param("link", 0.0));
+            fx.reset();
+            assert_eq!(fx.latency(), latency);
+            let (mut l, mut r) = (left.clone(), right.clone());
+            for (a, b) in l.chunks_mut(79).zip(r.chunks_mut(79)) {
+                fx.process(&mut [a, b]);
+            }
+            for (mut input, output) in [(left, l), (right, r)] {
+                Limiter::new(rate, 1).process(&mut [&mut input]);
+                assert_eq!(output, input);
+            }
+        }
+    }
 
     #[test]
     fn db_to_gain_matches_powf() {

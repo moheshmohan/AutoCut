@@ -129,7 +129,7 @@ id, name, range, default, `Unit`, log-scale hint and choice labels so UIs can be
 | `simple_eq` | low shelf, mid peak, high shelf |
 | `compressor` | peak/RMS detector, soft knee, attack/release, make-up; stereo-linked |
 | `gate` | downward expander / gate with range and hold |
-| `limiter` | 0–30 ms look-ahead (default 5 ms; the Hard Limiter effect's default is 7 ms) over a fixed 30 ms delay line, so the latency it reports never changes with the setting; true-peak-aware, ceiling guaranteed; input boost and ceiling −30…+30 / −30…0 dB |
+| `limiter` | 0–30 ms look-ahead (default 5 ms; the Hard Limiter effect's default is 7 ms) over a fixed 30 ms delay line, so the latency it reports never changes with the setting; true-peak-aware, ceiling guaranteed; Link Channels on (one gain) or off (a gain per channel); input boost and ceiling −30…+30 / −30…0 dB |
 | `delay` | feedback delay, ms or tempo-synced divisions, mix |
 | `reverb` | 8×8 Householder FDN, pre-delay, RT60 decay, HF damping, size, mix |
 | `amplify`, `channel_volume`, `balance` | gain, per-channel gain, balance / constant-power pan |

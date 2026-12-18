@@ -355,7 +355,7 @@ fn latency_compensation_aligns_paths() {
 }
 
 /// AV522: the Hard Limiter's delay line grew from 5 to 30 ms (#905); wherever it sits (on the
-/// clip, the track, a submix or the Mix) and at any Look-Ahead Time,
+/// clip, the track, a submix or the Mix), at any Look-Ahead Time and with Link Channels on or off,
 /// a click at timeline sample 10,000 still comes out at sample 10,000. Under the ceiling the
 /// output is the dry mix sample for sample; over it, the limited click keeps its sample.
 #[test]
@@ -365,30 +365,33 @@ fn a_click_through_the_hard_limiter_lands_on_its_sample_wherever_it_sits() {
     assert_eq!(loudest(&dry).0 + 9_000, 10_000);
     for place in ["clip", "track", "submix", "mix"] {
         for lookahead in [0.0, 5.0, 7.0, 30.0] {
-            for max in [0.0, -24.0] {
-                let mut r = Rig::new(&[impulse]);
-                let mut lim = filmcraft_project::find_effect("hard_limiter").unwrap().instance();
-                lim.param_mut("max").unwrap().value = ParamValue::Float(max);
-                lim.param_mut("lookahead").unwrap().value = ParamValue::Float(lookahead);
-                match place {
-                    "clip" => r.track(0).items[0].effects.push(lim),
-                    "track" => r.track(0).effects.push(lim),
-                    "submix" => {
-                        let bus = r.add_submix("Bus");
-                        r.submix(bus).effects.push(lim);
-                        r.track(0).mixer.output = Some(bus);
+            for link in [true, false] {
+                for max in [0.0, -24.0] {
+                    let mut r = Rig::new(&[impulse]);
+                    let mut lim = filmcraft_project::find_effect("hard_limiter").unwrap().instance();
+                    lim.param_mut("max").unwrap().value = ParamValue::Float(max);
+                    lim.param_mut("lookahead").unwrap().value = ParamValue::Float(lookahead);
+                    lim.param_mut("link").unwrap().value = ParamValue::Bool(link);
+                    match place {
+                        "clip" => r.track(0).items[0].effects.push(lim),
+                        "track" => r.track(0).effects.push(lim),
+                        "submix" => {
+                            let bus = r.add_submix("Bus");
+                            r.submix(bus).effects.push(lim);
+                            r.track(0).mixer.output = Some(bus);
+                        }
+                        _ => r.p.sequence_mut(r.seq).unwrap().master_effects.push(lim),
                     }
-                    _ => r.p.sequence_mut(r.seq).unwrap().master_effects.push(lim),
-                }
-                let [l, _] = r.mix(9_000, 2_000);
-                let what = format!("{place}, look-ahead {lookahead} ms, ceiling {max} dB");
-                let (at, peak) = loudest(&l);
-                assert_eq!(at + 9_000, 10_000, "{what}: the click moved");
-                if max == 0.0 {
-                    let worst = l.iter().zip(&dry).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
-                    assert!(worst < 1e-6, "{what}: off the dry mix by {worst}");
-                } else {
-                    assert!(peak <= 10f32.powf(-24.0 / 20.0) * 1.001 && peak > 0.01, "{what}: peak {peak}");
+                    let [l, _] = r.mix(9_000, 2_000);
+                    let what = format!("{place}, look-ahead {lookahead} ms, link {link}, ceiling {max} dB");
+                    let (at, peak) = loudest(&l);
+                    assert_eq!(at + 9_000, 10_000, "{what}: the click moved");
+                    if max == 0.0 {
+                        let worst = l.iter().zip(&dry).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+                        assert!(worst < 1e-6, "{what}: off the dry mix by {worst}");
+                    } else {
+                        assert!(peak <= 10f32.powf(-24.0 / 20.0) * 1.001 && peak > 0.01, "{what}: peak {peak}");
+                    }
                 }
             }
         }
