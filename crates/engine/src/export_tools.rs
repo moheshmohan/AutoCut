@@ -677,6 +677,11 @@ thread_local! {
 /// which is also returned: otherwise it would show as running for good, and Cancel could not end
 /// it. Ported from upstream FilmCraft c0a3cacb8 (#6142).
 pub(crate) fn spawn_job(s: &Session, id: u64, name: &str, run: impl FnOnce() + Send + 'static) -> Result<()> {
+    spawn_job_joinable(s, id, name, run).map(drop)
+}
+
+/// [`spawn_job`] for a job its caller may wait for: the started thread's handle, to join.
+pub(crate) fn spawn_job_joinable(s: &Session, id: u64, name: &str, run: impl FnOnce() + Send + 'static) -> Result<std::thread::JoinHandle<()>> {
     spawn_thread(name, run).map_err(|e| {
         let msg = format!("could not start the job: {e}");
         if let Some(job) = s.jobs.iter().rev().find(|j| j.id == id) {
@@ -686,12 +691,12 @@ pub(crate) fn spawn_job(s: &Session, id: u64, name: &str, run: impl FnOnce() + S
     })
 }
 
-fn spawn_thread(name: &str, run: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+fn spawn_thread(name: &str, run: impl FnOnce() + Send + 'static) -> std::io::Result<std::thread::JoinHandle<()>> {
     #[cfg(test)]
     if REFUSE_NEXT_SPAWN.take() {
         return Err(std::io::ErrorKind::WouldBlock.into());
     }
-    std::thread::Builder::new().name(name.into()).spawn(run).map(drop)
+    std::thread::Builder::new().name(name.into()).spawn(run)
 }
 
 fn file_name(path: &str) -> String {

@@ -4,7 +4,8 @@
 //! applying nothing.
 //!
 //! Ported from upstream FilmCraft c0a3cacb8 and c97bdf22a (#6142), with AutoCut's own jobs (the
-//! outline jobs of Find the Sky and Cut Out the Person, and the explainer's shots) added. Before
+//! outline jobs of Find the Sky and Cut Out the Person, the explainer's shots and the dub packs)
+//! added. Before
 //! the fix each of these jobs stayed `"finished": false` for good.
 
 use std::sync::atomic::Ordering;
@@ -47,6 +48,22 @@ fn refused(s: &mut Session, cmd: &str, params: Value) -> Value {
     assert_eq!(after["finished"], json!(true), "{after}");
     assert_eq!(after["result"]["error"], json!(why), "{after}");
     job
+}
+
+/// A dub pack (AutoCut's `dub.plan` and `dub.make`). Its thread is joined when waiting, so it
+/// starts through `spawn_job_joinable`. Before the fix the refused job stayed running, and every
+/// later pack was refused as "a dub pack job is running".
+#[test]
+fn a_dub_pack_whose_thread_is_refused_fails_and_frees_the_next() {
+    for wait in [false, true] {
+        let mut s = demo();
+        let params = json!({"languages": ["es"], "to": 4.0, "wait": wait});
+        refused(&mut s, "dub.plan", params.clone());
+        REFUSE_NEXT_SPAWN.set(true);
+        let e = s.execute("dub.plan", params).expect_err("refused again").to_string();
+        assert!(!e.contains("is running"), "the failed pack does not block the next: {e}");
+        REFUSE_NEXT_SPAWN.set(false);
+    }
 }
 
 /// Text to speech, as every other job `narration::spawn` starts (voice and model downloads,

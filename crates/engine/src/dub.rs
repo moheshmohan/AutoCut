@@ -719,7 +719,8 @@ fn start(s: &mut Session, p: &Value, kind: Kind) -> Result<Value> {
     // translator's), joined when waiting
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let handle = std::thread::Builder::new().name("filmcraft-dub".into()).spawn(guarded).map_err(|e| EngineError::Other(e.to_string()))?;
+        // a thread that can't start fails the job, or it would block every later pack as running
+        let handle = crate::export_tools::spawn_job_joinable(s, id, "filmcraft-dub", guarded)?;
         if wait {
             let _ = handle.join();
         }
