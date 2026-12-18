@@ -54,7 +54,8 @@ pub(crate) fn mapping(id: &str) -> Option<Mapping> {
             preroll: |e, t| (f(e, "release", t) as f64 / 1000.0 * 5.0).clamp(0.05, 2.0),
             apply: |d, e, t| {
                 d.set_param("ceiling", f(e, "max", t));
-                d.set_param("input_gain", f(e, "boost", t).max(0.0));
+                // the whole −30…+30 dB range: a negative boost attenuates (upstream FilmCraft #6222)
+                d.set_param("input_gain", f(e, "boost", t));
                 d.set_param("release", f(e, "release", t));
                 // Look-Ahead Time sets how early the gain falls; the latency stays 30 ms (#905)
                 set_if_changed(d, "lookahead", f(e, "lookahead", t));

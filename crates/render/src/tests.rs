@@ -399,6 +399,47 @@ fn audio_fx_limiter_holds_ceiling() {
     assert!(peak <= ceiling * 1.01 && peak > ceiling * 0.7, "peak {peak} vs ceiling {ceiling}");
 }
 
+/// Upstream FilmCraft d03053ee3 (#6222): the project offers −30 dB for both the lowest ceiling and
+/// input attenuation, and the DSP now takes them (it clamped to −24 dB and dropped a negative boost).
+#[test]
+fn audio_fx_limiter_accepts_full_ceiling_and_negative_boost_ranges() {
+    let (p, seq, map) = tone_with(&[("amplify", &[("gain", 30.0)]), ("hard_limiter", &[("max", -30.0), ("boost", -6.0)])]);
+    let out = mix(&p, seq, &map, 24_000, 48_000, &crate::MixStream::new());
+    let peak = out.iter().fold(0f32, |m, s| m.max(s.abs()));
+    let ceiling = 10f32.powf(-30.0 / 20.0);
+    assert!(peak <= ceiling * 1.01 && peak > ceiling * 0.7, "peak {peak} vs ceiling {ceiling}");
+}
+
+/// Upstream FilmCraft d03053ee3 (#6222): a negative Input Boost attenuates.
+#[test]
+fn audio_fx_limiter_passes_negative_input_boost_as_attenuation() {
+    let (dry_project, dry_seq, dry_map) = tone_with(&[]);
+    let dry = mix(&dry_project, dry_seq, &dry_map, 24_000, 48_000, &crate::MixStream::new());
+    let dry_peak = dry.iter().fold(0f32, |m, s| m.max(s.abs()));
+
+    let (p, seq, map) = tone_with(&[("hard_limiter", &[("max", 0.0), ("boost", -6.0)])]);
+    let out = mix(&p, seq, &map, 24_000, 48_000, &crate::MixStream::new());
+    let peak = out.iter().fold(0f32, |m, s| m.max(s.abs()));
+    assert!(peak < dry_peak * 0.6 && peak > dry_peak * 0.4, "peak {peak} vs dry {dry_peak}");
+}
+
+/// Upstream FilmCraft 410ee6af8 (#6222): a keyframed Input Boost above 24 dB is applied, not
+/// clamped at 24.
+#[test]
+fn audio_fx_limiter_applies_keyframed_upper_boost_values() {
+    let (mut p, seq, map) = tone_with(&[("amplify", &[("gain", -20.0)]), ("hard_limiter", &[("max", 0.0)])]);
+    let boost = p.sequence_mut(seq).unwrap().audio_tracks[0].items[0].effect_mut("hard_limiter").unwrap().param_mut("boost").unwrap();
+    boost.put_keyframe(Tick::ZERO, ParamValue::Float(24.0));
+    boost.put_keyframe(Tick(2 * TICKS_PER_SECOND), ParamValue::Float(30.0));
+    boost.keyframes[0].interp = filmcraft_project::Interpolation::Hold;
+
+    let out = mix(&p, seq, &map, 0, 192_000, &crate::MixStream::new());
+    let peak = |samples: &[f32]| samples.iter().fold(0f32, |m, s| m.max(s.abs()));
+    let at_24_db = peak(&out[48_000..96_000]);
+    let at_30_db = peak(&out[120_000..168_000]);
+    assert!(at_30_db > at_24_db * 1.8 && at_30_db < at_24_db * 2.2, "24 dB peak {at_24_db}, 30 dB peak {at_30_db}");
+}
+
 /// AV522: what the Look-Ahead Time (#905) does to a voice through AutoCut's narration chain's
 /// Hard Limiter (−3.5 dB, the effect's 100 ms release): before, every Hard Limiter ran a fixed
 /// 5 ms look-ahead, which is now the 5 ms setting; a new or saved instance at the default 7 ms
