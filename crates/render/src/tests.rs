@@ -399,6 +399,67 @@ fn audio_fx_limiter_holds_ceiling() {
     assert!(peak <= ceiling * 1.01 && peak > ceiling * 0.7, "peak {peak} vs ceiling {ceiling}");
 }
 
+/// AV522: what the Look-Ahead Time (#905) does to a voice through AutoCut's narration chain's
+/// Hard Limiter (−3.5 dB, the effect's 100 ms release): before, every Hard Limiter ran a fixed
+/// 5 ms look-ahead, which is now the 5 ms setting; a new or saved instance at the default 7 ms
+/// starts its gain 2 ms earlier. The loudness moves by a few hundredths of a dB, the peak stays at
+/// the ceiling, and the sound stays on its samples (the delay is compensated).
+#[test]
+fn hard_limiter_lookahead_changes_a_voice_by_hundredths_of_a_db() {
+    // a voice-like signal: 180 Hz with syllable bursts and sharp onsets over the ceiling
+    struct Voice(Arc<dyn MediaSource>);
+    impl MediaSource for Voice {
+        fn info(&self) -> &filmcraft_media::MediaInfo {
+            self.0.info()
+        }
+        fn video_frame(&self, req: filmcraft_media::FrameRequest) -> filmcraft_media::Result<Arc<filmcraft_frame::VideoFrame>> {
+            self.0.video_frame(req)
+        }
+        fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
+            let s: Vec<f32> = (0..frames as i64)
+                .map(|i| {
+                    let n = start + i;
+                    let t = n as f32 / sample_rate as f32;
+                    let syllable = (std::f32::consts::TAU * 4.0 * t).sin().max(0.0);
+                    let onset = if n.rem_euclid(9_600) < 96 { 0.9 } else { 0.0 };
+                    (0.5 * syllable + onset) * (std::f32::consts::TAU * 180.0 * t).sin()
+                })
+                .collect();
+            Ok(filmcraft_frame::AudioBuffer { sample_rate, channels: vec![s.clone(), s] })
+        }
+    }
+    let measure = |lookahead: Option<f64>| {
+        let (mut p, seq, mut map) = tone_with(&[]);
+        let id = *map.0.keys().next().unwrap();
+        let source = map.0.get(&id).cloned().unwrap();
+        map.0.insert(id, Arc::new(Voice(source)));
+        if let Some(ms) = lookahead {
+            let mut lim = filmcraft_project::find_effect("hard_limiter").unwrap().instance();
+            lim.param_mut("max").unwrap().value = ParamValue::Float(-3.5);
+            lim.param_mut("lookahead").unwrap().value = ParamValue::Float(ms);
+            p.sequence_mut(seq).unwrap().audio_tracks[0].effects.push(lim);
+        }
+        let out = audio::mix_sequence(&p, p.sequence(seq).unwrap(), 24_000, 96_000, &map, &crate::MixStream::new()).channels;
+        let s = filmcraft_audio_dsp::loudness::measure(&[&out[0], &out[1]], 48_000.0);
+        (s.integrated_lufs, s.true_peak_dbtp, out)
+    };
+    let (dry_lufs, dry_tp, dry) = measure(None);
+    let (old_lufs, old_tp, old) = measure(Some(5.0));
+    let (new_lufs, new_tp, new) = measure(Some(7.0));
+    eprintln!(
+        "voice: dry {dry_lufs:.3} LUFS {dry_tp:.3} dBTP; 5 ms (before) {old_lufs:.3} LUFS {old_tp:.3} dBTP; 7 ms (now) {new_lufs:.3} LUFS {new_tp:.3} dBTP"
+    );
+    assert!(dry_tp > 0.0, "the onsets go over the ceiling: {dry_tp}");
+    assert!(old_tp < -3.0 && new_tp < -3.0, "both hold the ceiling: {old_tp} {new_tp}");
+    assert!(new_lufs <= old_lufs && old_lufs - new_lufs < 0.1, "the longer ramp takes a little more: {old_lufs} -> {new_lufs}");
+    // nothing moved in time: the limited voice lines up with the dry one best at lag 0
+    let xc = |out: &[f32], lag: i64| (200..out.len() - 200).map(|i| out[i] * dry[0][(i as i64 + lag) as usize]).sum::<f32>();
+    for (name, out) in [("5 ms", &old), ("7 ms", &new)] {
+        let best = (-100i64..=100).max_by(|a, b| xc(&out[0], *a).total_cmp(&xc(&out[0], *b))).unwrap();
+        assert_eq!(best, 0, "{name}: the limited voice is {best} samples off the dry one");
+    }
+}
+
 #[test]
 fn audio_fx_chain_is_continuous_and_random_access_matches() {
     let (p, seq, map) = tone_with(&[("delay", &[("delay", 0.05), ("feedback", 50.0), ("mix", 50.0)])]);

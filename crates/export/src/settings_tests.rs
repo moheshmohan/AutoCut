@@ -1599,6 +1599,68 @@ fn loudness_normalization_corrects_limiter_loss_and_bounds_impossible_targets() 
     assert_eq!(reads_at_cancel.get(), Some(reads.load(Ordering::Relaxed)));
 }
 
+/// A quiet 1 kHz bed with one loud click at sample [`CLICK_AT`] (0.5 s, frame 12 at 24 fps).
+struct ClickSource(filmcraft_media::SharedSource);
+const CLICK_AT: i64 = 24_000;
+impl MediaSource for ClickSource {
+    fn info(&self) -> &filmcraft_media::MediaInfo {
+        self.0.info()
+    }
+    fn video_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<filmcraft_frame::VideoFrame>> {
+        self.0.video_frame(req)
+    }
+    fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
+        let samples: Vec<f32> = (0..frames as i64)
+            .map(|i| {
+                let at = start + i;
+                if at == CLICK_AT { 0.9 } else { 0.05 * (std::f32::consts::TAU * 1000.0 * at as f32 / sample_rate as f32).sin() }
+            })
+            .collect();
+        Ok(filmcraft_frame::AudioBuffer { sample_rate, channels: vec![samples.clone(), samples] })
+    }
+}
+
+/// AV522: the Hard Limiter's delay grew from 5 to 30 ms (#905). An export whose sound runs through
+/// a Hard Limiter on the clip and on the Mix, then the export's own loudness limiter, still has the
+/// click on its sample (the frame it belongs to), the same sample as an export without any limiter.
+#[test]
+fn a_click_through_every_limiter_exports_on_its_sample() {
+    let (p, seq, mut sources) = matte([0.0, 0.0, 0.0, 1.0], 64, 36, Some(-6.0));
+    for source in sources.0.values_mut() {
+        *source = Arc::new(ClickSource(source.clone()));
+    }
+    let range = TimeRange::new(Tick::ZERO, Tick(TICKS_PER_SECOND));
+    let loudest = |out: &[Vec<f32>]| out[0].iter().enumerate().fold((0usize, 0f32), |m, (i, &s)| if s.abs() > m.1 { (i, s.abs()) } else { m }).0 as i64;
+    let plain = audio_out::AudioOut::new(p.clone(), seq, &ExportSettings::default(), range).unwrap().rest(&sources).unwrap();
+    assert_eq!(loudest(&plain), CLICK_AT);
+    let mut limited = (*p).clone();
+    let q = limited.sequence_mut(seq).unwrap();
+    for (lookahead, strip) in [(7.0, false), (30.0, true)] {
+        let mut lim = filmcraft_project::find_effect("hard_limiter").unwrap().instance();
+        lim.param_mut("max").unwrap().value = filmcraft_project::ParamValue::Float(-12.0);
+        lim.param_mut("lookahead").unwrap().value = filmcraft_project::ParamValue::Float(lookahead);
+        if strip {
+            q.master_effects.push(lim);
+        } else {
+            q.audio_tracks[0].items[0].effects.push(lim);
+        }
+    }
+    let mut settings = ExportSettings::default();
+    settings.effects.loudness = LoudnessNormalization { enabled: true, target_lufs: -16.0, true_peak_dbtp: -2.0 };
+    let mut audio = audio_out::AudioOut::new(Arc::new(limited), seq, &settings, range).unwrap();
+    audio.measure(&settings, &sources, &|| false).unwrap();
+    let out = audio.rest(&sources).unwrap();
+    assert_eq!(out[0].len(), plain[0].len());
+    assert_eq!(loudest(&out), CLICK_AT, "the click moved");
+    // the bed lines up too: before the click (and its look-ahead) it is the plain export times the
+    // loudness gain, sample for sample
+    let bed = 6_000..12_000;
+    let energy = |c: &[f32]| bed.clone().map(|i| f64::from(c[i]) * f64::from(c[i])).sum::<f64>();
+    let g = (energy(&out[0]) / energy(&plain[0])).sqrt() as f32;
+    let worst = bed.clone().map(|i| (out[0][i] - g * plain[0][i]).abs()).fold(0f32, f32::max);
+    assert!(g > 1.0 && worst < 1e-4, "the bed is off the plain export by {worst} (gain {g})");
+}
+
 /// A 4 s sequence whose audio clip (Studio Reverb on it) reads through [`CrestSource`], which
 /// counts the source `audio()` reads.
 fn store_fixture() -> (Arc<Project>, ItemId, SourceMap, Arc<std::sync::atomic::AtomicUsize>) {

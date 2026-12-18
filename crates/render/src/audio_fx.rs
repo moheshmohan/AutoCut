@@ -56,6 +56,8 @@ pub(crate) fn mapping(id: &str) -> Option<Mapping> {
                 d.set_param("ceiling", f(e, "max", t));
                 d.set_param("input_gain", f(e, "boost", t).max(0.0));
                 d.set_param("release", f(e, "release", t));
+                // Look-Ahead Time sets how early the gain falls; the latency stays 30 ms (#905)
+                set_if_changed(d, "lookahead", f(e, "lookahead", t));
             },
         },
         "delay" => Mapping {
@@ -611,6 +613,24 @@ mod tests {
         assert!((fx.transfer_db(0, 0.0).unwrap() + 10.0).abs() < 1e-3, "−20 dB threshold, 2:1");
         assert_eq!(latency("fft_filter", 48000), 2048);
         assert_eq!(latency("amplify", 48000), 0);
+    }
+
+    /// #905: the Hard Limiter's Look-Ahead Time reaches the DSP (it was ignored: a fixed 5 ms), and
+    /// its latency does not depend on it, so a keyframed or edited look-ahead never moves the sound.
+    #[test]
+    fn hard_limiter_lookahead_reaches_the_dsp_at_a_fixed_latency() {
+        let def = filmcraft_project::find_effect("hard_limiter").unwrap();
+        let fixed = latency("hard_limiter", 48000);
+        assert!(fixed >= 1440, "the delay line holds the longest look-ahead (30 ms): {fixed}");
+        for ms in [0.0, 7.0, 30.0] {
+            let mut e = def.instance();
+            e.param_mut("lookahead").unwrap().value = filmcraft_project::ParamValue::Float(ms);
+            let fx = configured(&e, Tick::ZERO, 48000).unwrap();
+            assert_eq!(fx.param("lookahead"), Some(ms as f32));
+            assert_eq!(fx.latency(), fixed);
+        }
+        // the effect's own default, 7 ms
+        assert_eq!(configured(&def.instance(), Tick::ZERO, 48000).unwrap().param("lookahead"), Some(7.0));
     }
 
     #[test]
