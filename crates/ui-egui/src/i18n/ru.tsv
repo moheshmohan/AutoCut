@@ -4687,3 +4687,5 @@ speech	Language	Язык
 	That is the changed project file itself. Choose another name for the copy.	Это и есть изменённый файл проекта. Выберите другое имя для копии.
 	Saved a copy: {path}	Копия сохранена: {path}
 	Default Output Folder	Папка вывода по умолчанию
+	Captions in this range will be omitted.	Субтитры в этом диапазоне не попадут в файл.
+	Caption burning is enabled.	Впечатывание субтитров включено.

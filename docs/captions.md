@@ -126,6 +126,15 @@ sidecar stops at the same point. Where no clip is left after the export's start 
 only captions, or an In point placed in the captions past the last clip), it ends with the
 captions. An Out point or a custom range exports whatever it covers.
 
+Export mode warns (`export.captions.warning`) before a video export when enabled caption tracks have
+visible text in the selected range that the export would leave out. Its **Burn Captions Into Video**
+button (`export.captions.burn`) makes the same choice as Captions ▸ Export Options, announces
+"Caption burning is enabled." and moves focus to Send to Queue. The warning stays away when burn-in
+is on, for audio-only exports, when no enabled track has visible text in the range, and when the
+text is on the track that a sidecar holds (the first caption track) or that is embedded in the video
+stream (the first enabled one): text on another enabled track still warns. Exporting without
+captions remains possible.
+
 A track style's `xOffset` (`captions.setStyle`, a share of the frame width) moves the captions
 sideways, e.g. onto the middle of a platform's safe span (YouTube Shorts' right margin is wider
 than its left).

@@ -204,6 +204,18 @@ notes and author, filters preset and custom colours, and selects with Command/Ct
 Shift-click and Select all; bulk colour changes and deletion are one undo step each. Range
 markers draw half a flag at each end in the Timeline and both monitors.
 
+## Export caption notice
+
+Before a video export, Export mode shows `export.captions.warning` when enabled caption tracks have
+visible text in the selected range and neither burn-in, a caption sidecar nor captions embedded in
+the video stream would keep it. The warning appears even while the Captions section is collapsed and
+applies to both Export and Send to Queue. `export.captions.burn` (Burn Captions Into Video) turns
+burn-in on, the live region then reads "Caption burning is enabled." (shown only when burning has
+text to draw), and focus moves to Send to Queue. See
+[docs/captions.md](../../docs/captions.md#burn-in); the tests are
+`export_ui::export_offers_to_burn_captions_that_would_be_omitted` and
+`export_ui::caption_notices_follow_the_text_that_export_keeps`.
+
 ## Export preview
 
 Export includes a seek bar, sequence timecode / last selected frame, Play/Stop, previous/next

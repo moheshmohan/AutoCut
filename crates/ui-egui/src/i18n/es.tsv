@@ -5206,3 +5206,5 @@ speech	Language	Idioma
 	That is the changed project file itself. Choose another name for the copy.	Ese es el mismo archivo de proyecto que cambió. Elige otro nombre para la copia.
 	Saved a copy: {path}	Copia guardada: {path}
 	Default Output Folder	Carpeta de salida predeterminada
+	Captions in this range will be omitted.	Se omitirán los subtítulos de este rango.
+	Caption burning is enabled.	La grabación de los subtítulos en el video está activada.

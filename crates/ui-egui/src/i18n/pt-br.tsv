@@ -4726,3 +4726,5 @@ speech	Language	Idioma
 	That is the changed project file itself. Choose another name for the copy.	Esse é o próprio arquivo de projeto alterado. Escolha outro nome para a cópia.
 	Saved a copy: {path}	Cópia salva: {path}
 	Default Output Folder	Pasta de saída padrão
+	Captions in this range will be omitted.	As legendas deste intervalo serão omitidas.
+	Caption burning is enabled.	A gravação das legendas no vídeo está ativada.

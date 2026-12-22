@@ -4719,3 +4719,5 @@ speech	Language	언어
 	That is the changed project file itself. Choose another name for the copy.	변경된 프로젝트 파일 자체입니다. 사본에 다른 이름을 선택하세요.
 	Saved a copy: {path}	사본을 저장했습니다: {path}
 	Default Output Folder	기본 출력 폴더
+	Captions in this range will be omitted.	이 범위의 자막은 내보내기에서 제외됩니다.
+	Caption burning is enabled.	자막 번인이 켜져 있습니다.

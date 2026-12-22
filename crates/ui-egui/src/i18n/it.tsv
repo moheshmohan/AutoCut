@@ -4724,3 +4724,5 @@ speech	Language	Lingua
 	That is the changed project file itself. Choose another name for the copy.	È proprio il file di progetto modificato. Scegli un altro nome per la copia.
 	Saved a copy: {path}	Copia salvata: {path}
 	Default Output Folder	Cartella di output predefinita
+	Captions in this range will be omitted.	I sottotitoli in questo intervallo verranno omessi.
+	Caption burning is enabled.	La stampa dei sottotitoli nel video è attivata.

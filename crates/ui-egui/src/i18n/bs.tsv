@@ -4692,3 +4692,5 @@ speech	Language	Jezik
 	That is the changed project file itself. Choose another name for the copy.	To je upravo promijenjena datoteka projekta. Odaberite drugo ime za kopiju.
 	Saved a copy: {path}	Kopija sačuvana: {path}
 	Default Output Folder	Zadani izlazni folder
+	Captions in this range will be omitted.	Titlovi u ovom rasponu bit će izostavljeni.
+	Caption burning is enabled.	Utiskivanje titlova je uključeno.

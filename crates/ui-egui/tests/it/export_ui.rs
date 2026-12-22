@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 
-use egui::accesskit::Role;
+use egui::accesskit::{Live, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use filmcraft_engine::Session;
@@ -411,6 +411,103 @@ fn an_empty_default_output_folder_leaves_the_location_alone() {
     d.ok("ui.set", json!({"export": {"fileName": "other"}}));
     d.frames(3);
     assert_eq!(d.app().ui.export.location, one);
+}
+
+/// AV553 (upstream FilmCraft #5548): Export mode says when the export would lose captions, and its
+/// button burns them in; the keyboard goes on to Send to Queue.
+#[test]
+fn export_offers_to_burn_captions_that_would_be_omitted() {
+    let mut d = Driver::new("caption-omission");
+    let track = d.exec("captions.newTrack", json!({"format": "Subtitle"}))["track"].as_u64().unwrap();
+    d.exec("captions.add", json!({"track": track, "seconds": 3, "durationSeconds": 1, "text": "Title in range"}));
+    let folder = d.path("");
+    d.ok("ui.set", json!({"mode": "export", "export": {"location": folder, "fileName": "captioned"}}));
+    d.frames(3);
+    let warning = "export.captions.warning";
+    assert!(d.has(warning));
+    d.snapshot("export-caption-notice");
+
+    d.ok("ui.set", json!({"export": {"range":"custom","customStart":0.0,"customEnd":2.0}}));
+    d.frames(3);
+    assert!(!d.has(warning), "the cue is outside the export range");
+    d.ok("ui.set", json!({"export": {"customStart":2.5,"customEnd":3.5,"settings":{"captionSidecar":"srt"}}}));
+    d.frames(3);
+    assert!(!d.has(warning), "the preset is exporting a caption sidecar");
+    d.ok("ui.set", json!({"export": {"settings":{"captionSidecar":null,"embedCaptions":true}}}));
+    d.frames(3);
+    assert!(!d.has(warning), "the captions are embedded in the video stream");
+
+    d.exec("captions.setTrack", json!({"track":track,"enabled":false}));
+    d.ok("ui.set", json!({"export": {"settings":{"embedCaptions":false}}}));
+    d.frames(3);
+    assert!(!d.has(warning), "the cue is on a hidden track");
+    d.exec("captions.setTrack", json!({"track":track,"enabled":true}));
+    d.frames(3);
+    assert!(d.has(warning));
+    assert!(!d.app().ui.export.settings.burn_captions, "the warning leaves the omission choice alone");
+    let notice_id = d.harness.get_by_label("Captions in this range will be omitted.").accesskit_node().id();
+    let burn = "Burn Captions Into Video";
+    d.harness.get_by_role_and_label(Role::Button, burn).focus();
+    d.frames(3);
+    assert!(d.harness.get_by_role_and_label(Role::Button, burn).is_focused());
+    d.harness.key_press(egui::Key::Enter);
+    d.frames(3);
+    assert!(!d.has(warning));
+    assert!(d.harness.get_by_role_and_label(Role::Button, "Send to Queue").is_focused(), "focus stays with the export controls");
+    let notice = d.harness.get_by_label("Caption burning is enabled.").accesskit_node();
+    assert_eq!(notice.id(), notice_id, "the existing live region announces the setting change");
+    assert_eq!(notice.live(), Live::Polite);
+    d.harness.key_press(egui::Key::Enter);
+    d.frames(3);
+    let queued = &d.app().session.export_queue.items[0].settings;
+    assert!(queued.burn_captions, "the action reaches the queued video export");
+    assert!(queued.caption_sidecar.is_none() && !queued.embed_captions);
+}
+
+/// AV553: a sidecar holds the first track and the video stream the first enabled one, so the text
+/// on another enabled track still warns; burning draws them all.
+#[test]
+fn caption_notices_follow_the_text_that_export_keeps() {
+    let mut d = Driver::new("caption-notices");
+    let warning = "export.captions.warning";
+    let burning = "Caption burning is enabled.";
+    d.ok("ui.set", json!({"mode": "export", "export": {"range":"custom","customStart":2.5,"customEnd":3.5,"settings":{"burnCaptions":true}}}));
+    d.frames(3);
+    assert!(d.harness.query_by_label(burning).is_none(), "no captions, so burning has nothing to report");
+
+    // new tracks are inserted on top, so the track created last is the sidecar's
+    let second = d.exec("captions.newTrack", json!({"format": "Subtitle"}))["track"].as_u64().unwrap();
+    let first = d.exec("captions.newTrack", json!({"format": "Subtitle"}))["track"].as_u64().unwrap();
+    d.exec("captions.add", json!({"track": second, "seconds": 3, "durationSeconds": 1, "text": "Second track"}));
+    d.frames(3);
+    assert!(d.harness.query_by_label(burning).is_some(), "burning draws the second track");
+
+    for (kept, burnt) in [
+        (json!({"burnCaptions":false,"captionSidecar":"srt"}), "the sidecar holds only the first track"),
+        (json!({"burnCaptions":false,"embedCaptions":true}), "only the first enabled track is embedded"),
+    ] {
+        d.ok("ui.set", json!({"export": {"settings": kept}}));
+        d.frames(3);
+        assert!(d.has(warning), "{burnt}");
+        d.click("export.captions.burn");
+        let settings = &d.app().ui.export.settings;
+        assert!(settings.burn_captions && settings.caption_sidecar.is_none() && !settings.embed_captions, "burning replaces it, as the Captions menu does");
+    }
+    d.exec("captions.add", json!({"track": first, "seconds": 3, "durationSeconds": 1, "text": "First track"}));
+    d.exec("captions.setTrack", json!({"track": second, "enabled": false}));
+    for settings in [json!({"burnCaptions":false,"captionSidecar":"srt"}), json!({"captionSidecar":null,"embedCaptions":true})] {
+        d.ok("ui.set", json!({"export": {"settings": settings}}));
+        d.frames(3);
+        assert!(!d.has(warning), "the only visible text is kept: {settings}");
+    }
+    // the first track off: the one embedded is the first *enabled* one, the sidecar's is still the first
+    d.exec("captions.setTrack", json!({"track": second, "enabled": true}));
+    d.exec("captions.setTrack", json!({"track": first, "enabled": false}));
+    d.frames(3);
+    assert!(!d.has(warning), "the second track is the one embedded");
+    d.ok("ui.set", json!({"export": {"settings": {"embedCaptions":false,"captionSidecar":"srt"}}}));
+    d.frames(3);
+    assert!(d.has(warning));
 }
 
 #[test]

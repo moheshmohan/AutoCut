@@ -4848,3 +4848,5 @@ speech	Language	语言
 	That is the changed project file itself. Choose another name for the copy.	这正是已更改的项目文件本身。请为副本选择其他名称。
 	Saved a copy: {path}	已保存副本：{path}
 	Default Output Folder	默认输出文件夹
+	Captions in this range will be omitted.	导出时将忽略此范围内的字幕。
+	Caption burning is enabled.	已启用字幕烧录。

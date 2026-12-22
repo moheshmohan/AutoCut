@@ -5205,3 +5205,5 @@ speech	Language	言語
 	That is the changed project file itself. Choose another name for the copy.	それは変更されたプロジェクトファイルそのものです。コピーには別の名前を選んでください。
 	Saved a copy: {path}	コピーを保存しました: {path}
 	Default Output Folder	既定の出力フォルダー
+	Captions in this range will be omitted.	この範囲のキャプションは書き出されません。
+	Caption burning is enabled.	キャプションの焼き込みが有効です。

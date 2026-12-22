@@ -4721,3 +4721,5 @@ speech	Language	Langue
 	That is the changed project file itself. Choose another name for the copy.	C’est le fichier de projet modifié lui-même. Choisissez un autre nom pour la copie.
 	Saved a copy: {path}	Copie enregistrée : {path}
 	Default Output Folder	Dossier de sortie par défaut
+	Captions in this range will be omitted.	Les sous-titres de cette plage seront omis.
+	Caption burning is enabled.	L'incrustation des sous-titres est activée.

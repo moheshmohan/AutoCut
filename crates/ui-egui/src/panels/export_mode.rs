@@ -15,6 +15,7 @@
 //! Automation ids: `export.fileName`, `export.location`, `export.preset`, `export.preset.more`,
 //! `export.format`, `export.section.<video|audio|multiplexer|captions|effects|metadata>`,
 //! `export.video.*`, `export.audio.*`, `export.effects.*`, `export.metadata.*`, `export.range`,
+//! `export.captions.warning` and `export.captions.burn` (when the export would lose captions),
 //! the preview's transport `export.preview.toggle|first|last|stepBack|stepForward` and
 //! `export.preview.seek` (an integer `frame`; UI commands through `ui.menu.invoke`, in Export mode
 //! only), its seek bar `export.preview.scrub` and readout `export.preview.timecode`,
@@ -1363,11 +1364,26 @@ fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, seq_id:
         ui.painter().text(pic.center(), Align2::CENTER_CENTER, tl!("Audio only"), Tokens::ui(13.0), t.text_dim);
     }
     reg.add("export.preview", pic, "Preview");
+    let omitted = omits_captions(&app.ui.export, &q, r.rate);
+    let notice = if omitted {
+        Some(tl!("Captions in this range will be omitted."))
+    } else if burns_captions(&app.ui.export, &q, r.rate) {
+        Some(tl!("Caption burning is enabled."))
+    } else {
+        None
+    };
+    let notice_height = notice.map_or(0.0, |label| {
+        let text = egui::WidgetText::from(label).into_galley(ui, Some(egui::TextWrapMode::Wrap), rect.width() - 28.0, egui::TextStyle::Body);
+        let button = if omitted { ui.spacing().interact_size.y + ui.spacing().item_spacing.y } else { 0.0 };
+        text.size().y + button + 8.0
+    });
     // transport, range + scaling, summary and the uploads; they scroll on a small window, leaving
-    // the Export buttons in place
+    // the caption notice and the Export buttons in place
+    let details_top = pv_area.max.y + 8.0;
+    let details_bottom = (rect.max.y - 50.0 - notice_height).max(details_top);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(Rect::from_min_max(pos2(rect.min.x + 14.0, pv_area.max.y + 8.0), pos2(rect.max.x - 14.0, rect.max.y - 50.0)))
+            .max_rect(Rect::from_min_max(pos2(rect.min.x + 14.0, details_top), pos2(rect.max.x - 14.0, details_bottom)))
             .id_salt("export-right"),
     );
     egui::ScrollArea::vertical().id_salt("export-preview-details").show(&mut child, |child| {
@@ -1452,11 +1468,24 @@ fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, seq_id:
         upload_section(app, child);
         youtube_section(app, child);
     });
+    // below the preview even when the column is too short for the details
+    let notice_rect = Rect::from_min_max(pos2(rect.min.x + 14.0, details_bottom + 4.0), pos2(rect.max.x - 14.0, (rect.max.y - 48.0).max(details_bottom + 4.0)));
+    let burn_now = notice.is_some_and(|label| caption_notice(ui, &mut reg, &t, notice_rect, label, omitted));
     // buttons
     let go = Rect::from_min_size(pos2(rect.max.x - 120.0, rect.max.y - 44.0), vec2(104.0, 30.0));
     let queue = Rect::from_min_size(pos2(go.min.x - 132.0, go.min.y), vec2(122.0, 30.0));
     let qresp = ui.interact(queue, egui::Id::new("export-queue-send"), Sense::click());
-    ui.painter().rect_stroke(queue, 15.0, egui::Stroke::new(1.0, if qresp.hovered() { t.text } else { t.text_dim }), egui::StrokeKind::Inside);
+    if burn_now {
+        // the choice Captions ▸ Export Options offers; its button is gone on the next frame, so
+        // the keyboard goes on to the next step
+        autocut::set_caption_mode(&mut app.ui.export.settings, 1);
+        qresp.request_focus();
+        ui.ctx().request_repaint();
+    }
+    qresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Send to Queue")));
+    let focused = qresp.has_focus();
+    let edge = egui::Stroke::new(if focused { 2.0 } else { 1.0 }, if qresp.hovered() || focused { t.text } else { t.text_dim });
+    ui.painter().rect_stroke(queue, 15.0, edge, egui::StrokeKind::Inside);
     ui.painter().text(queue.center(), Align2::CENTER_CENTER, tl!("Send to Queue"), Tokens::semibold(12.5), t.text);
     reg.add("export.sendToQueue", queue, "Send to Queue");
     let resp = ui.interact(go, egui::Id::new("export-go"), Sense::click());
@@ -1602,6 +1631,75 @@ fn status_line(app: &mut FilmcraftApp, ui: &mut egui::Ui, line: &autocut::Status
             crate::links::open(app, &ctx, url);
         }
     }
+}
+
+/// The caption warning with its button, or the note that burning is on, in one live region: a
+/// screen reader says it when it changes. Returns whether the user turned burning on.
+fn caption_notice(ui: &mut egui::Ui, reg: &mut Reg, t: &Tokens, rect: Rect, label: &str, omitted: bool) -> bool {
+    let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("export-caption-notice").max_rect(rect));
+    let message = ui.add(egui::Label::new(egui::RichText::new(label).color(t.text)).wrap());
+    message.ctx.accesskit_node_builder(message.id, |node| node.set_live(egui::accesskit::Live::Polite));
+    if !omitted {
+        return false;
+    }
+    reg.add("export.captions.warning", message.rect, label);
+    let label = tl!("Burn Captions Into Video");
+    let burn = ui.button(label);
+    reg.add("export.captions.burn", burn.rect, label);
+    burn.clicked()
+}
+
+/// Would this video export lose visible caption text? Burning keeps every enabled track. A sidecar
+/// file holds only the first track, and captions embedded in the video stream only the first
+/// enabled one, so the text on another enabled track is still lost.
+fn omits_captions(ex: &ExportUi, seq: &filmcraft_engine::project::Sequence, rate: FrameRate) -> bool {
+    let s = &ex.settings;
+    if !s.has_video() || s.burn_captions {
+        return false;
+    }
+    let kept = if s.caption_sidecar.is_some() {
+        Some(0)
+    } else if s.embed_captions && autocut::can_embed(s.format) {
+        seq.caption_tracks.iter().position(|t| t.enabled)
+    } else {
+        None
+    };
+    has_caption_text(ex, seq, rate, kept)
+}
+
+/// Does burning have visible caption text to draw in this video export?
+fn burns_captions(ex: &ExportUi, seq: &filmcraft_engine::project::Sequence, rate: FrameRate) -> bool {
+    ex.settings.has_video() && ex.settings.burn_captions && has_caption_text(ex, seq, rate, None)
+}
+
+/// Do enabled caption tracks, but for the one `kept` elsewhere, have text on a frame of the export?
+fn has_caption_text(ex: &ExportUi, seq: &filmcraft_engine::project::Sequence, rate: FrameRate, kept: Option<usize>) -> bool {
+    let mut tracks = seq.caption_tracks.iter().enumerate().filter(|(i, t)| t.enabled && Some(*i) != kept && !t.captions.is_empty()).peekable();
+    if tracks.peek().is_none() {
+        return false;
+    }
+    let (start, end) = match ex.range.as_str() {
+        // unlike the preview, the export uses the exact custom ends and refuses an empty range
+        "custom" => (Tick::from_seconds_f64(ex.custom_start), Tick::from_seconds_f64(ex.custom_end)),
+        "workArea" if seq.work_area.is_none() => return false,
+        _ => range_ticks(ex, seq),
+    };
+    let Some(duration) = end.0.checked_sub(start.0) else { return false };
+    let range = filmcraft_engine::time::TimeRange::new(start, Tick(duration));
+    if filmcraft_engine::export::validate_range(range).is_err() {
+        return false;
+    }
+    let (first, end) = filmcraft_engine::export::frame_span(rate, range);
+    let (first_time, last_time) = (rate.tick_of(first), rate.tick_of(end.saturating_sub(1)));
+    tracks.any(|(_, track)| {
+        let first_cue = track.captions.partition_point(|cue| cue.end() <= first_time);
+        track.captions.iter().skip(first_cue).take_while(|cue| cue.start <= last_time).any(|cue| {
+            // the first frame that shows the cue
+            let at = rate.frame_at(cue.start);
+            let frame = at.saturating_add(i64::from(rate.tick_of(at) < cue.start)).max(first);
+            rate.tick_of(frame) < cue.end() && !filmcraft_engine::project::plain_text(&cue.text).trim().is_empty()
+        })
+    })
 }
 
 /// The export range in sequence ticks (for the summary).

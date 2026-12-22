@@ -1493,3 +1493,5 @@ speech	Language	Мова
 	That is the changed project file itself. Choose another name for the copy.	Це і є змінений файл проєкту. Виберіть іншу назву для копії.
 	Saved a copy: {path}	Копію збережено: {path}
 	Default Output Folder	Типова папка виводу
+	Captions in this range will be omitted.	Субтитри в цьому діапазоні буде пропущено.
+	Caption burning is enabled.	Вшивання субтитрів увімкнено.
