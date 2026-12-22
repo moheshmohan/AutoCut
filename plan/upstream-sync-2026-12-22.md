@@ -110,3 +110,55 @@ No two lanes edit the same file, except the 12 interface catalogs (append only, 
 | audio | AV558–AV567 | #6463, #6475, #6501, #6544, FLAC, 64-bit WAV, #6442 | `audio-dsp`, `project/effect*`, `render/{audio_fx,mixer}.rs`, `interchange`, `flac`, `media/wav.rs`, `frame` |
 
 Wave 1 is cli, saving and decode; wave 2 is export and audio.
+
+## Results
+
+Merged on 2026-12-22, without conflicts: 32 commits, AV531–AV571, on this record (AV530), for one full
+`cargo xtask ci` on the merged tree before any push.
+
+| Wave | Lane | Ids used | Commits |
+|---|---|---|---|
+| 1 | cli | AV531–AV535 | 6 |
+| 1 | saving | AV538–AV543 | 6 |
+| 1 | decode | AV568–AV571 | 6 |
+| 2 | export | AV548–AV553 | 6 |
+| 2 | audio | AV558–AV565 | 8 |
+
+Not used: AV536, AV537, AV544–AV547, AV554–AV557, AV566, AV567, AV572–AV579.
+
+**The Insta360 factory calibration lost its test and is off.** By a rule set before the numbers, new imports
+would use it only if the aligned seam was better in at least 14 of 19 X5 recordings and in the median. It was
+worse in all 19. It stays as a manual switch (`media.vrProperties` ▸ `lensModel`); `docs/360-video.md` has the
+numbers.
+
+### Behaviour changes to know
+
+- **Saving:** a save is refused when the project file changed on disk since it was opened. The app asks
+  (Overwrite, Save a Copy, Cancel); commands take `overwrite: true` and `filmcraft-cli` takes `--overwrite`. A CLI
+  run whose final save is refused loses its edits unless it runs again. Auto Save follows the same rule.
+- **Bridge and CLI:**
+  - A command is sent again only if no byte of it was written; otherwise the error says it may have run.
+  - Without `--bridge`, every command that takes a `wait` waits for its job, and fails when the job does.
+    `review.inbox` waits only when asked.
+- **Exports:**
+  - File names AutoCut fills in are numbered while another export has them. A file the caller names is refused
+    while a waiting or running export will write it.
+  - The Default Output Folder is empty unless set, and then nothing moves. The app and the CLI can still pick the
+    same name in it at the same moment.
+- **Decoding:** VP9 and AV1 at 4:2:0, 8 and 10-bit, use the Mac's hardware where it has it, with our decoders as
+  the fallback. Scrubbing by VP9 key frames is no faster, as every seek makes a new session.
+- **Link Media** to another frame size scales the anchor point, its keyframes too. Masks and other effect points
+  are not scaled.
+- **Audio:**
+  - Saved projects sound the same, sample for sample, in 1000 renders of saved effects, the narration chain, the
+    Essential Sound presets and a dub's final mix.
+  - New Dynamics, DeEsser, Notch, Scientific Filter, Chorus/Flanger, Flanger and Phaser start at new values: a new
+    Dynamics does nothing until a section is on. Recipes that add these effects without values get the new ones.
+  - Reset takes a saved one of these to the new values, except Dynamics.
+
+### Found on the way, not fixed
+
+- AutoCut runs `clip.stabilize360`, `clip.follow360`, `clip.hyperlapse360`, `media.upscale`, `media.interpolate`,
+  `clip.cutOut`, `track.label` and `insta360.download` on the app's UI thread (`crates/autocut/src/host.rs`), which
+  should freeze the window meanwhile. Read in the code, not tested.
+- A ProRes movie whose picture data is zeroed still makes a proxy job that says it worked.
