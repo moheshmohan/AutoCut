@@ -21,6 +21,20 @@ fn session() -> (Session, ItemId) {
     (s, item)
 }
 
+/// AV550: like a video export, a still makes the folder it goes in.
+#[test]
+fn frame_export_creates_a_missing_folder() {
+    let (mut s, _) = session();
+    let dir = std::env::temp_dir().join(format!("fc-frame-missing-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("not yet").join("stills").join("chosen.png");
+    let r = s.execute("file.exportFrame", json!({"path": path}));
+    let made = path.is_file();
+    let _ = std::fs::remove_dir_all(&dir);
+    r.unwrap();
+    assert!(made);
+}
+
 #[test]
 fn frame_export_selects_the_correct_monitor_time_and_original_media() {
     let (mut s, item) = session();
