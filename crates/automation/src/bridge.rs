@@ -166,6 +166,20 @@ impl BridgeClient {
         }
         crate::long_job::job_params(id, &mut params);
         let mut start = self.call("engine.execute", json!({"command": id, "params": params})).await?;
+        // (the engine knows what some answer, and when their job is all done)
+        start = match filmcraft_engine::waited::Waiter::new(id, start) {
+            Ok(mut w) => loop {
+                tokio::time::sleep(JOB_POLL).await;
+                let jobs = self.jobs().await?;
+                let job = w.job();
+                let entry = jobs.as_array().and_then(|a| a.iter().find(|j| j["id"].as_u64() == Some(job)));
+                let answer = entry.map_or_else(|| Some(Err(format!("{id}: job {job} is gone"))), |j| w.see(j));
+                if let Some(r) = answer {
+                    return r.map_err(AutomationError::App);
+                }
+            },
+            Err(start) => start,
+        };
         let Some((job, ingest)) = crate::long_job::started_job(&start) else { return Ok(start) };
         let done = loop {
             tokio::time::sleep(JOB_POLL).await;
@@ -451,6 +465,9 @@ mod tests {
                 let reply = match req["params"]["command"].as_str() {
                     Some("file.exportMedia" | "photos.upload") => json!({"job": 7, "path": "/tmp/out.mov"}),
                     Some("file.import") => json!({"items": [2], "errors": [], "ingest": {"copied": [], "job": {"job": 7}}}),
+                    Some("clip.hyperlapse360") => json!({"clips": [5], "stabilize": {"job": 7}}),
+                    Some("insta360.download") => json!({"job": 7, "names": ["VID_093"]}),
+                    Some("media.upscale") => json!({"off": [3]}),
                     Some("jobs.list") => {
                         polls += 1;
                         let finished = polls >= 3;
@@ -527,6 +544,35 @@ mod tests {
             assert_eq!(seen[0]["params"]["params"]["wait"], json!(false));
             assert_eq!(seen.iter().filter(|q| q["params"]["command"] == "jobs.list").count(), 3);
         }
+    }
+
+    /// The tools whose waited answer has a form of its own are polled as well, and answer in that
+    /// form; one that had nothing to do started no job, and its answer is the answer.
+    #[tokio::test]
+    async fn tools_with_an_answer_of_their_own_are_polled_as_jobs() {
+        let steady = json!({"clips": [{"clip": 5}]});
+        let (addr, seen) = fake_app_with(json!({"frames": 9}), Some(("vr360", steady.clone()))).await;
+        let b = BridgeClient::new(addr).unwrap();
+        let r = b.execute("clip.hyperlapse360", json!({"clips": [5], "wait": true})).await.unwrap();
+        assert_eq!(r, json!({"clips": [5], "stabilize": {"job": 7, "result": steady}}));
+        assert!(seen.lock().await.iter().all(|q| q["params"]["params"]["wait"] != json!(true)), "the app never waits");
+
+        let got = json!({"downloads": [{"name": "VID_093"}], "recordings": [{"item": 4}]});
+        let (addr, seen) = fake_app_with(json!({}), Some(("insta360", got))).await;
+        let b = BridgeClient::new(addr).unwrap();
+        let r = b.execute("insta360.download", json!({"names": ["VID_093"], "wait": true})).await.unwrap();
+        assert_eq!(r, json!({"job": 7, "names": ["VID_093"], "downloads": [{"name": "VID_093"}], "recordings": [{"item": 4}]}));
+        assert_eq!(seen.lock().await[0]["params"]["params"], json!({"names": ["VID_093"], "wait": false, "import": true}), "the app imports what it fetched");
+
+        let (addr, _) = fake_app_with(json!({}), Some(("vr360", json!({"error": "nothing was changed: stopped"})))).await;
+        let b = BridgeClient::new(addr).unwrap();
+        let e = b.execute("clip.hyperlapse360", json!({"wait": true})).await.unwrap_err().to_string();
+        assert!(e.contains("nothing was changed"), "{e}");
+
+        let (addr, seen) = fake_app(json!({})).await;
+        let b = BridgeClient::new(addr).unwrap();
+        assert_eq!(b.execute("media.upscale", json!({"off": true, "wait": true})).await.unwrap(), json!({"off": [3]}));
+        assert_eq!(seen.lock().await.len(), 1, "no job to ask for");
     }
 
     /// A stand-in for the app that serves any number of connections and answers each request on

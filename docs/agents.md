@@ -224,6 +224,17 @@ progress and stop it:
 - `file.import {wait: true}` runs the same way when the project's ingest settings make transcodes or
   proxies: the call returns when they are attached. The files are imported either way, so a failed
   ingest is in the answer's `errors`.
+- The 360° analyses (`clip.stabilize360`, `clip.follow360`, `clip.hyperlapse360`), `media.upscale`,
+  `media.interpolate`, the motion tracks (`track.create`, `track.refine`, `track.label`,
+  `track.blurObject`, `track.spotlight`), `clip.cutOut` and `insta360.download` run the same way.
+  Their `wait: true` answers have a form of their own (`result`, `outcome`, `track`, `outlines`,
+  `recordings`), and stay the same: `filmcraft_engine::waited` knows where the job leaves each part.
+  A command that turns out to have nothing to do (`off: true`) answers at once, without a job. As a
+  job, `clip.cutOut` makes two undo steps: the mask, then its movement.
+- `insta360.download` without `wait` only downloads, unless `import: true` is given: the recordings
+  are then imported when they are there, one at a time, in one undo step. Its `jobs.list` entry says
+  what it did under `insta360`: `importing` (how many are left), then `downloads` and `recordings`,
+  or `error`. If another project was opened meanwhile, nothing is imported into it.
 - `review.inbox {wait: true, timeout?}` (a wait for the user's next review comment, see
   [local-pipeline-upgrades.md](local-pipeline-upgrades.md#review-pointed-at-frames)) runs the same
   way: a job that waits for a new open comment or the timeout, its answer under `review`. So does

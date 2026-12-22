@@ -124,7 +124,7 @@ Merged on 2026-12-22, without conflicts: 32 commits, AV531–AV571, on this reco
 | 2 | export | AV548–AV553 | 6 |
 | 2 | audio | AV558–AV565 | 8 |
 
-Not used: AV536, AV537, AV544–AV547, AV554–AV557, AV566, AV567, AV572–AV579.
+Not used: AV536, AV537, AV544–AV547, AV554–AV557, AV566, AV567, AV575–AV579.
 
 **The Insta360 factory calibration lost its test and is off.** By a rule set before the numbers, new imports
 would use it only if the aligned seam was better in at least 14 of 19 X5 recordings and in the median. It was
@@ -158,7 +158,18 @@ numbers.
 
 ### Found on the way, not fixed
 
-- AutoCut runs `clip.stabilize360`, `clip.follow360`, `clip.hyperlapse360`, `media.upscale`, `media.interpolate`,
-  `clip.cutOut`, `track.label` and `insta360.download` on the app's UI thread (`crates/autocut/src/host.rs`), which
-  should freeze the window meanwhile. Read in the code, not tested.
 - A ProRes movie whose picture data is zeroed still makes a proxy job that says it worked.
+
+### Fixed after the sync
+
+- AV572–AV574: AutoCut ran `clip.stabilize360`, `clip.follow360`, `clip.hyperlapse360`, `media.upscale`,
+  `media.interpolate`, `clip.cutOut`, `track.label` and `insta360.download` on the app's UI thread, and the window
+  stood still meanwhile. `crates/autocut/tests/port_stays_free.rs` shows it for each of the eight; it failed eight times
+  before. They now run as jobs, for AutoCut and for agents over the bridge and MCP, with the answers `wait: true` gives
+  (`crates/engine/src/waited.rs`). Agents' `track.create`, `track.refine`, `track.blurObject`, `track.spotlight` and
+  `autocut.direct` as well.
+- Still on the UI thread: importing a downloaded 360° recording and aligning its lenses, one recording at a time (1.4 to
+  1.9 s each, measured on three X5 recordings).
+- Not changed: 47 other commands that take `wait` (previews, proxies, the export queue, voice tools, model downloads…)
+  still hold up the app when an agent sends them over the bridge with `wait: true`. The few of them AutoCut sends run as
+  jobs already, by its own list; a test in `crates/autocut/src/host.rs` keeps it so for whatever it sends next.

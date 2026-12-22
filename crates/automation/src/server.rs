@@ -4539,6 +4539,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A 360° analysis runs as a job too and answers as when it is waited for on the session's own
+    /// thread; a command with nothing to do is no failure.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_waited_360_analysis_answers_from_its_job() {
+        let mut s = demo();
+        let (clip, item) = {
+            let it = &s.active_sequence().unwrap().video_tracks[0].items[0];
+            (it.id.0, it.item.0)
+        };
+        s.execute("media.vrProperties", json!({"items": [item], "projection": "equirectangular"})).unwrap();
+        let mut c = Client::start(s);
+        c.init().await;
+        let r = c.call(1, "command_run", json!({"id": "clip.stabilize360", "params": {"clips": [clip], "mode": "smooth", "wait": true}})).await;
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        let v: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(v["result"]["clips"][0]["clip"], json!(clip), "{v}");
+        let r = c.call(2, "command_run", json!({"id": "media.upscale", "params": {"items": [item], "off": true, "wait": true}})).await;
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        let v: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(v, json!({"off": []}));
+    }
+
     /// A command that panicked used to poison the session lock, and every later call failed with
     /// "session lock poisoned" until the server was restarted.
     #[tokio::test(flavor = "multi_thread")]

@@ -1,8 +1,10 @@
 //! Long exports over MCP (docs/agents.md § Long exports): `file.exportMedia` (and the other
 //! [`LONG_COMMANDS`]: voice cloning, neural music, model downloads, Google Photos and YouTube
 //! uploads, YouTube sign-ins, Instagram Reels and sign-ins, AutoCut showcase jobs, recipe runs,
-//! waits for review comments and review packets' filmstrips) with `wait: true` runs as a background engine job; the server reports its progress as MCP
-//! `notifications/progress` (when the request carried a `progressToken`) and stops it on
+//! waits for review comments and review packets' filmstrips; and those whose waited answer the
+//! engine puts together, [`waited::takes`]) with `wait: true` runs as a background engine job; the
+//! server reports its progress as MCP `notifications/progress` (when the request carried a
+//! `progressToken`) and stops it on
 //! `notifications/cancelled`, deleting an export's partial output (an upload's file is the
 //! user's and is never touched). The session lock is only held for short polls, so other
 //! requests are answered while the job runs.
@@ -10,6 +12,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use filmcraft_engine::waited::{self, Waiter};
 use rmcp::RoleServer;
 use rmcp::model::{CallToolResult, ContentBlock as Content, ProgressNotificationParam, ProgressToken};
 use rmcp::service::{Peer, RequestContext};
@@ -55,6 +58,7 @@ pub const LONG_COMMANDS: &[&str] = &[
     "autocut.trailer",
     "autocut.roughCut",
     "autocut.quick",
+    "autocut.direct",
     "media.understandSpeech",
     "sequence.autoReframe",
     "clip.autoReframe",
@@ -130,18 +134,17 @@ pub fn add_error(v: &mut Value, e: &str) {
 
 /// Whether `command_run {id, params}` is a long call this module runs.
 pub fn is_long(id: &str, params: &Value) -> bool {
-    LONG_COMMANDS.contains(&id) && params.get("wait").and_then(Value::as_bool) == Some(true)
+    (LONG_COMMANDS.contains(&id) || waited::takes(id)) && params.get("wait").and_then(Value::as_bool) == Some(true)
 }
 
 /// The parameters a long call's job is started with: `wait: false` (the job runs in the
 /// background and its answer is read from `jobs.list`), or for a command whose waiting is the
 /// work itself ([`WAITS_IN_A_JOB`]) `job: true` with `wait` kept.
 pub fn job_params(id: &str, params: &mut Value) {
-    let Some(p) = params.as_object_mut() else { return };
-    if WAITS_IN_A_JOB.contains(&id) {
+    if !WAITS_IN_A_JOB.contains(&id) {
+        waited::as_job(id, params);
+    } else if let Some(p) = params.as_object_mut() {
         p.insert("job".into(), json!(true));
-    } else {
-        p.insert("wait".into(), json!(false));
     }
 }
 
@@ -177,6 +180,17 @@ impl FilmcraftMcp {
             Ok(v) => v,
             Err(e) => return CallToolResult::error(vec![Content::text(e.to_string())]),
         };
+        let mut waiter = None;
+        let start = match Waiter::new(id, start) {
+            Ok(w) => {
+                let job = w.job();
+                waiter = Some(w);
+                json!({"job": job})
+            }
+            // nothing to do (a made copy taken off again)
+            Err(start) if waited::takes(id) => return CallToolResult::success(vec![Content::text(serde_json::to_string_pretty(&start).unwrap_or_default())]),
+            Err(start) => start,
+        };
         let Some((job, ingest)) = started_job(&start) else {
             // nothing left to do (a model already installed, a preview already rendered, an import
             // with nothing to ingest)
@@ -194,7 +208,14 @@ impl FilmcraftMcp {
                 let (done, total) = (j["done"].as_f64().unwrap_or(0.0), j["total"].as_f64().unwrap_or(0.0));
                 rep.report(done, total, j["status"].as_str().unwrap_or_default()).await;
             }
-            if finished {
+            // the engine knows what this one answers, and when its job is all done
+            if let Some(w) = &mut waiter {
+                match state.as_ref().map_or_else(|| Some(Err(format!("{id}: job {job} is gone"))), |j| w.see(j)) {
+                    Some(Ok(v)) => return CallToolResult::success(vec![Content::text(serde_json::to_string_pretty(&v).unwrap_or_default())]),
+                    Some(Err(e)) => return CallToolResult::error(vec![Content::text(e)]),
+                    None => {}
+                }
+            } else if finished {
                 let extras: Vec<(&str, Value)> = JOB_EXTRAS.iter().filter_map(|k| Some((*k, state.as_ref()?.get(*k)?.clone()))).collect();
                 // what a generation made (items, clips), or why its results could not be brought in
                 let generated = state.as_ref().and_then(|j| j.get("generated")).cloned();
