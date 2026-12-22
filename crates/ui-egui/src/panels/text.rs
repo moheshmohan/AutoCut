@@ -1,14 +1,17 @@
 //! The Text panel: Transcript / Captions / Graphics tabs. The Graphics tab lists the text of every
 //! text layer in the sequence's graphics (#1487), with a search; clicking an entry goes to its clip
-//! and selects the layer, and the text edits in place (`graphics.set`). The Captions tab lists the caption
+//! and selects the layer, and the text edits in place (`graphics.set`). The list marks the graphics
+//! selected in the timeline and scrolls to one that joins the selection. The Captions tab lists the caption
 //! segments of a caption track with editable in/out timecodes and text, a toolbar (add, split,
 //! merge, delete), track choice and the track style. Every edit dispatches a `captions.*` engine
 //! command; every widget registers an automation id (`text.*`). The Transcript tab shows the
 //! sequence transcript as speaker paragraphs of clickable words (click, Shift+click to extend);
 //! the selection marks In/Out and can be extracted or lifted (`transcript.*` commands).
 
+use std::collections::HashSet;
+
 use egui::{Align2, Color32, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
-use filmcraft_project::{CaptionAlign, CaptionAnchor, CaptionFormat};
+use filmcraft_project::{CaptionAlign, CaptionAnchor, CaptionFormat, ClipId, ItemId};
 use filmcraft_time::{TimeDisplay, format_time};
 use serde_json::{Value, json};
 
@@ -57,10 +60,43 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     }
     let body = Rect::from_min_max(pos2(rect.min.x, rect.min.y + 34.0), rect.max);
     match app.ui.text_tab.as_str() {
-        "Captions" => captions(app, ui, body),
-        "Transcript" => transcript(app, ui, body),
+        "Captions" => {
+            track_graphics_selection(app, ui);
+            captions(app, ui, body)
+        }
+        "Transcript" => {
+            track_graphics_selection(app, ui);
+            transcript(app, ui, body)
+        }
         _ => graphics(app, ui, body),
     }
+}
+
+/// Where the Graphics list keeps the selection it saw last and the clip it still has to follow.
+fn graphics_follow_ids(ui: &egui::Ui) -> (egui::Id, egui::Id) {
+    let base = ui.make_persistent_id("text-graphics-follow-selection");
+    (base.with("previous-selection"), base)
+}
+
+/// Keeps the Graphics list's record of the selection current while another Text tab is shown, so
+/// returning to the Graphics tab neither follows a selection that did not change nor misses a
+/// clip that was deselected and selected again meanwhile (that one is left to follow).
+fn track_graphics_selection(app: &FilmcraftApp, ui: &egui::Ui) {
+    let (previous_id, follow_id) = graphics_follow_ids(ui);
+    let sel_clips = &app.session.state.selection;
+    let previous: Option<std::sync::Arc<Vec<ClipId>>> = ui.data(|d| d.get_temp(previous_id));
+    if previous.as_deref() == Some(sel_clips) {
+        return;
+    }
+    // No record yet counts as an empty selection, as in `graphics()`.
+    if let Some((sequence, seq)) = app.session.state.active_sequence.and_then(|id| app.session.project.sequence(id).map(|seq| (id, seq))) {
+        let before: HashSet<ClipId> = previous.unwrap_or_default().iter().copied().collect();
+        let listed: HashSet<ClipId> = graphic_texts(seq, app.session.playhead()).iter().map(|g| g.clip).collect();
+        if let Some(clip) = sel_clips.iter().copied().find(|clip| !before.contains(clip) && listed.contains(clip)) {
+            ui.data_mut(|d| d.insert_temp(follow_id, (sequence, clip)));
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(previous_id, std::sync::Arc::new(sel_clips.clone())));
 }
 
 fn tool_button(app: &mut FilmcraftApp, ui: &mut egui::Ui, r: Rect, icon: Icon, id: &str, label: &str, enabled: bool) -> bool {
@@ -346,11 +382,12 @@ pub fn graphic_texts(seq: &filmcraft_project::Sequence, at: filmcraft_time::Tick
 }
 
 /// The Graphics tab (#1487): the text of every text layer in the sequence, searchable. The
-/// timecode goes to the clip and selects the layer; the text edits in place.
+/// timecode goes to the clip and selects the layer; the text edits in place. The timeline
+/// selection is marked in the list, which scrolls once to a clip that joins it.
 fn graphics(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let t = app.tokens;
     let project = app.session.project.clone();
-    let Some(seq) = app.session.state.active_sequence.and_then(|id| project.sequence(id)) else {
+    let Some((sequence, seq)) = app.session.state.active_sequence.and_then(|id| project.sequence(id).map(|seq| (id, seq))) else {
         crate::dock::placeholder(ui, rect, &t, tl!("Open a sequence to search its graphics"));
         return;
     };
@@ -375,6 +412,39 @@ fn graphics(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let sel_clips = app.session.state.selection.clone();
     let sel_layers = app.session.state.graphic_layers.clone();
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(4.0)).id_salt("graphics-text-list"));
+    let (previous_id, follow_id) = graphics_follow_ids(ui);
+    let listed_clips: HashSet<ClipId> = entries.iter().map(|g| g.clip).collect();
+    let listed = |clip: &ClipId| listed_clips.contains(clip);
+    // Selected layers belong to the first selected graphic clip, the one graphics commands act on
+    // (it may hold only shape layers, in which case no text row is narrowed to a layer).
+    let primary_clip = sel_clips.iter().copied().find(|&clip| filmcraft_engine::graphics::is_graphic(&app.session, seq, clip));
+    let layer_clip = primary_clip.filter(|&clip| {
+        let layers = seq.find_item(clip).map_or(0, |(_, it)| filmcraft_project::graphic::layer_indices(&it.effects).len());
+        sel_layers.iter().any(|&layer| layer < layers)
+    });
+    // The selection seen last frame is recorded every frame, apart from the pending reveal below,
+    // so a clip that joined the selection while a reveal waits still counts as new. The other Text
+    // tabs keep the record current too (`track_graphics_selection`), so only a real change follows.
+    let chosen_id = follow_id.with("chosen-here");
+    let previous: std::sync::Arc<Vec<ClipId>> = child.data(|d| d.get_temp(previous_id)).unwrap_or_default();
+    // A row picked in this list (its timecode) is not scrolled to afterwards.
+    let chosen: Option<ClipId> = child.data_mut(|d| d.remove_temp(chosen_id));
+    let unchanged = *previous == sel_clips;
+    let added = if unchanged {
+        None
+    } else {
+        let before: HashSet<ClipId> = previous.iter().copied().collect();
+        let joined: Vec<ClipId> = sel_clips.iter().copied().filter(|clip| !before.contains(clip)).collect();
+        if chosen.is_some_and(|clip| joined.contains(&clip)) { None } else { joined.into_iter().find(listed) }
+    };
+    // Follow a graphic clip that joined the selection (a click, or one added with Shift). A newer
+    // one replaces a reveal that is still waiting for its row to show or a text field to let go.
+    let waiting: Option<(ItemId, ClipId)> = child.data(|d| d.get_temp(follow_id));
+    let mut follow =
+        added.map(|clip| (sequence, clip)).or_else(|| waiting.filter(|&(seq, clip)| seq == sequence && sel_clips.contains(&clip) && listed(&clip)));
+    // When the layer clip's selected layers are all shapes, none of its text rows is selected; the
+    // reveal then takes the clip's first listed row instead of waiting for a row that cannot match.
+    let layer_clip_has_selected_row = layer_clip.is_some_and(|clip| entries.iter().any(|g| g.clip == clip && sel_layers.contains(&g.layer)));
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("graphics-text-scroll").show(&mut child, |ui| {
         ui.set_width(list.width() - 12.0);
         let mut shown = 0;
@@ -384,7 +454,8 @@ fn graphics(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             }
             shown += 1;
             let key = format!("{}.{}", g.clip.0, g.layer);
-            let selected = sel_clips.contains(&g.clip) && sel_layers.contains(&g.layer);
+            let layer_selected = Some(g.clip) == layer_clip && sel_layers.contains(&g.layer);
+            let selected = if Some(g.clip) == layer_clip { layer_selected } else { sel_clips.contains(&g.clip) };
             let fill = if selected {
                 t.row_selected
             } else if n % 2 == 1 {
@@ -402,8 +473,17 @@ fn graphics(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     ui.vertical(|ui| {
                         ui.set_width(92.0);
                         let goto = ui.add(egui::Button::new(egui::RichText::new(tc(g.start)).font(Tokens::mono(11.0)).color(t.hot_text)).frame(false));
+                        // A button shows its state as on or off; only list items and the like carry "selected".
+                        ui.ctx().accesskit_node_builder(goto.id, |node| {
+                            node.set_toggled(if selected { egui::accesskit::Toggled::True } else { egui::accesskit::Toggled::False });
+                        });
                         app.auto.add(&format!("text.graphics.{key}.goto"), goto.rect, "Go to graphic");
                         if goto.clicked() {
+                            ui.data_mut(|d| d.insert_temp(chosen_id, g.clip));
+                            // The user chose this clip themselves: a reveal still waiting for it (a field held the keyboard) is dropped.
+                            if follow.is_some_and(|target| target.1 == g.clip) {
+                                follow = None;
+                            }
                             actions.push(("playhead.set".into(), json!({"time": g.start.0})));
                             select(&mut actions);
                         }
@@ -427,7 +507,11 @@ fn graphics(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         app.auto.add(&format!("text.graphics.{key}.text"), resp.rect, "Graphic text");
                         if resp.has_focus() {
                             ui.data_mut(|d| d.insert_temp(tkey, buf.clone()));
-                            if !selected {
+                            // Choosing the row by editing it needs no scroll when the field lets go.
+                            if follow.is_some_and(|target| target.1 == g.clip) {
+                                follow = None;
+                            }
+                            if !layer_selected {
                                 select(&mut actions);
                             }
                         } else {
@@ -439,6 +523,15 @@ fn graphics(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     });
                 });
             });
+            if let Some(target) = follow
+                && target.1 == g.clip
+                && (selected || Some(g.clip) == layer_clip && !layer_clip_has_selected_row)
+                && !ui.ctx().text_edit_focused()
+            {
+                // Follow once when the chosen clip has a listed row. A filter or another field's focus can defer the scroll.
+                ui.scroll_to_rect(fr.response.rect, None);
+                follow = None;
+            }
             app.auto.add(&format!("text.graphics.{key}.row"), fr.response.rect, &g.text);
             ui.add_space(2.0);
         }
@@ -451,6 +544,19 @@ fn graphics(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 })
                 .color(t.text_faint),
             );
+        }
+    });
+    child.data_mut(|d| {
+        if !unchanged {
+            d.insert_temp(previous_id, std::sync::Arc::new(sel_clips));
+        }
+        match follow {
+            Some(target) => {
+                d.insert_temp(follow_id, target);
+            }
+            None => {
+                d.remove::<(ItemId, ClipId)>(follow_id);
+            }
         }
     });
     run(app, ui, actions);

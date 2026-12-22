@@ -7,7 +7,9 @@
 
 use std::sync::mpsc::{Sender, channel};
 
+use egui::accesskit::Role;
 use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::{Value, json};
@@ -354,6 +356,206 @@ fn the_text_panels_graphics_tab_lists_and_edits_graphic_text() {
     assert_eq!(d.exec("history.list", json!({}))["undo"].as_array().unwrap().len(), undo0 + 1, "one undo step");
     assert_eq!(rows(&mut d), ["Night Drive", "Closing credits"]);
     d.shot("text-panel-graphics");
+}
+
+/// Lets go of the focused field, as leaving it with the mouse or Tab does.
+fn release_focus(d: &mut Driver) {
+    let focused = d.harness.ctx.memory(|m| m.focused()).expect("a field has the keyboard");
+    d.harness.ctx.memory_mut(|m| m.surrender_focus(focused));
+    assert_eq!(d.harness.ctx.memory(|m| m.focused()), None, "the field let go");
+}
+
+/// Twenty-four one-line titles on the demo sequence, half a second long, one a second.
+fn add_titles(d: &mut Driver) -> Vec<u64> {
+    let mut clips = Vec::new();
+    for i in 0..24 {
+        d.exec("playhead.set", json!({"seconds": i}));
+        clips.push(d.exec("graphics.newText", json!({"text": format!("Title {i}"), "seconds": 0.5}))["clip"].as_u64().unwrap());
+    }
+    d.exec("playhead.set", json!({"seconds": 0.0}));
+    clips
+}
+
+/// [`add_titles`] with the Graphics tab open and the first title selected.
+fn many_titles(d: &mut Driver) -> Vec<u64> {
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    let clips = add_titles(d);
+    d.exec("graphics.selectLayer", json!({"clip": clips[0], "layers": []}));
+    d.ok("ui.click", json!({"id": "text.tab.Graphics"}));
+    d.frames(30);
+    clips
+}
+
+/// Where the row of `clip`'s first layer is: above the list (-1), in view (0) or below it (1).
+fn row_place(d: &mut Driver, clip: u64) -> i32 {
+    let (panel, search) = (d.rect("panel.Text"), d.rect("text.graphics.search"));
+    let (top, bottom) = (search[1] + search[3], panel[1] + panel[3]);
+    let row = d.rect(&format!("text.graphics.{clip}.0.row"));
+    let center = row[1] + row[3] / 2.0;
+    if center < top { -1 } else { i32::from(center >= bottom) }
+}
+
+/// Scroll the list with the wheel, far enough to reach its end.
+fn scroll_list(d: &mut Driver, dy: f64) {
+    let (panel, search) = (d.rect("panel.Text"), d.rect("text.graphics.search"));
+    let y = (search[1] + search[3] + panel[1] + panel[3]) / 2.0;
+    d.ok("ui.scroll", json!({"x": search[0] + 30.0, "y": y, "dy": dy}));
+    d.frames(30);
+}
+
+/// Whether the row of `clip`'s layer `layer` is reported as selected (its timecode button is on).
+fn row_on(d: &mut Driver, clip: u64, layer: u64) -> bool {
+    let r = d.rect(&format!("text.graphics.{clip}.{layer}.goto"));
+    let toggled = d
+        .harness
+        .query_all_by_role(Role::Button)
+        .find(|node| node.accesskit_node().toggled().is_some() && (r[1]..r[1] + r[3]).contains(&f64::from(node.rect().center().y)))
+        .expect("the layer's timecode button")
+        .accesskit_node()
+        .toggled();
+    toggled == Some(egui::accesskit::Toggled::True)
+}
+
+/// Upstream #5537: a graphic that joins the timeline selection is scrolled into view once, without
+/// moving the playhead, the keyboard focus or the layer selection.
+#[test]
+fn graphics_list_reveals_timeline_selection_once_without_moving_focus() {
+    let mut d = Driver::demo();
+    let clips = many_titles(&mut d);
+    let last = clips[23];
+    assert_eq!(row_place(&mut d, last), 1, "the last title starts below the list");
+    let playhead = d.app().session.playhead();
+    let focus = d.harness.ctx.memory(|m| m.focused());
+    d.exec("timeline.select", json!({"clips": [last], "add": true}));
+    d.frames(30);
+    assert_eq!(row_place(&mut d, last), 0, "selection brings the last title into view");
+    assert_eq!(d.app().session.playhead(), playhead);
+    assert_eq!(d.harness.ctx.memory(|m| m.focused()), focus, "following leaves keyboard focus alone");
+    assert!(d.app().session.state.graphic_layers.is_empty(), "following a clip does not select a layer");
+    assert!(row_on(&mut d, last, 0));
+    scroll_list(&mut d, 2000.0);
+    assert_eq!(row_place(&mut d, last), 1, "manual scrolling stays put while selection is unchanged");
+    d.exec("timeline.select", json!({"clips": []}));
+    d.frames(3);
+    d.exec("timeline.select", json!({"clips": [last]}));
+    d.frames(30);
+    assert_eq!(row_place(&mut d, last), 0, "selected again after a deselection, it comes into view again");
+}
+
+#[test]
+fn graphics_list_follows_the_newest_selection_while_an_earlier_reveal_waits() {
+    let mut d = Driver::demo();
+    let clips = many_titles(&mut d);
+    // a text field holds the keyboard, so the reveal has to wait
+    d.ok("ui.click", json!({"id": "text.graphics.search"}));
+    d.ok("ui.type", json!({"text": "Title"}));
+    d.frames(3);
+    d.exec("timeline.select", json!({"clips": [clips[5]], "add": true}));
+    d.frames(3);
+    d.exec("timeline.select", json!({"clips": [clips[23]], "add": true}));
+    d.frames(30);
+    assert_eq!(row_place(&mut d, clips[23]), 1, "nothing scrolls while the search field has the keyboard");
+    release_focus(&mut d);
+    d.frames(30);
+    assert_eq!(row_place(&mut d, clips[23]), 0, "the newest title is in view once the field lets go");
+}
+
+#[test]
+fn graphics_list_does_not_follow_a_row_chosen_by_editing_it() {
+    let mut d = Driver::demo();
+    let clips = many_titles(&mut d);
+    d.ok("ui.click", json!({"id": format!("text.graphics.{}.0.text", clips[3])}));
+    d.frames(5);
+    assert_eq!(d.app().session.state.selection, vec![filmcraft_project::ClipId(clips[3])], "focusing the text selects its clip");
+    scroll_list(&mut d, -2000.0);
+    assert_eq!(row_place(&mut d, clips[3]), -1, "the edited row scrolled out above the list");
+    release_focus(&mut d);
+    d.frames(30);
+    assert_eq!(row_place(&mut d, clips[3]), -1, "leaving the edited row does not scroll back to it");
+}
+
+#[test]
+fn graphics_list_reveals_a_clip_whose_selected_layer_is_a_shape() {
+    let mut d = Driver::demo();
+    let clips = many_titles(&mut d);
+    let mixed = clips[23];
+    let shape = d.exec("graphics.newShape", json!({"clip": mixed, "shape": "ellipse"}))["layer"].as_u64().unwrap() as usize;
+    d.exec("graphics.selectLayer", json!({"clip": mixed, "layers": [shape]}));
+    d.exec("timeline.select", json!({"clips": []}));
+    d.frames(30);
+    scroll_list(&mut d, 2000.0);
+    assert_eq!(row_place(&mut d, mixed), 1);
+    d.exec("timeline.select", json!({"clips": [mixed]}));
+    assert_eq!(d.app().session.state.graphic_layers, vec![shape], "the selected shape layer stays selected");
+    d.frames(30);
+    assert_eq!(row_place(&mut d, mixed), 0, "the clip is revealed although none of its text rows is selected");
+}
+
+#[test]
+fn graphics_list_follows_what_changed_while_another_tab_was_shown() {
+    let mut d = Driver::demo();
+    let clips = many_titles(&mut d);
+    let last = clips[23];
+    d.exec("timeline.select", json!({"clips": [last]}));
+    d.frames(30);
+    scroll_list(&mut d, 2000.0);
+    assert_eq!(row_place(&mut d, last), 1, "the selected title scrolled out below the list");
+    d.ok("ui.click", json!({"id": "text.tab.Captions"}));
+    d.frames(3);
+    d.ok("ui.click", json!({"id": "text.tab.Graphics"}));
+    d.frames(30);
+    assert_eq!(row_place(&mut d, last), 1, "returning with the same selection keeps the user's scroll position");
+    d.ok("ui.click", json!({"id": "text.tab.Transcript"}));
+    d.frames(3);
+    d.exec("timeline.select", json!({"clips": []}));
+    d.frames(3);
+    d.exec("timeline.select", json!({"clips": [last]}));
+    d.frames(3);
+    d.ok("ui.click", json!({"id": "text.tab.Graphics"}));
+    d.frames(30);
+    assert_eq!(row_place(&mut d, last), 0, "the clip selected again while the tab was hidden is brought into view");
+}
+
+#[test]
+fn graphics_list_follows_a_selection_made_before_the_text_panel_first_opened_on_captions() {
+    let mut d = Driver::demo();
+    let clips = add_titles(&mut d);
+    d.exec("timeline.select", json!({"clips": [clips[23]]}));
+    d.frames(3);
+    // the Text panel opens for the first time, on its Captions tab
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.frames(3);
+    d.ok("ui.click", json!({"id": "text.tab.Graphics"}));
+    d.frames(30);
+    assert_eq!(row_place(&mut d, clips[23]), 0);
+}
+
+/// A selected graphic clip is marked whole; selected layers narrow it to their own rows, and they
+/// belong to the first selected graphic only.
+#[test]
+fn graphics_list_marks_the_selected_clip_or_its_selected_layers() {
+    let mut d = Driver::demo();
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    let shape = d.exec("graphics.newShape", json!({"shape": "rectangle"}))["clip"].as_u64().unwrap();
+    let title = d.exec("graphics.newText", json!({"text": "First layer"}))["clip"].as_u64().unwrap();
+    d.exec("graphics.newText", json!({"clip": title, "text": "Second layer"}));
+    assert_eq!(d.exec("graphics.newShape", json!({"clip": title, "shape": "ellipse"}))["layer"].as_u64(), Some(2));
+    d.ok("ui.click", json!({"id": "text.tab.Graphics"}));
+    let rows = |d: &mut Driver| {
+        d.frames(3);
+        (row_on(d, title, 0), row_on(d, title, 1))
+    };
+    d.exec("graphics.selectLayer", json!({"clip": title, "layers": [1]}));
+    assert_eq!(rows(&mut d), (false, true), "a selected text layer is its own row");
+    d.exec("graphics.selectLayer", json!({"clip": title, "layers": []}));
+    assert_eq!(rows(&mut d), (true, true), "the clip without a layer is all its rows");
+    // a selected shape layer of the clip's own selects none of its text rows
+    d.exec("graphics.selectLayer", json!({"clip": title, "layers": [2]}));
+    assert_eq!(rows(&mut d), (false, false));
+    // a shape-only clip selected first owns the layer selection; the text clip stays whole
+    d.exec("graphics.selectLayer", json!({"clip": shape, "layers": [0]}));
+    d.exec("timeline.select", json!({"clips": [title], "add": true}));
+    assert_eq!(rows(&mut d), (true, true));
 }
 
 /// Keyframed text: the Graphics tab shows a clip's text at the clip's start when the playhead is
