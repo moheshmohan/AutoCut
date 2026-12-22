@@ -1,4 +1,4 @@
-//! Minimal WAV (RIFF/RF64 PCM 8/16/24/32-bit int, 32/64-bit float) source, with the Broadcast Wave
+//! Minimal WAV (RIFF/RF64 PCM 8/16/24/32/64-bit int, 32/64-bit float) source, with the Broadcast Wave
 //! start time: `bext` TimeReference (EBU Tech 3285), else iXML `BWF_TIME_REFERENCE_LOW/HIGH`. The
 //! full `riff` crate (all BWF metadata, AIFF) will replace this.
 
@@ -184,6 +184,7 @@ impl WavSource {
             (24, _, &[a, b, c]) => ((i32::from_le_bytes([0, a, b, c]) >> 8) as f32) / 8_388_608.0,
             (32, false, &[a, b, c, d]) => i32::from_le_bytes([a, b, c, d]) as f32 / 2_147_483_648.0,
             (32, true, &[a, b, c, d]) => f32::from_le_bytes([a, b, c, d]),
+            (64, false, b) => (i64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f64 / 9_223_372_036_854_775_808.0) as f32,
             (64, true, b) => f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32,
             _ => 0.0,
         }
@@ -318,6 +319,44 @@ mod tests {
         let riff = (v.len() - 8) as u32;
         v[4..8].copy_from_slice(&riff.to_le_bytes());
         v
+    }
+
+    /// A stereo file of 64-bit integers, plain and WAVE_FORMAT_EXTENSIBLE, plays its samples, not
+    /// silence: opening it was accepted, but every sample read as 0.
+    #[test]
+    fn sixty_four_bit_integers_are_decoded() {
+        let samples = [i64::MAX, i64::MIN, 1 << 62, -(1 << 61), 0, i64::from(i32::MAX) << 32];
+        let data: Vec<u8> = samples.iter().flat_map(|v| v.to_le_bytes()).collect();
+        for extensible in [false, true] {
+            let mut fmt = Vec::new();
+            fmt.extend(if extensible { 0xFFFEu16 } else { 1 }.to_le_bytes());
+            fmt.extend(2u16.to_le_bytes());
+            fmt.extend(48_000u32.to_le_bytes());
+            fmt.extend((48_000u32 * 16).to_le_bytes());
+            fmt.extend(16u16.to_le_bytes());
+            fmt.extend(64u16.to_le_bytes());
+            if extensible {
+                fmt.extend(22u16.to_le_bytes());
+                fmt.extend(64u16.to_le_bytes());
+                fmt.extend(3u32.to_le_bytes());
+                // KSDATAFORMAT_SUBTYPE_PCM
+                fmt.extend([1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
+            }
+            let mut body = b"WAVE".to_vec();
+            for (id, chunk) in [(b"fmt ", &fmt), (b"data", &data)] {
+                body.extend_from_slice(id);
+                body.extend((chunk.len() as u32).to_le_bytes());
+                body.extend_from_slice(chunk);
+            }
+            let mut wav = b"RIFF".to_vec();
+            wav.extend((body.len() as u32).to_le_bytes());
+            wav.extend(body);
+            let src = WavSource::parse("int64.wav", wav.into()).unwrap();
+            assert_eq!(src.info().audio_streams[0].bits_per_sample, Some(64));
+            let out = src.audio(0, 3, 48_000).unwrap();
+            assert_eq!(out.channels[0], [1.0, 0.5, 0.0], "extensible: {extensible}");
+            assert_eq!(out.channels[1], [-1.0, -0.25, 1.0], "extensible: {extensible}");
+        }
     }
 
     #[test]
