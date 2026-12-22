@@ -93,7 +93,7 @@ and `filmcraft-cli`.
 | `instagram` | L5 | Instagram publishing (Instagram API with Instagram Login, graph.instagram.com): the user's own Meta app set up once (its secret in the Keychain), the professional account connected through Instagram's business login (a loopback listener on the registered `localhost` port from `oauth`, or the address pasted back) or a pasted 60-day dashboard token, refreshed with `ig_refresh_token` once a day old; Reels from local files through Meta's resumable upload (`rupload.facebook.com`; resumed after a dropped connection and across runs) or from a public `video_url`, processing polled (at most 5 minutes), `media_publish`, the 24-hour limits counted, Meta's errors in words — behind a fakeable transport, tested against a mock Instagram on `127.0.0.1`; hosts install its publisher as the engine's `Session::instagram.publisher` for `instagram.connect`, `instagram.account`, `instagram.limits`, `instagram.disconnect` and `instagram.publish` ([README](../crates/instagram/README.md)). Same-layer edge to `oauth` |
 | `screenagent` | L5 | eyes and hands for the agent: window capture, UI grounding (Qwen2.5-VL via Ollama), input synthesis with hard budgets — drives the Google Photos picker ([README](../crates/screenagent/README.md)) |
 | `insta360` | L5 | Insta360 footage: recordings found where Insta360 Studio downloads its cloud files and on camera cards (with their `.lrv` proxies), and cloud downloads by driving Insta360 Studio with the screen agent ([README](../crates/insta360/README.md)) |
-| `platform` | L5 | OS media FFI only: hardware video decoding (VideoToolbox H.264 / HEVC on macOS; Media Foundation / Direct3D 11 H.264 / HEVC / VP9 / AV1 on Windows; VA-API H.264 / HEVC on Linux, with our own parsers and DPBs driving the stateless hardware; a no-op elsewhere) behind `codecs::VideoDecoder`, with transparent fallback to our decoders, and hardware H.264 encoding (VideoToolbox, opt-in; on chips with two media engines a 4K export is encoded by two real-time sessions taking keyframe intervals in turn, joined into one stream: `parallel_encode`) and H.265 encoding (VideoToolbox, the only H.265 encoder; the format exists only where a hardware encoder does) and NVIDIA NVENC H.264 (Windows and 64-bit Linux, opt-in) and H.265 (Windows, FilmCraft's only H.265 encoder there) encoding behind `export::VideoEncoder`; H.264 declines to the built-in encoder for what the hardware does not take; lowers the priority of background job threads (macOS: default QoS at relative priority −15, [ADR 0002](adr/0002-background-thread-priority.md)). The one crate allowed `unsafe` ([ADR 0001](adr/0001-platform-ffi.md), [README](../crates/platform/README.md)) |
+| `platform` | L5 | OS media FFI only: hardware video decoding (VideoToolbox H.264 / HEVC / VP9 / AV1 on macOS; Media Foundation / Direct3D 11 H.264 / HEVC / VP9 / AV1 on Windows; VA-API H.264 / HEVC on Linux, with our own parsers and DPBs driving the stateless hardware; a no-op elsewhere) behind `codecs::VideoDecoder`, with transparent fallback to our decoders, and hardware H.264 encoding (VideoToolbox, opt-in; on chips with two media engines a 4K export is encoded by two real-time sessions taking keyframe intervals in turn, joined into one stream: `parallel_encode`) and H.265 encoding (VideoToolbox, the only H.265 encoder; the format exists only where a hardware encoder does) and NVIDIA NVENC H.264 (Windows and 64-bit Linux, opt-in) and H.265 (Windows, FilmCraft's only H.265 encoder there) encoding behind `export::VideoEncoder`; H.264 declines to the built-in encoder for what the hardware does not take; lowers the priority of background job threads (macOS: default QoS at relative priority −15, [ADR 0002](adr/0002-background-thread-priority.md)). The one crate allowed `unsafe` ([ADR 0001](adr/0001-platform-ffi.md), [README](../crates/platform/README.md)) |
 | `filmcraft` | L6 | desktop binary: eframe/wgpu window, cpal audio output, file dialogs, native macOS menu, TCP control server |
 | `filmcraft-cli` | L6 | headless CLI: `exec`, `run`, `inspect`, `describe`, `commands`, `import`, `export`, `render`, `probe`, `mcp`; `--bridge` targets the running app |
 | `filmcraft-web` | L6 | the browser app (wasm32): eframe web runner on WebGPU/WebGL2, Blob-backed services, OPFS recovery, WebAudio, WebCodecs, `window.filmcraft` API ([web.md](web.md)) |
@@ -291,8 +291,9 @@ file ──► codecs (MP4/MOV, MKV, audio)        demux + decode, GOP-aware see
   hardware decoder can take precedence. The GOP cache never holds its lock while decoding.
 - **Hardware decoding.** The apps (desktop, CLI / headless MCP, bench) call
   `filmcraft_platform::register()` at startup, which on macOS registers a VideoToolbox factory for
-  `avcC` / `hvcC` streams (8 / 10-bit, 4:2:0 and 4:2:2; elsewhere it does nothing), and on Windows a
-  Media Foundation one (below). The factory
+  `avcC` / `hvcC` streams (8 / 10-bit, 4:2:0 and 4:2:2) and `vpcC` / `av1C` ones (8 / 10-bit, 4:2:0,
+  where the Mac has the hardware; no reordering, a VP9 session made at the first key frame), and on
+  Windows a Media Foundation one (below). The factory
   declines (our decoder is used) when Settings ▸ Playback ▸ Hardware decoding is Off
   (`codecs::hw::set_hardware_decoding`, applied by the engine whenever preferences change), for
   formats it does not take, and when the OS cannot create a *hardware* session for the stream.
@@ -305,7 +306,9 @@ file ──► codecs (MP4/MOV, MKV, audio)        demux + decode, GOP-aware see
   interchangeable (bit-exact in the parity tests). If the hardware fails mid-stream (decode error,
   session lost to a GPU change or sleep, changed in-band parameter sets), the hybrid builds
   `codecs::software_video_decoder` (built-in factories only), replays the samples since the last
-  restart point and continues in software for that instance; it is logged and counted. A source
+  restart point before which every picture came out, and continues in software for that instance; it
+  is logged and counted. A run too long to replay is decoded again from its key frame within the same
+  request (`VideoDecoder::must_restart`). A source
   already open keeps its decoder when the setting changes, until it is reopened. `perf.stats`
   `decode.hardware` reports hardware vs software frames, sessions, declines and fallbacks, and the
   registered `backend`.

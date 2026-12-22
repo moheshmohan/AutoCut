@@ -3,7 +3,8 @@
 //!
 //! [`register`] puts the platform's hardware decoder factory in front of FilmCraft's own decoders
 //! (`filmcraft_codecs::register_video_decoder`). Today that is VideoToolbox on macOS for H.264
-//! (`avcC`) and HEVC (`hvcC`) streams, 8- and 10-bit, 4:2:0 and 4:2:2; Media Foundation / DXVA on
+//! (`avcC`) and HEVC (`hvcC`) streams, 8- and 10-bit, 4:2:0 and 4:2:2, and VP9 (`vpcC`) and AV1
+//! (`av1C`) at 8- and 10-bit 4:2:0 where the Mac has the hardware; Media Foundation / DXVA on
 //! Windows; NVDEC ([`nvdec`], NVIDIA's driver) and VA-API ([`vaapi`]) on Linux for H.264 and HEVC; on other systems (and on
 //! Linux with neither) registration does nothing and reports [`Availability::Unavailable`]. It also registers a
 //! hardware H.264 encoder factory (`filmcraft_export::register_encoder`) that only acts when an
@@ -16,7 +17,9 @@
 //! - the factory declines (falls through to the software decoder) when Settings ▸ Playback ▸
 //!   Hardware decoding is Off (`filmcraft_codecs::hw::set_hardware_decoding`), when the stream's
 //!   format is one the hardware path does not take, or when the OS cannot create a hardware
-//!   session for it (profile, size, no hardware decoder);
+//!   session for it (profile, size, no hardware decoder). VideoToolbox VP9 is the one exception:
+//!   its session is made at the first key frame (the entry may carry provisional defaults), so a
+//!   session it rejects is reported by that first decode and falls back there, not declined here;
 //! - a decoder that fails mid-stream switches to the software decoder transparently
 //!   ([`HybridDecoder`]) and logs it.
 //!
@@ -185,11 +188,12 @@ pub fn registered() -> bool {
 }
 
 /// Whether this system's hardware decoder takes the stream of `entry` (whatever the Hardware
-/// decoding setting says): diagnostics and tests.
+/// decoding setting says): diagnostics and tests. For VP9 on a Mac this checks the codec and the
+/// format only: its session is made at the first key frame ([`videotoolbox::VtDecoder::new`]).
 pub fn hardware_decoder_for(entry: &filmcraft_isobmff::SampleEntry) -> bool {
     #[cfg(target_os = "macos")]
     {
-        filmcraft_codecs::hw::NalStreamInfo::from_entry(entry).and_then(|r| r.ok()).is_some_and(|info| videotoolbox::VtDecoder::new(info).is_ok())
+        videotoolbox_stream(entry).is_some_and(|info| videotoolbox::VtDecoder::new(info).is_ok())
     }
     #[cfg(target_os = "windows")]
     {
@@ -212,16 +216,29 @@ pub fn hardware_decoder_for(entry: &filmcraft_isobmff::SampleEntry) -> bool {
     }
 }
 
+/// What VideoToolbox needs to know about an `avcC` / `hvcC` / `vpcC` / `av1C` stream (`None`: another
+/// codec, or a damaged record).
+#[cfg(target_os = "macos")]
+fn videotoolbox_stream(entry: &filmcraft_isobmff::SampleEntry) -> Option<filmcraft_codecs::hw::StreamInfo> {
+    use filmcraft_codecs::hw::{FrameStreamInfo, NalStreamInfo, StreamInfo};
+    match NalStreamInfo::from_entry(entry) {
+        Some(info) => info.ok().map(StreamInfo::Nal),
+        None => FrameStreamInfo::from_entry(entry)?.ok().map(StreamInfo::Frame),
+    }
+}
+
 /// The VideoToolbox factory: a [`HybridDecoder`] around [`videotoolbox::VtDecoder`] for `avcC` /
-/// `hvcC` streams VideoToolbox can decode in hardware, `None` otherwise.
+/// `hvcC` / `vpcC` / `av1C` streams VideoToolbox can decode in hardware, `None` otherwise.
 #[cfg(target_os = "macos")]
 pub fn videotoolbox_factory(entry: &filmcraft_isobmff::SampleEntry) -> Option<filmcraft_codecs::Result<Box<dyn filmcraft_codecs::VideoDecoder>>> {
     if !filmcraft_codecs::hw::hardware_decoding() {
         return None;
     }
-    let info = filmcraft_codecs::hw::NalStreamInfo::from_entry(entry)?.ok()?;
+    let info = videotoolbox_stream(entry)?;
     match videotoolbox::VtDecoder::new(info.clone()) {
-        Ok(vt) => Some(Ok(Box::new(HybridDecoder::new(Box::new(vt), entry.clone(), info)))),
+        // VideoToolbox builds its VP9 session from the first key frame, so the hybrid takes that
+        // key frame as the parameter baseline; entry-based backends keep the entry's.
+        Ok(vt) => Some(Ok(Box::new(HybridDecoder::new(Box::new(vt), entry.clone(), info).defer_vp9_baseline()))),
         Err(why) => {
             log::info!("hardware decoding declined for {} video: {why}", entry.codec.name());
             filmcraft_codecs::hw::note_hw_declined();

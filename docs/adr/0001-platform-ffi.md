@@ -65,9 +65,13 @@ Registering a hardware decoder never makes a file undecodable, and never changes
   sleep, in-band parameter sets that differ from the sample entry) becomes the software decoder
   for that stream without the caller noticing: `HybridDecoder` replays the samples since the last
   restart point through it and drops pictures already returned. It is logged and counted
-  (`perf.stats` `decode.hardware.fallbacks`).
+  (`perf.stats` `decode.hardware.fallbacks`). A restart point counts once every picture before it is
+  out, because an asynchronous decoder may report a lost picture after the next key frame went in, or
+  only when it is flushed. If a run was too long to be kept for the replay, the decoder asks to be
+  restarted (`VideoDecoder::must_restart`) and the frame cache does so within the same request.
 - Pictures are interchangeable with the software decoder's: same planes (bit-exact on the H.264
-  High, HEVC Main and Main 10 parity fixtures, including after seeks and flushes), colour, pixel
+  High, HEVC Main and Main 10, VP9 profile 0 and 2 and AV1 8- and 10-bit parity fixtures,
+  including after seeks and flushes), colour, pixel
   aspect, pts and presentation order. Tests compare the two on every run on macOS, and the
   fallback logic is tested on every platform with a stand-in hardware decoder.
 

@@ -27,6 +27,21 @@ let availability = filmcraft_platform::register(); // Available("VideoToolbox") 
   reorder buffer of the stream's own depth (`max_num_reorder_frames` /
   `sps_max_num_reorder_pics`) restores presentation order; a run starting at an HEVC CRA leaves
   out its RASL pictures, as our decoder does. Each seek (`reset`) starts a fresh session.
+- **macOS: VideoToolbox VP9 (`vpcC`) and AV1 (`av1C`)**, 4:2:0 at 8 and 10 bits (VP9 profiles 0 and
+  2, AV1 main), 64 to 8192 pixels a side, where the chip has the decoder. macOS keeps its VP9
+  decoder out of a process until it is asked for (`VTRegisterSupplementalVideoDecoderIfAvailable`;
+  AV1's is there without); this and the question whether there is hardware are asked once per codec
+  and process. The container's
+  `vpcC` / `av1C` goes to CoreMedia as it is, but a **VP9 session is made at the run's first key
+  frame**, from what that frame says about its size, depth, chroma and range: a WebM's entry may hold
+  only defaults. So a VP9 stream VideoToolbox refuses falls back at its first frame instead of being
+  declined. Samples go in whole. Each is read just far enough to know how many pictures it shows:
+  a hidden reference frame in a sample of its own shows none (VideoToolbox gives its picture anyway;
+  it is dropped), a sample that shows several goes to software, and one that should have shown a
+  picture and did not is a failure. AV1 **film grain** is applied by the hardware and comes out the
+  same, bit for bit, as our decoder's. Left to software: 4:2:2, 4:4:4, monochrome and 12-bit streams,
+  AV1 in layers, a stream whose pictures change size (the hardware gives them in their own size,
+  which the session's layout refuses).
 - **Windows: Media Foundation + Direct3D 11 / DXVA, H.264 (`avcC`), HEVC (`hvcC`), VP9 (`vpcC`) and
   AV1 (`av1C`)**, 8-bit 4:2:0 (H.264 Baseline / Main / High, HEVC Main, VP9 profile 0, AV1 main) and
   10-bit 4:2:0 (HEVC Main 10, VP9 profile 2, AV1 main 10)
@@ -342,7 +357,8 @@ priority (it has no monitors to make way for). Windows and Linux are not covered
 | test | what |
 |---|---|
 | `tests/videotoolbox.rs` (macOS) | H.264 High, HEVC Main (open GOP: CRA + RASL) and HEVC Main 10, 640×360 (coded 368: cropping) with B-frames: every picture **bit-exact** with our software decoder, same pts order, count, colour and aspect, also after `reset` + reseek to every later sync sample, mid-stream `flush`, and a full pass after resets; forced mid-stream failures (`VtDecoder::fail_after`) at five points continue with the software decoder's exact output; seeded mutation of samples and parameter sets (bit flips, truncation, corrupt length prefixes) never panics or hangs; HEVC 4:2:2 8- and 10-bit: our software decoder and VideoToolbox are each bit-exact with ffmpeg's decode (and so with each other), and forced mid-stream failures continue in software with identical output |
-| `tests/fallback.rs` (every OS) | `HybridDecoder` with a stand-in hardware decoder failing after N samples (every sync sample ± a few, first / last sample, after a seek): output identical to the software decoder; in-band parameter sets identical to the sample entry's stay in hardware, different ones switch to software |
+| `tests/videotoolbox.rs`, VP9 and AV1 | the same parity, seeks, forced failures and mutation for VP9 profile 0 and profile 2 (10-bit HLG BT.2020) and AV1 8- and 10-bit (PQ BT.2020), all with hidden reference frames; without the fallback in the way (a bare `VtDecoder`): odd sizes, 64-pixel pictures, full range, AV1 super-resolution and film grain at both depths; hidden frames split into samples of their own; a 10-bit stream in an entry that says 8-bit; an AV1 key frame without a sequence header; a size change without a key frame (VP9, by a rewritten frame header; AV1, by the encoder's resize mode); one damaged sample, with every picture of the other runs right |
+| `tests/fallback.rs` (every OS) | `HybridDecoder` with a stand-in hardware decoder failing after N samples (every sync sample ± a few, first / last sample, after a seek): output identical to the software decoder; in-band parameter sets identical to the sample entry's stay in hardware, different ones switch to software; a picture lost by an asynchronous decoder and reported two samples later, after the next key frame or only by the flush, comes from software, in order and once |
 | `tests/setting.rs` | Hardware decoding Off gives the software decoder through `make_video_decoder` and the media stack (no hardware frames); Auto gives VideoToolbox where available |
 | `tests/hardware_encode.rs` (macOS) | what the hardware path takes and declines; round trip through our software decoder (every picture, in order, luma PSNR above 30 dB, keyframes no further apart than asked, no composition offsets); an export through `filmcraft_export` that decodes in our decoder and in ffmpeg / ffprobe (profile, size, frame count, BT.709); the built-in encoder still exporting everything hardware declines; exact output size at sizes that are not multiples of 16; hostile configurations (zero, huge, odd sizes, frame rates, bitrates, keyframe intervals, wrong planes) give errors and never panic; encoders dropped at any point do not crash or hang. The same for **HEVC**: Main profile, 8-bit 4:2:0, `hvc1` entry with VPS / SPS / PPS and 4-byte lengths, MP4 and QuickTime, AAC audio, two-pass refused, the format list agreeing with the probe, ffprobe reading `codec_name=hevc`, `profile=Main`, `codec_tag_string=hvc1`, `pix_fmt=yuv420p`, BT.709 |
 | `tests/nvenc.rs` (Windows / Linux, NVIDIA) | H.264 from NVENC (1280×720, 6 Mbps, 72 frames) decodes with our decoder at worst 46.9 dB luma PSNR; IDR at 0, 24 and 48; dts / pts right |

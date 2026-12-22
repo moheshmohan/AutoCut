@@ -5,13 +5,15 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use filmcraft_codecs::hw::{FrameStreamInfo, NalStreamInfo, StreamInfo};
 use filmcraft_codecs::{DecodedFrame, VideoDecoder};
 use filmcraft_frame::PixelData;
 use filmcraft_isobmff::SampleEntry;
 
-/// The parity fixtures: (file, ffmpeg arguments). B-frames everywhere (reordering), a 360-line
-/// picture (coded 368: cropping), two GOPs or more (seeks), and an open-GOP HEVC stream (CRA with
-/// RASL pictures).
+/// The parity fixtures: (file, ffmpeg arguments). The H.264 / HEVC ones have B-frames
+/// (reordering), a 360-line picture (coded 368: cropping), two GOPs or more (seeks) and an open-GOP
+/// HEVC stream (CRA with RASL pictures); the VP9 / AV1 ones have hidden reference frames, several
+/// GOPs, 8 and 10 bits (VP9 profile 2 as HLG BT.2020, what phone HDR video is often served as).
 pub const FIXTURES: &[(&str, &[&str])] = &[
     (
         "h264_high.mp4",
@@ -72,6 +74,79 @@ pub const FIXTURES: &[(&str, &[&str])] = &[
             "yuv420p10le",
         ],
     ),
+    (
+        "vp9_profile0.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=640x360:r=24:d=3,noise=alls=12:allf=t",
+            "-c:v",
+            "libvpx-vp9",
+            "-cpu-used",
+            "4",
+            "-auto-alt-ref",
+            "1",
+            "-lag-in-frames",
+            "16",
+            "-g",
+            "24",
+            "-keyint_min",
+            "24",
+            "-tile-columns",
+            "2",
+            "-tile-rows",
+            "1",
+            "-pix_fmt",
+            "yuv420p",
+        ],
+    ),
+    (
+        "vp9_profile2_hlg.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=640x360:r=24:d=3,format=yuv420p10le,noise=alls=12:allf=t,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv",
+            "-c:v",
+            "libvpx-vp9",
+            "-profile:v",
+            "2",
+            "-cpu-used",
+            "4",
+            "-auto-alt-ref",
+            "1",
+            "-lag-in-frames",
+            "16",
+            "-g",
+            "24",
+            "-keyint_min",
+            "24",
+            "-pix_fmt",
+            "yuv420p10le",
+        ],
+    ),
+    (
+        "av1_main.mp4",
+        &["-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=3,noise=alls=12:allf=t", "-c:v", "libsvtav1", "-preset", "8", "-g", "24", "-pix_fmt", "yuv420p"],
+    ),
+    (
+        "av1_main10.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=640x360:r=24:d=3,format=yuv420p10le,noise=alls=12:allf=t,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+            "-c:v",
+            "libsvtav1",
+            "-preset",
+            "8",
+            "-g",
+            "24",
+            "-pix_fmt",
+            "yuv420p10le",
+        ],
+    ),
 ];
 
 pub fn dir() -> PathBuf {
@@ -93,10 +168,46 @@ pub fn fixture(ff: &Path, name: &str, args: &[&str]) -> Option<PathBuf> {
     })
 }
 
+/// [`fixture`] encoded in two passes: libvpx makes hidden reference frames only then.
+pub fn two_pass(ff: &Path, name: &str, args: &[&str]) -> Option<PathBuf> {
+    let out = dir().join(name);
+    filmcraft_testkit::fixtures::generate(&out, |tmp| {
+        let log = tmp.with_extension("pass");
+        let pass = |n: &str, to: &[&std::ffi::OsStr]| {
+            let st =
+                Command::new(ff).args(["-y", "-v", "error"]).args(args).args(["-pass", n, "-passlogfile"]).arg(&log).args(to).stdin(Stdio::null()).status();
+            st.is_ok_and(|s| s.success())
+        };
+        let made = pass("1", &["-f".as_ref(), "null".as_ref(), "-".as_ref()]) && pass("2", &[tmp.as_os_str()]);
+        // ffmpeg adds the stream's number to the name
+        let mut stats = log.into_os_string();
+        stats.push("-0.log");
+        let _ = std::fs::remove_file(stats);
+        if !made {
+            eprintln!("fixture {name}: ffmpeg failed");
+        }
+        made
+    })
+}
+
 /// The fixture by name.
 pub fn named(ff: &Path, name: &str) -> Option<PathBuf> {
     let (_, args) = FIXTURES.iter().find(|f| f.0 == name)?;
-    fixture(ff, name, args)
+    if name.starts_with("vp9") { two_pass(ff, name, args) } else { fixture(ff, name, args) }
+}
+
+/// The stream info the decoder factories make for `entry`: H.264 / HEVC first, then VP9 / AV1.
+pub fn stream_info(entry: &SampleEntry) -> StreamInfo {
+    match (NalStreamInfo::from_entry(entry), FrameStreamInfo::from_entry(entry)) {
+        (Some(info), _) => StreamInfo::Nal(info.unwrap()),
+        (None, Some(info)) => StreamInfo::Frame(info.unwrap()),
+        (None, None) => panic!("no stream info for {}", entry.codec.name()),
+    }
+}
+
+/// Whether the stream is H.264 / HEVC (the VA-API and NVDEC backends take only those).
+pub fn is_nal(entry: &SampleEntry) -> bool {
+    NalStreamInfo::from_entry(entry).is_some()
 }
 
 /// A video track's sample entry, samples (decode order) with pts, and sync flags.

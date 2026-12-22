@@ -7,8 +7,56 @@ mod common;
 use common::*;
 use filmcraft_media::FrameRequest;
 
+/// The switch is process-wide: one test at a time.
+static SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// VP9 and AV1 through the media stack as a monitor asks for them: forwards, a step back, jumps
+/// into the middle of a run, onto a key frame, just before one and to the end. Hardware (where the
+/// system has it) and software give the same frames, from an MP4 and from a WebM.
+#[test]
+fn scrubbing_vp9_and_av1_gives_the_same_frames_either_way() {
+    let _one = SWITCH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let ff = filmcraft_testkit::require_ffmpeg!();
+    filmcraft_platform::register();
+    for name in ["vp9_profile0.mp4", "vp9_profile2_hlg.mp4", "av1_main10.mp4"] {
+        let Some(mp4) = named(&ff, name) else { continue };
+        let hw = filmcraft_platform::hardware_decoder_for(&read_stream(&mp4).entry);
+        let webm = fixture(&ff, &name.replace(".mp4", ".webm"), &["-i", mp4.to_str().unwrap(), "-c", "copy"]);
+        for path in [Some(mp4), webm].into_iter().flatten() {
+            let file = path.file_name().unwrap().to_string_lossy().into_owned();
+            let bytes: std::sync::Arc<[u8]> = std::fs::read(&path).unwrap().into();
+            let frames = |on: bool| -> Vec<filmcraft_frame::VideoFrame> {
+                filmcraft_codecs::hw::set_hardware_decoding(on);
+                let src = filmcraft_codecs::open_bytes(&file, bytes.clone()).unwrap();
+                let rate = src.info().frame_rate();
+                let order = (0..12).chain([11, 5, 40, 41, 24, 23, 25, 48, 47, 71, 0, 70, 30]);
+                order.map(|i| (*src.video_frame(FrameRequest::full(rate.tick_of(i))).unwrap()).clone()).collect()
+            };
+            let software = frames(false);
+            let before = filmcraft_codecs::hw::hw_stats();
+            let hardware = frames(true);
+            let after = filmcraft_codecs::hw::hw_stats();
+            for (i, (a, b)) in hardware.iter().zip(&software).enumerate() {
+                let same = match (&a.data, &b.data) {
+                    (filmcraft_frame::PixelData::Yuv8 { planes: p, .. }, filmcraft_frame::PixelData::Yuv8 { planes: q, .. }) => p == q,
+                    (filmcraft_frame::PixelData::Yuv16 { planes: p, .. }, filmcraft_frame::PixelData::Yuv16 { planes: q, .. }) => p == q,
+                    _ => false,
+                };
+                assert!(same && a.color == b.color && a.pts == b.pts, "{file}: request {i}");
+            }
+            if hw {
+                assert!(after.frames > before.frames, "{file}: decoded in hardware");
+                assert_eq!(after.fallbacks, before.fallbacks, "{file}: no fallback");
+            } else {
+                eprintln!("SKIPPED (hardware half): no hardware decoder for {file}");
+            }
+        }
+    }
+}
+
 #[test]
 fn off_uses_the_software_decoder() {
+    let _one = SWITCH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let ff = filmcraft_testkit::require_ffmpeg!();
     let Some(path) = named(&ff, "hevc_main.mp4") else { return };
     let s = read_stream(&path);

@@ -871,7 +871,14 @@ impl GopCache {
         }
         // with the lock held: see `isolated`
         let st = &mut *st;
-        isolated(|| self.decode_until(st, s, i, want_pts, late_before, draft))
+        let f = isolated(|| self.decode_until(st, s, i, want_pts, late_before, draft));
+        if f.is_err() && st.decoder.as_ref().is_some_and(|d| d.must_restart()) {
+            // Hardware that failed too far into a run to carry on from there: once more from the
+            // sync sample, in software now, so the failure costs time and not the frame.
+            st.next = usize::MAX;
+            return isolated(|| self.decode_until(st, s, i, want_pts, late_before, draft));
+        }
+        f
     }
 
     /// Decode (the lock held) until the frame with `want_pts` (sample `i`) is cached; return it.
@@ -953,6 +960,9 @@ impl GopCache {
             let out = st.decoder.as_mut().map(|d| timed(|| d.flush())).unwrap_or_default();
             keep(&mut mine, self.store_output(st, out, want_pts, draft));
             st.next = usize::MAX;
+            if let Some(e) = st.decoder.as_mut().and_then(|d| d.flush_error()) {
+                return Err(e);
+            }
         }
         // nearest decoded frame at or before the wanted pts (robust to decoder pts quirks); a closer
         // frame of this decode beats an older cached one, and covers the cache having evicted it
@@ -974,8 +984,25 @@ impl GopCache {
         Ok(Arc::new(self.finish(f)))
     }
 
-    /// Decode with `d` (positioned at `next`) until the picture with `want_pts` (sample `i`) comes out.
+    /// Decode with `d` (positioned at `next`) until the picture with `want_pts` (sample `i`) comes
+    /// out; once more from the sync sample when `d` asks for that ([`VideoDecoder::must_restart`]).
     fn decode_to(
+        s: &dyn VideoSamples,
+        d: &mut dyn VideoDecoder,
+        next: &mut usize,
+        i: usize,
+        want_pts: i64,
+        n: usize,
+    ) -> crate::Result<Vec<crate::video::DecodedFrame>> {
+        let out = Self::decode_run(s, d, next, i, want_pts, n);
+        if out.is_err() && d.must_restart() {
+            *next = usize::MAX;
+            return Self::decode_run(s, d, next, i, want_pts, n);
+        }
+        out
+    }
+
+    fn decode_run(
         s: &dyn VideoSamples,
         d: &mut dyn VideoDecoder,
         next: &mut usize,
@@ -1011,6 +1038,9 @@ impl GopCache {
             count_frames(&pics);
             out.extend(pics);
             *next = usize::MAX;
+            if let Some(e) = d.flush_error() {
+                return Err(e);
+            }
         }
         Ok(out)
     }
@@ -1195,6 +1225,98 @@ mod tests {
         }
         assert_eq!(s.resets.load(Ordering::Relaxed), 1, "only the first request seeks");
         assert!(s.decodes.load(Ordering::Relaxed) <= 60 + 24 + 1);
+    }
+
+    /// Hardware that fails once, at sample `bad` or in a flush, too far into its run for the samples
+    /// before it to be decoded again: it gives nothing until a reset, and works from then on.
+    struct FailsOnce {
+        dec: Dec,
+        bad: Option<i64>,
+        in_flush: bool,
+        failed: bool,
+    }
+
+    impl VideoDecoder for FailsOnce {
+        fn decode(&mut self, sample: &[u8], pts: i64) -> crate::Result<Vec<DecodedFrame>> {
+            if self.bad == Some(pts) && !self.in_flush {
+                self.bad = None;
+                self.failed = true;
+            }
+            if self.failed { Err(CodecError::Decode("the hardware failed (test)".into())) } else { self.dec.decode(sample, pts) }
+        }
+        fn flush(&mut self) -> Vec<DecodedFrame> {
+            if self.in_flush && self.bad.take().is_some() {
+                self.failed = true;
+                return Vec::new();
+            }
+            self.dec.flush()
+        }
+        fn flush_error(&mut self) -> Option<CodecError> {
+            self.failed.then(|| CodecError::Decode("the hardware failed (test)".into()))
+        }
+        fn must_restart(&self) -> bool {
+            self.failed
+        }
+        fn reset(&mut self) {
+            self.failed = false;
+            self.dec.reset();
+        }
+        fn name(&self) -> &str {
+            "fails once"
+        }
+    }
+
+    struct FailingSamples {
+        s: Samples,
+        bad: usize,
+        in_flush: bool,
+    }
+
+    impl VideoSamples for FailingSamples {
+        fn count(&self) -> usize {
+            self.s.count()
+        }
+        fn pts(&self, i: usize) -> i64 {
+            self.s.pts(i)
+        }
+        fn sync_before(&self, i: usize) -> usize {
+            self.s.sync_before(i)
+        }
+        fn sample_at(&self, t: i64) -> Option<usize> {
+            self.s.sample_at(t)
+        }
+        fn read(&self, i: usize) -> crate::Result<Vec<u8>> {
+            self.s.read(i)
+        }
+        fn make_decoder(&self) -> crate::Result<Box<dyn VideoDecoder>> {
+            let dec = Dec {
+                delay: self.s.delay,
+                intra: false,
+                held: VecDeque::new(),
+                draft: false,
+                limited: false,
+                resets: self.s.resets.clone(),
+                decodes: self.s.decodes.clone(),
+            };
+            Ok(Box::new(FailsOnce { dec, bad: Some(self.s.pts(self.bad)), in_flush: self.in_flush, failed: false }))
+        }
+    }
+
+    /// Hardware failing late in a long run costs a second decode of the run, not the frame: the
+    /// request that met the failure answers with its picture, and so do the ones after it.
+    #[test]
+    fn a_decoder_that_must_restart_does_so_within_the_request() {
+        for in_flush in [false, true] {
+            let s = FailingSamples { s: samples(40, 40, 2, false), bad: 30, in_flush };
+            let c = GopCache::new(None);
+            for i in 0..40usize {
+                let f = c.frame(&s, i as i64 * 1000).unwrap_or_else(|e| panic!("frame {i} (failing in a flush: {in_flush}): {e}"));
+                assert_eq!(index_of(&f), i);
+            }
+            assert_eq!(s.s.resets.load(Ordering::Relaxed), 2, "the first request and the failure");
+            let out = c.private_frame(&s, 35, 35_000, 40).map(|f| index_of(&f));
+            assert_eq!(out.ok(), Some(35), "a private decoder, failing in a flush: {in_flush}");
+        }
     }
 
     /// A decoder that, like a slice-threaded one, splits each picture's work over rayon.

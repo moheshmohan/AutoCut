@@ -8,7 +8,7 @@
 mod common;
 
 use common::*;
-use filmcraft_codecs::hw::NalStreamInfo;
+use filmcraft_codecs::hw::{NalStreamInfo, StreamInfo};
 use filmcraft_codecs::{DecodedFrame, Result, VideoDecoder};
 use filmcraft_platform::HybridDecoder;
 
@@ -40,7 +40,7 @@ impl VideoDecoder for Failing {
 }
 
 fn hybrid(s: &Stream, fail_after: usize) -> HybridDecoder {
-    let info = NalStreamInfo::from_entry(&s.entry).unwrap().unwrap();
+    let info = stream_info(&s.entry);
     let inner = filmcraft_codecs::software_video_decoder(&s.entry).unwrap();
     HybridDecoder::new(Box::new(Failing { inner, fail_after, fed: 0 }), s.entry.clone(), info)
 }
@@ -170,11 +170,16 @@ fn damaged(sample: &[u8], nal_header: usize) -> Vec<u8> {
 #[test]
 fn a_sample_software_rejects_during_the_replay_loses_no_pictures() {
     let ff = filmcraft_testkit::require_ffmpeg!();
-    let mut checked = 0;
+    let (mut checked, mut nal) = (0, 0);
     for (name, _) in FIXTURES {
         let Some(path) = named(&ff, name) else { continue };
         let s = read_stream(&path);
-        let info = NalStreamInfo::from_entry(&s.entry).unwrap().unwrap();
+        let info = stream_info(&s.entry);
+        if matches!(info, StreamInfo::Frame(_)) {
+            // VP9 / AV1 have no disposable-picture hint: no damaged-sample case to build
+            continue;
+        }
+        nal += 1;
         let header = if name.starts_with("hevc") { 2 } else { 1 };
         // the second restart point, and a disposable picture before it that is not the first sample
         let Some(next) = (1..s.samples.len()).find(|&i| s.sync[i]) else { continue };
@@ -210,5 +215,77 @@ fn a_sample_software_rejects_during_the_replay_loses_no_pictures() {
         }
         checked += 1;
     }
-    assert_eq!(checked, FIXTURES.len(), "every fixture has a damaged-sample case");
+    assert_eq!(checked, nal, "every H.264 / HEVC fixture has a damaged-sample case");
+}
+
+/// A hardware decoder that learns of a failure late, as an asynchronous one does: it holds two
+/// samples in flight, the picture of sample `bad` never comes, and the error is reported by the call
+/// that would have returned it, or by the flush. Its pictures are the software decoder's.
+struct Late {
+    pictures: Vec<DecodedFrame>,
+    in_flight: Vec<i64>,
+    bad: i64,
+    flush_error: Option<filmcraft_codecs::CodecError>,
+}
+
+impl Late {
+    fn answer(&mut self, pts: i64) -> Result<Option<DecodedFrame>> {
+        if pts == self.bad {
+            return Err(filmcraft_codecs::CodecError::Decode("lost a picture (test)".into()));
+        }
+        Ok(self.pictures.iter().find(|f| f.pts == pts).map(|f| DecodedFrame { pts, frame: f.frame.clone(), draft: f.draft }))
+    }
+}
+
+impl VideoDecoder for Late {
+    fn decode(&mut self, _sample: &[u8], pts: i64) -> Result<Vec<DecodedFrame>> {
+        self.in_flight.push(pts);
+        if self.in_flight.len() <= 2 {
+            return Ok(Vec::new());
+        }
+        let oldest = self.in_flight.remove(0);
+        Ok(self.answer(oldest)?.into_iter().collect())
+    }
+    fn flush(&mut self) -> Vec<DecodedFrame> {
+        let mut out = Vec::new();
+        for pts in std::mem::take(&mut self.in_flight) {
+            match self.answer(pts) {
+                Ok(f) => out.extend(f),
+                Err(e) => self.flush_error = Some(e),
+            }
+        }
+        out
+    }
+    fn flush_error(&mut self) -> Option<filmcraft_codecs::CodecError> {
+        self.flush_error.take()
+    }
+    fn reset(&mut self) {
+        self.in_flight.clear();
+    }
+    fn name(&self) -> &str {
+        "late stand-in hardware"
+    }
+}
+
+/// A picture the hardware loses is decoded in software whenever the loss is noticed: at once, after
+/// the next key frame was already fed (the last pictures of a run), or only at the end of the
+/// stream. No picture is lost, repeated or out of order.
+#[test]
+fn a_failure_noticed_late_loses_no_pictures() {
+    let ff = filmcraft_testkit::require_ffmpeg!();
+    for name in ["vp9_profile0.mp4", "vp9_profile2_hlg.mp4", "av1_main.mp4"] {
+        let Some(path) = named(&ff, name) else { continue };
+        let s = read_stream(&path);
+        let reference = decode_all(filmcraft_codecs::software_video_decoder(&s.entry).unwrap().as_mut(), &s.samples);
+        let k = (1..s.samples.len()).find(|&i| s.sync[i]).expect("more than one run");
+        let n = s.samples.len();
+        for bad in [0, 1, 5, k - 2, k - 1, k, k + 1, n - 2, n - 1] {
+            let pictures = reference.iter().map(|f| DecodedFrame { pts: f.pts, frame: f.frame.clone(), draft: f.draft }).collect();
+            let late = Late { pictures, in_flight: Vec::new(), bad: s.samples[bad].1, flush_error: None };
+            let mut d = HybridDecoder::new(Box::new(late), s.entry.clone(), stream_info(&s.entry));
+            let out = decode_all(&mut d, &s.samples);
+            assert_same(&format!("{name}: the picture of sample {bad} lost by the hardware"), &out, &reference);
+            assert!(!d.is_hardware() && !d.must_restart(), "{name}: sample {bad}");
+        }
+    }
 }

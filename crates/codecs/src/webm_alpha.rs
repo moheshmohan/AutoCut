@@ -199,6 +199,12 @@ impl VideoDecoder for AlphaDecoder {
     fn thread_limited(&self) -> bool {
         self.color.thread_limited()
     }
+    fn flush_error(&mut self) -> Option<crate::CodecError> {
+        self.color.flush_error()
+    }
+    fn must_restart(&self) -> bool {
+        self.color.must_restart()
+    }
 }
 
 /// The luma plane of `a` (an alpha picture) as `frame`'s alpha, converted to `frame`'s bit depth.

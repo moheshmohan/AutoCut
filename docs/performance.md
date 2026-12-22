@@ -409,7 +409,9 @@ would overlap it, but needs the GOP cache's per-source budget, 64 frames of 12 M
 batches); transitions with many taps (zoom blur, motion blur) are now the largest CPU cost of the
 frames they cover; GPU rendering (Auto) did not change the export's speed in a quick check — the CLI
 built on its own had no wgpu backend, so Auto rendered on the CPU (fixed 2026-10-21, [gpu.md](gpu.md)). (VP9 decoding itself has since become 1.7–1.9× faster with 14 threads on these
-clips: [crates/vp9/README.md](../crates/vp9/README.md#high-bit-depth-2026-10-21).)
+clips: [crates/vp9/README.md](../crates/vp9/README.md#high-bit-depth-2026-10-21). Since AV569 a Mac with
+VP9 hardware decodes them there: [below](#results-vp9-and-av1-hardware-decoding-on-macos-software--videotoolbox);
+this export has not been measured again.)
 
 ## Results (two VideoToolbox sessions at once: 4K H.264 export, one session → two)
 
@@ -614,6 +616,38 @@ of 8 s of a 1080p23.976 H.264 clip (191 frames) to H.264 with the default preset
   matched, so these rows are not a quality comparison.
 
 Quality at equal bitrate: see the PR description.
+
+## Results (VP9 and AV1 hardware decoding on macOS, software → VideoToolbox)
+
+AV569, 2026-12-22, Apple M3 Max, macOS 27.3. `cargo run --release -p filmcraft-platform --example
+hwdecode_bench -- clip.mp4 3`: both decoders in one process, taking turns, 6 runs a clip in two
+rounds. Other agents were building throughout (load average 9-23), so each cell is the range over
+the runs; the software decoder uses every core and suffers from the load more than the hardware. The
+clips are generated (`testsrc2` with noise, 240 frames at 30 fps, a key frame every 2 s, libvpx-vp9
+and SVT-AV1, 5-6 Mb/s at 1080p and 20-26 Mb/s at 2160p), not camera footage. "Seek" decodes one of 24
+frames at random from its key frame; "key frame" is a seek to a key frame itself, as when scrubbing
+over them.
+
+| clip | fps, in order | CPU ms a frame | seek, ms | key frame, ms |
+|---|---|---|---|---|
+| VP9 8-bit 1080p | 274-498 → **612-792** | 7.8-12.6 → **0.2-0.3** | 82-140 → **53-55** | 9-12 → **11-12** |
+| VP9 10-bit HLG 1080p | 109-477 → **501-760** | 8.1-16.3 → **0.3-0.5** | 93-132 → **55-77** | 9-47 → **12-19** |
+| AV1 8-bit 1080p | 225-394 → **528-1482** | 18.8-20.7 → **1.2-1.5** | 180-247 → **34-47** | 68-102 → **9-10** |
+| AV1 10-bit 1080p | 208-333 → **1072-1359** | 20.3-25.4 → **1.4-1.7** | 185-239 → **39-43** | 77-105 → **10-11** |
+| VP9 8-bit 2160p | 66-99 → **122-222** | 35.0-51.8 → **0.7-1.0** | 368-572 → **183-195** | 32-50 → **36-42** |
+| VP9 10-bit HLG 2160p | 67-100 → **190-215** | 33.8-47.2 → **0.9-1.2** | 366-554 → **187-234** | 33-48 → **37-40** |
+| AV1 8-bit 2160p | 29-105 → **430-470** | 57.3-79.9 → **1.6-2.0** | 493-811 → **106-125** | 181-282 → **34-42** |
+| AV1 10-bit 2160p | 62-114 → **265-405** | 62.8-86.5 → **1.0-2.5** | 488-813 → **125-169** | 192-375 → **35-47** |
+
+- **VP9 key frames come no sooner than in software** (at 1080p a few ms later): a seek starts a new
+  VideoToolbox session, which costs about 10 ms (what a key-frame seek takes beyond a frame in
+  order). It does so on a fraction of the CPU, and other frames are found in about half the time or
+  less.
+- The CPU column is this process's. macOS decodes in a process of its own (`VTDecoderXPCService`),
+  which used less than 1 ms more a decoded frame, seeks included.
+- The first VP9 or AV1 decoder of a process took 20 to 230 ms to make: macOS is asked for its
+  decoders then, once.
+- Only decoding is measured here. Playback, scrubbing and exports of real footage were not run again.
 
 ## Results (HW2 follow-up: Windows VP9 and AV1 hardware decoding, Off → Auto)
 

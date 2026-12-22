@@ -51,6 +51,16 @@ pub trait VideoDecoder: Send {
     fn thread_limited(&self) -> bool {
         false
     }
+    /// What went wrong in the last [`Self::flush`], which can only return pictures: a decoder that
+    /// works asynchronously may learn there that an earlier sample failed. Taken by the call.
+    fn flush_error(&mut self) -> Option<CodecError> {
+        None
+    }
+    /// The decoder failed too far from a random-access sample to carry on from where it is: only a
+    /// [`Self::reset`] and such a sample bring it back, and then every picture comes out again.
+    fn must_restart(&self) -> bool {
+        false
+    }
 }
 
 /// Worker threads of the H.264 decoders made for background work (thumbnails): a frame-threaded

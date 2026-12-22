@@ -26,8 +26,9 @@ fn hardware(s: &Stream) -> Option<Box<dyn VideoDecoder>> {
 #[test]
 fn decoders_share_one_display() {
     let ff = filmcraft_testkit::require_ffmpeg!();
-    let paths: Vec<_> = FIXTURES.iter().filter_map(|(name, _)| named(&ff, name)).collect();
-    let streams: Vec<_> = paths.iter().map(|p| read_stream(p)).collect();
+    // VA-API here decodes H.264 and HEVC only
+    let (paths, streams): (Vec<_>, Vec<_>) =
+        FIXTURES.iter().filter_map(|(name, _)| named(&ff, name)).map(|p| (p.clone(), read_stream(&p))).filter(|(_, s)| is_nal(&s.entry)).unzip();
     let Some(first) = streams.first() else { return };
     let Some(hw) = hardware(first) else { return };
     drop(hw);

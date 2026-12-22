@@ -84,6 +84,22 @@ pub fn keyframe_info(chunk: &[u8]) -> Option<KeyframeInfo> {
 pub fn is_keyframe(chunk: &[u8]) -> bool {
     keyframe_info(chunk).is_some()
 }
+
+/// How many pictures `chunk` (one container sample: a frame or a superframe) shows: its frames
+/// with `show_frame` set and its repeats of an earlier one (`show_existing_frame`). 0 for a sample
+/// that holds only a hidden reference frame. Reads the first byte of each frame's header (6.2); a
+/// frame without a valid marker counts as none.
+pub fn shown_frames(chunk: &[u8]) -> usize {
+    let shown = |f: &&[u8]| {
+        let Some(&b) = f.first() else { return false };
+        // frame_marker (2 bits), profile (2), reserved_zero in profile 3, show_existing_frame,
+        // then frame_type and show_frame
+        let at = if b & 0x30 == 0x30 { 1 } else { 0 };
+        b >> 6 == 2 && (b & (0x08 >> at) != 0 || b & (0x02 >> at) != 0)
+    };
+    header::split_superframe(chunk).into_iter().filter(shown).count()
+}
+
 pub use error::{Error, Result};
 
 /// Colour information from the uncompressed header.

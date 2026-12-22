@@ -1,6 +1,6 @@
 # Hardware parity
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-25 · **Change:** minor (H.264 10-bit / 4:2:2 falls back to software) · **Target:** Adobe Premiere Pro 2026 (26.5.2)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-12-22 · **Change:** minor (VP9 and AV1 hardware decoding on macOS) · **Target:** Adobe Premiere Pro 2026 (26.5.2)
 
 Each hardware feature Premiere uses, per platform, against ours. Implementation detail lives in
 [`crates/platform/README.md`](../crates/platform/README.md) (decode / encode backends, the one
@@ -20,14 +20,15 @@ release notes (Premiere does not run on Linux).
 | H.264 10-bit / 4:2:2 | Apple silicon | **yes** where the chip decodes it | Intel; NVIDIA Blackwell (MXF too) | no (declined; our software decoder takes them, [G3](gaps.md#g3-10-bit-and-422-camera-media-needs-hardware)) | no (software) |
 | HEVC Main / Main 10 4:2:0 | yes | **yes** | yes | **yes** | **yes** (NVDEC 8/10; VA-API Main / Main 10) |
 | HEVC 4:2:2 10-bit | Apple silicon | **yes** where supported | Intel; NVIDIA Blackwell | no | no |
-| VP9 profile 0 / 2 | — | software | — | **yes** | software (VA-API VP9 not yet) |
-| AV1 main 8 / 10 | — | software | yes | **yes** | software |
+| VP9 profile 0 / 2 | — | **yes** where the chip decodes it | — | **yes** | software (VA-API VP9 not yet) |
+| AV1 main 8 / 10 | — | **yes** where the chip decodes it | yes | **yes** | software |
 | ProRes | Apple silicon (M1 Pro / Max and later) | software (fast: 318 fps) | software | software | software |
 | Field-coded H.264 | yes | no | yes | no | no |
 
 Measured (`cargo xtask bench --hw off|auto`): M4 Pro, CPU per 2160p frame H.264 119 → 4.2 ms,
 HEVC 86 → 3.7 ms, 4K plays with no dropped frames at Full; Intel Iris Xe VA-API H.264 2160p
-417 → 11.4 ms, HEVC Main 10 2160p 212 → 18.4 ms. VA-API now reads pictures through `vaDeriveImage` where libva and the driver allow it (else `vaGetImage`): 4K HEVC
+417 → 11.4 ms, HEVC Main 10 2160p 212 → 18.4 ms. VP9 and AV1 on an M3 Max: CPU per 2160p frame
+35 → 1 ms and 64 → 2 ms ([performance.md](performance.md#results-vp9-and-av1-hardware-decoding-on-macos-software--videotoolbox)). VA-API now reads pictures through `vaDeriveImage` where libva and the driver allow it (else `vaGetImage`): 4K HEVC
 Main 10 decode 35 → 66–68 fps on an RX 9070 XT (measured during development, not with the bench;
 [performance.md](performance.md#va-api-read-back-through-vaderiveimage)). Every decoded picture is read back to the CPU
 and re-uploaded to wgpu (**no zero-copy** yet), which Premiere avoids.
