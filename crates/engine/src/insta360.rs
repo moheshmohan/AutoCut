@@ -92,7 +92,7 @@ pub fn commands() -> Vec<CommandSpec> {
             label: "Import Insta360 Recordings…",
             menu: &["File"],
             shortcut: None,
-            params: r#"{"names":[str]?,"folders":[str]?,"since":"YYYY-MM-DD"?,"until":"YYYY-MM-DD"?,"all":bool=false,"proxies":bool=true,"align":bool=true,"bin":binId?,"reframe":bool=false,"wait":bool=true}"#,
+            params: r#"{"names":[str]?,"folders":[str]?,"since":"YYYY-MM-DD"?,"until":"YYYY-MM-DD"?,"all":bool=false,"proxies":bool=true,"align":bool=true,"bin":binId?,"wait":bool=true}"#,
             enabled: host_ready,
             run: import,
             journal: true,
