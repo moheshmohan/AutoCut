@@ -135,6 +135,16 @@ impl Spherical {
         }
     }
 
+    /// How a dual fisheye's lenses are read: by the factory's calibration when they have a curve of
+    /// their own. `None` for a picture that is not one.
+    pub fn lens_model(&self) -> Option<LensModel> {
+        match &self.projection {
+            Projection::Equirectangular => None,
+            Projection::DualFisheye { lenses } if !lenses.is_empty() && lenses.iter().all(FisheyeLens::has_curve) => Some(LensModel::Factory),
+            Projection::DualFisheye { .. } => Some(LensModel::Equidistant),
+        }
+    }
+
     pub fn is_equirect(&self) -> bool {
         matches!(self.projection, Projection::Equirectangular)
     }
@@ -337,7 +347,30 @@ pub struct FisheyeLens {
     pub roll: f64,
 }
 
+/// How the lenses of an Insta360 recording are read (`media.vrProperties` ▸ `lensModel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LensModel {
+    /// The distance from the centre grows evenly with the angle to the axis.
+    Equidistant,
+    /// By the camera's factory calibration.
+    Factory,
+}
+
+impl LensModel {
+    pub fn name(self) -> &'static str {
+        match self {
+            LensModel::Equidistant => "equidistant",
+            LensModel::Factory => "factory",
+        }
+    }
+}
+
 impl FisheyeLens {
+    /// Whether the lens has a measured curve of its own (`poly`), not the equidistant one.
+    pub fn has_curve(&self) -> bool {
+        !self.poly.is_empty()
+    }
+
     /// Values made usable (see [`Spherical::sanitized`]): a rectangle inside the frame, a
     /// positive radius, a half field of view between 30° and 135°, finite angles, a capped
     /// polynomial.

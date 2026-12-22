@@ -129,6 +129,8 @@ pub struct Mp4Source {
     lens2: Option<(usize, GopCache, HeldVideo)>,
     /// What the file says about its picture of the sphere.
     spherical: Option<filmcraft_media::Spherical>,
+    /// The same by each lens model, for an Insta360 recording.
+    insta360: Option<crate::vr::Insta360Sphere>,
     /// An Insta360 recording's horizon and steadying from its motion sensor, read the first time
     /// the sphere is asked for.
     horizon: Option<std::sync::OnceLock<Option<filmcraft_media::spherical::Horizon>>>,
@@ -524,8 +526,9 @@ impl Mp4Source {
                 info.duration = Tick(info.duration.0.saturating_sub(shift.0).max(0));
             }
         }
+        let insta360 = insta.as_ref().zip(info.video.as_ref()).and_then(|(i, v)| crate::vr::Insta360Sphere::of(i, (v.width, v.height)));
         let spherical = match (&insta, &info.video) {
-            (Some(i), Some(v)) => crate::vr::insta360_spherical(i, (v.width, v.height)),
+            (Some(_), Some(_)) => insta360.as_ref().map(|s| s.default_one().clone()),
             _ => vtrack.and_then(|i| file.tracks.get(i)).and_then(crate::vr::track_spherical),
         };
         // A file cut short ends where the last picture it holds ends (without video, the last
@@ -573,6 +576,7 @@ impl Mp4Source {
             video_held,
             lens2,
             spherical,
+            insta360,
             horizon,
             audios,
         })
@@ -685,6 +689,22 @@ impl VideoSamples for Mp4Video<'_> {
     }
 }
 
+impl Mp4Source {
+    /// `s` with the horizon from the recording's motion sensor, when it has one.
+    fn levelled(&self, s: &filmcraft_media::Spherical) -> filmcraft_media::Spherical {
+        let mut s = s.clone();
+        if let Some(h) = &self.horizon {
+            s.horizon = h
+                .get_or_init(|| {
+                    let motion = filmcraft_isobmff::insta360::read_motion(&self.bytes, crate::vr::MOTION_MEAN)?;
+                    crate::vr::insta360_horizon(&motion, filmcraft_isobmff::insta360::first_exposure(&self.bytes))
+                })
+                .clone();
+        }
+        s
+    }
+}
+
 impl MediaSource for Mp4Source {
     fn info(&self) -> &MediaInfo {
         &self.info
@@ -696,16 +716,11 @@ impl MediaSource for Mp4Source {
     }
 
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
-        let mut s = self.spherical.clone()?;
-        if let Some(h) = &self.horizon {
-            s.horizon = h
-                .get_or_init(|| {
-                    let motion = filmcraft_isobmff::insta360::read_motion(&self.bytes, crate::vr::MOTION_MEAN)?;
-                    crate::vr::insta360_horizon(&motion, filmcraft_isobmff::insta360::first_exposure(&self.bytes))
-                })
-                .clone();
-        }
-        Some(s)
+        self.spherical.as_ref().map(|s| self.levelled(s))
+    }
+
+    fn spherical_by(&self, lens: filmcraft_media::spherical::LensModel) -> Option<filmcraft_media::Spherical> {
+        self.insta360.as_ref()?.by(lens).map(|s| self.levelled(s))
     }
 
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer, MediaError> {
@@ -1341,6 +1356,51 @@ mod tests {
             let f = src.video_frame(FrameRequest::full(Tick::from_rational(k, 1, 25))).expect("both lenses decode");
             assert_eq!(f.width, 2 * w);
         }
+    }
+
+    /// A recording whose camera wrote the factory's model of its lenses can be read by it
+    /// (`media.vrProperties` ▸ `lensModel`); new imports are read as before, and either way the
+    /// horizon of its motion sensor comes with it.
+    #[test]
+    fn a_recordings_sphere_by_either_lens_model() {
+        use filmcraft_isobmff::insta360::{RECORD_INFO, RECORD_MOTION};
+        use filmcraft_media::spherical::LensModel;
+        let fr = filmcraft_prores::Frame::new(64, 64, filmcraft_prores::ChromaFormat::Yuv422, 10, false);
+        let data = filmcraft_prores::Encoder::new(filmcraft_prores::Profile::Hq, 64, 64).encode(&fr).expect("encode");
+        let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mov)).expect("writer");
+        for t in [0, 1].map(|_| mux.add_track(TrackConfig::new(SampleEntry::prores(FourCc(*b"apch"), 64, 64), 25)).expect("track")) {
+            mux.write_sample(t, WriteSample { data: &data, duration: 1, composition_offset: 0, is_sync: true }).expect("sample");
+        }
+        let whole = mux.finish_faststart().expect("finish").into_inner();
+        // half a second at rest (1024 is a g), 1000 samples a second
+        let motion: Vec<u8> = (0..500u64)
+            .flat_map(|k| {
+                (k * 1000).to_le_bytes().into_iter().chain([32768u16, 32768 + 1024, 32768, 32768, 32768, 32768].into_iter().flat_map(u16::to_le_bytes))
+            })
+            .collect();
+        let open = |factory: Option<&str>| {
+            let mut info = pb_str(2, "Insta360 X5");
+            if let Some(f) = factory {
+                // field 54, longer than 127 bytes
+                info.extend([0xb2, 0x03, (f.len() & 127 | 128) as u8, (f.len() >> 7) as u8]);
+                info.extend_from_slice(f.as_bytes());
+            }
+            Mp4Source::open("VID_lens.insv", with_trailer(&whole, &[(RECORD_INFO, info), (RECORD_MOTION, motion.clone())]).into()).expect("open")
+        };
+        let src = open(Some(crate::vr_lens::tests::FACTORY));
+        let default = src.spherical().expect("a sphere");
+        assert_eq!(default.lens_model(), Some(LensModel::Equidistant));
+        assert!(default.horizon.is_some());
+        assert_eq!(src.spherical_by(LensModel::Equidistant), Some(default.clone()));
+        let factory = src.spherical_by(LensModel::Factory).expect("the factory's lenses");
+        assert_eq!(factory.lens_model(), Some(LensModel::Factory));
+        assert_eq!((&factory.horizon, &factory.camera), (&default.horizon, &default.camera));
+        // without the factory's model nothing changes, and there is nothing to switch to
+        let src = open(None);
+        assert_eq!((src.spherical(), src.spherical_by(LensModel::Factory)), (Some(default), None));
+        // an ordinary video has no lenses to read
+        let src = Mp4Source::open("a.mov", whole.into()).expect("open");
+        assert_eq!((src.spherical(), src.spherical_by(LensModel::Equidistant)), (None, None));
     }
 
     /// #714: a video track without an edit list whose pictures carry a composition delay (B-frame

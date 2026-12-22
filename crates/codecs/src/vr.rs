@@ -3,11 +3,11 @@
 //! (`sv3d` / `st3d`, or the V1 `uuid` box; `filmcraft_isobmff::spherical`).
 
 use filmcraft_frame::{PixelData, VideoFrame};
-use filmcraft_isobmff::insta360::{Info, Motion, parse_offset};
+use filmcraft_isobmff::insta360::{Info, Motion, parse_factory_lens, parse_offset};
 use filmcraft_isobmff::spherical::{Projection, StereoMode};
 use filmcraft_isobmff::{Mp4File, Track, TrackKind};
 use filmcraft_media::Spherical;
-use filmcraft_media::spherical::{FisheyeLens, Horizon, StereoLayout};
+use filmcraft_media::spherical::{FisheyeLens, Horizon, LensModel, Projection as Projection360, StereoLayout};
 
 use crate::{CodecError, Result};
 
@@ -108,7 +108,7 @@ pub const INSTA360_HALF_FOV: f64 = 97.5;
 /// ([`crate::mp4`]), its `.lrv` proxy holds them so in one picture. The image circles come from the
 /// trailer's `offset` calibration, which measures the lenses side by side in a canvas of squares
 /// (the circles of the decoded pictures were measured to match it, unrotated); without a usable one
-/// the circles fill their halves.
+/// the circles fill their halves. The lenses are read as equidistant ones.
 pub(crate) fn insta360_spherical(info: &Info, size: (u32, u32)) -> Option<Spherical> {
     if size.0 == 0 || size.1 == 0 || size.0 != size.1.saturating_mul(2) {
         return None;
@@ -125,6 +125,44 @@ pub(crate) fn insta360_spherical(info: &Info, size: (u32, u32)) -> Option<Spheri
         FisheyeLens { rect, cx, cy, radius, half_fov: INSTA360_HALF_FOV, poly: Vec::new(), yaw, pitch: 0.0, roll }
     };
     Some(Spherical::dual_fisheye(vec![lens(0), lens(1)], &info.camera))
+}
+
+/// Whether a new import is read by the factory's model of its lenses when the camera wrote a usable
+/// one ([`crate::vr_lens`]). Off until it is shown to match the pictures better than the
+/// equidistant lens does (docs/360-video.md); `media.vrProperties` `lensModel` switches an item.
+pub(crate) const FACTORY_LENSES_BY_DEFAULT: bool = false;
+
+/// An Insta360 recording's picture on the sphere, by each of the lens models its file gives.
+#[derive(Clone, Debug)]
+pub(crate) struct Insta360Sphere {
+    equidistant: Spherical,
+    factory: Option<Spherical>,
+}
+
+impl Insta360Sphere {
+    /// `None` when the picture is not two lenses side by side.
+    pub(crate) fn of(info: &Info, size: (u32, u32)) -> Option<Self> {
+        let equidistant = insta360_spherical(info, size)?;
+        let factory = match &equidistant.projection {
+            Projection360::DualFisheye { lenses } => parse_factory_lens(&info.factory_lens)
+                .and_then(|m| crate::vr_lens::factory_lenses(&m, parse_offset(&info.offset).as_ref(), lenses))
+                .map(|lenses| Spherical::dual_fisheye(lenses, &info.camera)),
+            Projection360::Equirectangular => None,
+        };
+        Some(Insta360Sphere { equidistant, factory })
+    }
+
+    pub(crate) fn by(&self, lens: LensModel) -> Option<&Spherical> {
+        match lens {
+            LensModel::Equidistant => Some(&self.equidistant),
+            LensModel::Factory => self.factory.as_ref(),
+        }
+    }
+
+    /// What a new import gets.
+    pub(crate) fn default_one(&self) -> &Spherical {
+        self.factory.as_ref().filter(|_| FACTORY_LENSES_BY_DEFAULT).unwrap_or(&self.equidistant)
+    }
 }
 
 /// Accelerometer counts a g of an Insta360 motion sensor (measured: 1026 at rest).
@@ -605,13 +643,13 @@ mod tests {
     fn insta360_metadata_describes_two_lenses() {
         let info = Info {
             camera: "Insta360 X5".into(),
-            offset: "2_2657.856_2681.350_2673.940_0.249_-0.624_89.769_2655.921_8091.830_2669.660_-0.436_-0.465_90.327_10752_5376_1137".into(),
+            offset: "2_1980.500_2010.250_1985.750_0.300_-0.500_89.900_1978.250_6020.500_1990.250_-0.400_-0.200_90.100_8000_4000_1137".into(),
             ..Default::default()
         };
         let s = insta360_spherical(&info, (5760, 2880)).unwrap();
         let filmcraft_media::spherical::Projection::DualFisheye { lenses } = &s.projection else { panic!() };
         assert_eq!(lenses.len(), 2);
-        assert!((lenses[1].cx - (8091.83 - 5376.0) / 5376.0).abs() < 1e-9);
+        assert!((lenses[1].cx - (6020.5 - 4000.0) / 4000.0).abs() < 1e-9);
         assert_eq!(s.camera, "Insta360 X5");
         // not a 2:1 picture: not described
         assert!(insta360_spherical(&info, (2880, 2880)).is_none());

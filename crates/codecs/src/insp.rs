@@ -1,6 +1,6 @@
 //! Insta360 photos (`.insp`): a JPEG of the two lenses side by side, the camera's trailer after it
 //! (`filmcraft_isobmff::insta360`: its `offset` lens calibration). Opened as a still that is 360°
-//! — a dual fisheye, the image circles from the calibration ([`crate::vr::insta360_spherical`]),
+//! — a dual fisheye, the image circles from the calibration ([`crate::vr::Insta360Sphere`]),
 //! as the camera's videos are — so it is reframed, levelled by hand and made into a tiny planet
 //! like them.
 
@@ -8,7 +8,10 @@ use std::sync::Arc;
 
 use filmcraft_frame::{AudioBuffer, VideoFrame};
 use filmcraft_isobmff::insta360::{MAGIC, read_info};
+use filmcraft_media::spherical::LensModel;
 use filmcraft_media::{FrameRequest, MediaError, MediaInfo, MediaSource, SharedSource, Spherical};
+
+use crate::vr::Insta360Sphere;
 
 /// Largest photo read, bytes.
 pub const MAX_FILE: u64 = 256 << 20;
@@ -53,14 +56,14 @@ fn still(name: &str, bytes: &[u8]) -> Result<SharedSource, MediaError> {
     let size = inner.info().video.as_ref().map_or((0, 0), |v| (v.width, v.height));
     // (a photo scaled to the still cap can be a pixel off 2:1)
     let square = if size.0.abs_diff(size.1.saturating_mul(2)) <= 2 { (size.1.saturating_mul(2), size.1) } else { size };
-    let sphere = read_info(&bytes).and_then(|info| crate::vr::insta360_spherical(&info, square));
+    let sphere = read_info(&bytes).and_then(|info| Insta360Sphere::of(&info, square));
     Ok(Arc::new(Photo360 { inner, sphere }))
 }
 
 /// A still with the sphere its camera says it shows.
 struct Photo360 {
     inner: filmcraft_media::still::StillSource,
-    sphere: Option<Spherical>,
+    sphere: Option<Insta360Sphere>,
 }
 
 impl MediaSource for Photo360 {
@@ -74,7 +77,10 @@ impl MediaSource for Photo360 {
         self.inner.audio(start, frames, sample_rate)
     }
     fn spherical(&self) -> Option<Spherical> {
-        self.sphere.clone()
+        self.sphere.as_ref().map(|s| s.default_one().clone())
+    }
+    fn spherical_by(&self, lens: LensModel) -> Option<Spherical> {
+        self.sphere.as_ref()?.by(lens).cloned()
     }
 }
 
@@ -129,8 +135,8 @@ mod tests {
         out
     }
 
-    // the X5's calibration, scaled to a 512 × 256 picture's lenses (canvas 512 × 256)
-    const OFFSET: &str = "2_126.6_127.7_127.3_0.249_-0.624_89.769_126.5_385.3_127.1_-0.436_-0.465_90.327_512_256_1137";
+    // an invented calibration for a 512 × 256 picture's lenses
+    const OFFSET: &str = "2_126.0_129.5_126.5_0.300_-0.500_89.900_125.5_383.0_128.5_-0.400_-0.200_90.100_512_256_1137";
 
     #[test]
     fn a_photo_with_the_cameras_trailer_is_a_360_still() {
@@ -144,7 +150,7 @@ mod tests {
         let filmcraft_media::spherical::Projection::DualFisheye { lenses, .. } = &sph.projection else { panic!("{sph:?}") };
         assert_eq!(lenses.len(), 2);
         // the calibration's circles: the second lens's centre in its own half
-        assert!((lenses[1].cx - (385.3 - 256.0) / 256.0).abs() < 1e-6, "{:?}", lenses[1]);
+        assert!((lenses[1].cx - (383.0 - 256.0) / 256.0).abs() < 1e-6, "{:?}", lenses[1]);
         assert!((lenses[0].radius - 0.5).abs() < 0.05, "{:?}", lenses[0]);
         // a plain JPEG is not taken (the still decoders open it)
         assert!(opener("a.jpg", lenses_jpeg(64, 32).into()).is_none());

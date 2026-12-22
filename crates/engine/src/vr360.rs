@@ -3,9 +3,9 @@
 //! | command | does |
 //! |---|---|
 //! | `clip.reframe360` | looks at 360° clips (`clips`, default the selection, else every clip of 360° media) through a virtual camera (the `vr_reframe` effect, added when missing, framing the sequence's frame): `yaw` (turn right), `pitch` (look up), `roll`, `fov` (degrees across) and `distance` (0 flat … 1 tiny planet) set, or keyframed `at` a clip time, or a whole camera move as `keys`; a `preset` (`natural`, `wide`, `tinyPlanet`, `rabbitHole`, `sphere`) first; one undo step |
-//! | `media.vrProperties` | Interpret Footage ▸ VR Properties: `projection` `auto` (what the file says), `equirectangular`, `dualFisheye` or `none`; equirectangular `layout` and `capturedView`; a dual fisheye's `halfFov` (alone, they change the item's own); `level` levels the horizon by the camera's motion sensor and `steady` steadies its heading (both on by themselves for Insta360 recordings); `seamFlow` (on by itself) stitches near things on a dual fisheye's seam by the lenses' shifts measured on each frame (`filmcraft_render::vr_seam`) rather than only cross-fading them; `nadir` (`off`, `mirror`, `smooth`) patches the bottom of the sphere — the hand and stick — within `nadirSize` degrees (22) of straight down: the ground round it mirrored in, or its edge's colour drawn to the middle (tiny planets switch it on, mirrored, where it was never set); with nothing to change, what the items' VR Properties are |
+//! | `media.vrProperties` | Interpret Footage ▸ VR Properties: `projection` `auto` (what the file says), `equirectangular`, `dualFisheye` or `none`; equirectangular `layout` and `capturedView`; a dual fisheye's `halfFov` (alone, they change the item's own); `lensModel` reads an Insta360 recording's lenses again from the file, as `equidistant` ones or by the camera's `factory` calibration (their alignment starts afresh: `media.align360`); `level` levels the horizon by the camera's motion sensor and `steady` steadies its heading (both on by themselves for Insta360 recordings); `seamFlow` (on by itself) stitches near things on a dual fisheye's seam by the lenses' shifts measured on each frame (`filmcraft_render::vr_seam`) rather than only cross-fading them; `nadir` (`off`, `mirror`, `smooth`) patches the bottom of the sphere — the hand and stick — within `nadirSize` degrees (22) of straight down: the ground round it mirrored in, or its edge's colour drawn to the middle (tiny planets switch it on, mirrored, where it was never set); with nothing to change, what the items' VR Properties are |
 //! | `media.seam360` | the seam of a dual-fisheye item at `seconds` (default: the middle), measured on the full-size frame (`filmcraft_render::vr_seam`): how much the lenses' pictures disagree across it with a plain cross-fade and stitched (`ghosting`, mean luma difference), the largest shift (degrees) and the share of the seam moved, the milliseconds measuring took (`shifts`: every column's, across and along, degrees); with `path`, a PNG of the band unrolled round the seam — lens 0, lens 1, the cross-fade, the stitch |
-//! | `media.align360` | lines the two lenses of dual-fisheye media up along their seam (a few frames across the clip, [`filmcraft_render::vr::align_lenses`]) and keeps the result in its VR Properties |
+//! | `media.align360` | lines the two lenses of dual-fisheye media up along their seam (a few frames across the clip, [`filmcraft_render::vr::align_lenses`]) and keeps the result in its VR Properties; `seamBefore` / `seamAfter` are what it lowered, the difference of brightness; `mismatchBefore` / `mismatchAfter` how unlike the pictures are along the seam (0 the same, 1 nothing in common), which may be compared between lens models, over the `seen` share of the directions looked at ([`filmcraft_render::vr::seam_mismatch`]) |
 //! | `clip.stabilize360` | holds the virtual camera steady: the camera's turn measured from the pictures frame to frame (`filmcraft_render::vr_motion`: points on cube faces, a robust rotation fit), then `mode` `smooth` / `light` / `strong` (the operator's own turns kept, the shake gone) or `lock` (the first frame's direction throughout), written as the effect's Stabilization keyframes; a job; `off` |
 //! | `media.salience360` | where things happen in a 360° item: around `seconds` (default the middle of `from`..`to`, else of the item), a few frames of its panorama 0.2 s apart scored by motion (else detail) in each direction ([`filmcraft_render::vr_motion::salient_directions`]): up to `max` directions (yaw, pitch, score), strongest first, at least 45° apart |
 //! | `clip.follow360` | turns the virtual camera to follow a subject (`target` `subject`, `box` in the clip's frame at `at`, or `face`): a wide tracking camera kept on it while the subject tracker follows it both ways from `at`, the path smoothed (`smooth` 0 close … 1 floaty) into yaw and pitch keyframes; a subject lost for a few frames (blocked, gone behind something, turned round) is looked for again by its look in the tracking view and the views either side (`refind`: `auto` — the colours find it, SigLIP 2 confirms it when the scene models are downloaded —, `colour`, `siglip` — every window by SigLIP, slower — or `off`), the report's `foundAgain` counting it; a job |
@@ -21,10 +21,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use filmcraft_media::Spherical;
-use filmcraft_media::spherical::{Projection, StereoLayout};
+use filmcraft_media::spherical::{LensModel, Projection, StereoLayout};
 use filmcraft_project::vr::{MAX_SIDE, MIN_SIDE, REFRAME};
 use filmcraft_project::{ClipId, EffectInstance, ItemId, ItemKind, Param, ParamValue, TrackItem, TrackKind};
-use filmcraft_render::vr::M3;
+use filmcraft_render::vr::{M3, seam_mismatch};
 use filmcraft_time::Tick;
 
 use crate::commands::{CommandSpec, bad, bool_p, checked_u32_p, clips_p, f64_p, has_seq, item_p, str_p, u64_p};
@@ -82,7 +82,7 @@ pub fn commands() -> Vec<CommandSpec> {
             label: "VR Properties…",
             menu: &["Clip", "Modify"],
             shortcut: None,
-            params: r#"{"items":[id]?,"projection":"auto"|"equirectangular"|"dualFisheye"|"none"?,"layout":"mono"|"overUnder"|"sideBySide"?,"capturedView":[h,v]?,"halfFov":30..135?,"level":bool?,"steady":bool?,"seamFlow":bool?,"nadir":"off"|"mirror"|"smooth"?,"nadirSize":3..60?}"#,
+            params: r#"{"items":[id]?,"projection":"auto"|"equirectangular"|"dualFisheye"|"none"?,"layout":"mono"|"overUnder"|"sideBySide"?,"capturedView":[h,v]?,"lensModel":"equidistant"|"factory"?,"halfFov":30..135?,"level":bool?,"steady":bool?,"seamFlow":bool?,"nadir":"off"|"mirror"|"smooth"?,"nadirSize":3..60?}"#,
             enabled: |_| Ok(()),
             run: vr_properties,
             journal: true,
@@ -559,6 +559,12 @@ fn vr_properties(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(cmd, "`halfFov` must be within 30..135°")),
         None => None,
     };
+    let lens_model = match str_p(p, "lensModel") {
+        None => None,
+        Some("equidistant") => Some(LensModel::Equidistant),
+        Some("factory") => Some(LensModel::Factory),
+        Some(o) => return Err(bad(cmd, format!("`lensModel` is equidistant or factory, not `{}`", o.chars().take(20).collect::<String>()))),
+    };
     let level = bool_p(p, "level");
     let steady = bool_p(p, "steady");
     let seam_flow = bool_p(p, "seamFlow");
@@ -579,6 +585,7 @@ fn vr_properties(s: &mut Session, p: &Value) -> Result<Value> {
         && layout.is_none()
         && captured.is_none()
         && half_fov.is_none()
+        && lens_model.is_none()
         && level.is_none()
         && steady.is_none()
         && seam_flow.is_none()
@@ -611,6 +618,11 @@ fn vr_properties(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if let Some(c) = captured {
                 v.captured = c;
+            }
+            if let Some(m) = lens_model {
+                let by = s.media.full_res_source(&s.project, *id, &*s.services).and_then(|src| src.spherical_by(m));
+                let Some(by) = by else { return Err(bad(cmd, format!("item {}'s file has no usable {} lens model", id.0, m.name()))) };
+                v.projection = by.projection;
             }
             if let (Some(h), Projection::DualFisheye { lenses }) = (half_fov, &mut v.projection) {
                 for l in lenses.iter_mut() {
@@ -659,7 +671,7 @@ fn vr_properties(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 None => {}
             }
-        } else if level == Some(true) || steady == Some(true) {
+        } else if level == Some(true) || steady == Some(true) || lens_model.is_some() {
             return Err(bad(cmd, format!("item {} is not 360° media", id.0)));
         }
         new.push((*id, v.map(|v| v.sanitized())));
@@ -684,6 +696,7 @@ fn vr_json(v: Option<&Spherical>) -> Value {
     let mut j = serde_json::to_value(v).unwrap_or(Value::Null);
     if let (false, Some(o)) = (v.is_equirect(), j.as_object_mut()) {
         o.insert("seamFlow".into(), json!(v.seam_flow));
+        o.insert("lensModel".into(), json!(v.lens_model().map(LensModel::name)));
     }
     if let (Some(h), Some(o)) = (&v.horizon, j.as_object_mut()) {
         let r1 = |x: f64| (x * 10.0).round() / 10.0;
@@ -851,7 +864,14 @@ fn align(s: &mut Session, p: &Value) -> Result<Value> {
         let pics = sample_frames(&src, frames);
         match filmcraft_render::vr::align_lenses(&pics, &vr) {
             Some(a) => {
-                report.push(json!({"item": id.0, "aligned": true, "seamBefore": a.before, "seamAfter": a.after}));
+                let mut row =
+                    json!({"item": id.0, "aligned": true, "seamBefore": a.before, "seamAfter": a.after, "lensModel": vr.lens_model().map(LensModel::name)});
+                if let (Some(was), Some(is)) = (seam_mismatch(&pics, &vr), seam_mismatch(&pics, &a.spherical)) {
+                    row["mismatchBefore"] = json!(was.mismatch);
+                    row["mismatchAfter"] = json!(is.mismatch);
+                    row["seen"] = json!((is.seen * 1000.0).round() / 1000.0);
+                }
+                report.push(row);
                 found.push((id, a.spherical));
             }
             None => report.push(json!({"item": id.0, "aligned": false, "why": "the lenses share no picture to compare"})),
@@ -1543,6 +1563,9 @@ fn follow(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// Sessions with 360° media for the tests of the modules that build on this one.
+#[cfg(test)]
+mod lens_tests;
+
 #[cfg(test)]
 pub(crate) mod tests_support {
     use super::*;

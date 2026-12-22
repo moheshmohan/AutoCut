@@ -18,6 +18,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use filmcraft_frame::{AudioBuffer, Chroma, PixelData, VideoFrame};
+use filmcraft_media::spherical::LensModel;
 use filmcraft_media::{FrameRequest, MediaInfo, MediaSource, SharedSource, Spherical};
 use filmcraft_time::Tick;
 use rayon::prelude::*;
@@ -438,6 +439,10 @@ impl MediaSource for DenoisedSource {
 
     fn spherical(&self) -> Option<Spherical> {
         self.inner.spherical()
+    }
+
+    fn spherical_by(&self, lens: LensModel) -> Option<Spherical> {
+        self.inner.spherical_by(lens)
     }
 
     /// The camera raw file's own white balance and ranges (Clip ▸ Source Settings…), as the

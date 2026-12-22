@@ -213,10 +213,8 @@ pub struct Info {
     pub offset: String,
     /// The fuller per-lens models (fields 54, 56, 111, 112, 53, 55), as written.
     pub lens_models: Vec<String>,
-    /// The factory's lens model (field 54) by itself, as written. Empty without one, and for one too
-    /// long to be kept whole (half a calibration is a wrong one). Kept, not used: `offset` places
-    /// the image circles, and its layout and lens order are to be checked on footage first
-    /// (docs/360-video.md).
+    /// The factory's lens model (field 54) by itself, as written ([`parse_factory_lens`] reads it).
+    /// Empty without one, and for one too long to be kept whole (half a calibration is a wrong one).
     pub factory_lens: String,
     /// The recording's start, `yyyymmddhhmmss` (local camera time).
     pub start: Option<u64>,
@@ -374,6 +372,98 @@ pub fn parse_offset(s: &str) -> Option<Offset> {
     Some(Offset { lenses, canvas: (w, h) })
 }
 
+/// One lens of the factory's model (field 54), in the pixels of the calibration's canvas: the
+/// unified (MEI) projection. A direction (x right, y down, z along the lens, a unit vector) is at
+/// u = x / (ξ + z), v = y / (ξ + z) on the flat picture, which the Brown coefficients then bend:
+///
+/// r² = u² + v², b = 1 + k1·r² + k2·r⁴ + k3·r⁶,
+/// X = cx + fx·(u·b + 2·p1·u·v + p2·(r² + 2·u²)), Y = cy + fy·(v·b + 2·p2·u·v + p1·(r² + 2·v²)).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FactoryLens {
+    /// ξ, more than 1.
+    pub xi: f64,
+    pub fx: f64,
+    pub fy: f64,
+    pub cx: f64,
+    pub cy: f64,
+    /// Yaw, pitch and roll, degrees, as written. Which way they turn the lens against its picture is
+    /// not known (docs/360-video.md): the roll is close to a quarter turn, the picture is not turned.
+    pub angles: [f64; 3],
+    /// Where the lens is in the camera, metres.
+    pub position: [f64; 3],
+    /// k1, k2, k3.
+    pub radial: [f64; 3],
+    /// p1, p2.
+    pub tangential: [f64; 2],
+    /// The canvas both lenses are measured in, their pictures side by side, each in the middle of
+    /// its half and as high as the canvas.
+    pub canvas: (f64, f64),
+}
+
+/// Values of one lens in the factory's model, and most values its text has.
+const FACTORY_VALUES: usize = 19;
+const MAX_FACTORY_VALUES: usize = 64;
+
+/// Parses the factory's lens model `2_{ξ_fx_fy_cx_cy_yaw_pitch_roll_x_y_z_k1_k2_k3_p1_p2_w_h_n}×2_n`
+/// (the lenses in the order of `offset`). `None` when it does not have that shape or a value is not
+/// one a lens of a two-lens camera can have.
+///
+/// The order of the values is as craft-libs' INSV reader describes it.
+pub fn parse_factory_lens(s: &str) -> Option<[FactoryLens; 2]> {
+    if s.len() > MAX_STR || s.split('_').count() > MAX_FACTORY_VALUES {
+        return None;
+    }
+    let mut values = s.split('_').map(|p| p.trim().parse::<f64>().ok().filter(|x| x.is_finite()));
+    if values.next()?? != 2.0 {
+        return None;
+    }
+    let mut lens = || -> Option<FactoryLens> {
+        let mut v = [0.0; FACTORY_VALUES];
+        for x in &mut v {
+            *x = values.next()??;
+        }
+        let [xi, fx, fy, cx, cy, yaw, pitch, roll, x, y, z, k1, k2, k3, p1, p2, w, h, _] = v;
+        let l = FactoryLens { xi, fx, fy, cx, cy, angles: [yaw, pitch, roll], position: [x, y, z], radial: [k1, k2, k3], tangential: [p1, p2], canvas: (w, h) };
+        l.plausible().then_some(l)
+    };
+    let both = [lens()?, lens()?];
+    (both[0].canvas == both[1].canvas && both.iter().enumerate().all(|(k, l)| l.centre(k).iter().all(|c| (0.25..=0.75).contains(c)))).then_some(both)
+}
+
+impl FactoryLens {
+    /// Values a real lens can have (its centre is looked at with its place in the canvas).
+    fn plausible(&self) -> bool {
+        let (w, h) = self.canvas;
+        self.xi > 1.0
+            && self.xi <= 10.0
+            && (64.0..=65_536.0).contains(&h)
+            && (h..=65_536.0).contains(&w)
+            && [self.fx / h, self.fy / h].iter().all(|f| (0.05..=20.0).contains(f))
+            && (self.fx / self.fy - 1.0).abs() <= 0.05
+            && self.angles.iter().take(2).all(|a| a.abs() <= 10.0)
+            && self.angles.iter().all(|a| a.abs() <= 360.0)
+            && self.position.iter().all(|p| p.abs() <= 1.0)
+            && self.radial.iter().all(|k| k.abs() <= 100.0)
+            && self.tangential.iter().all(|p| p.abs() <= 0.1)
+    }
+
+    /// The centre of lens `k` (0 left, 1 right) in its own picture, shares of the picture's side.
+    pub fn centre(&self, k: usize) -> [f64; 2] {
+        let (w, h) = self.canvas;
+        [(self.cx - w * (2 * k.min(1) + 1) as f64 / 4.0) / h + 0.5, self.cy / h]
+    }
+
+    /// Where the model puts a direction (a unit vector: right, down and out of the lens) on the
+    /// canvas, its angles left out.
+    pub fn project(&self, [x, y, z]: [f64; 3]) -> [f64; 2] {
+        let (u, v) = (x / (self.xi + z), y / (self.xi + z));
+        let q = u * u + v * v;
+        let ([k1, k2, k3], [p1, p2]) = (self.radial, self.tangential);
+        let b = 1.0 + q * (k1 + q * (k2 + q * k3));
+        [self.cx + self.fx * (u * b + 2.0 * p1 * u * v + p2 * (q + 2.0 * u * u)), self.cy + self.fy * (v * b + 2.0 * p2 * u * v + p1 * (q + 2.0 * v * v))]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,7 +502,7 @@ mod tests {
         f
     }
 
-    const OFFSET: &str = "2_2657.856_2681.350_2673.940_0.249_-0.624_89.769_2655.921_8091.830_2669.660_-0.436_-0.465_90.327_10752_5376_1137";
+    const OFFSET: &str = "2_1980.500_2010.250_1985.750_0.300_-0.500_89.900_1978.250_6020.500_1990.250_-0.400_-0.200_90.100_8000_4000_1137";
 
     #[test]
     fn reads_the_trailer_and_metadata() {
@@ -467,14 +557,99 @@ mod tests {
     fn parses_the_offset_string() {
         let o = parse_offset(OFFSET).unwrap();
         assert_eq!(o.lenses.len(), 2);
-        assert_eq!(o.canvas, (10752.0, 5376.0));
-        assert_eq!(o.lenses[1].cx, 8091.830);
-        assert_eq!(o.lenses[0].angles, [0.249, -0.624, 89.769]);
+        assert_eq!(o.canvas, (8000.0, 4000.0));
+        assert_eq!(o.lenses[1].cx, 6020.5);
+        assert_eq!(o.lenses[0].angles, [0.3, -0.5, 89.9]);
         assert!(parse_offset("").is_none());
         assert!(parse_offset("2_1_2_3").is_none());
         assert!(parse_offset("2.5_1_2_3_4_5_6_1_2_3_4_5_6_7_8").is_none());
         assert!(parse_offset("2_nan_2_3_4_5_6_1_2_3_4_5_6_7_8").is_none());
         assert!(parse_offset("2_0_2_3_4_5_6_1_2_3_4_5_6_7_8").is_none());
+    }
+
+    /// An invented lens model of the shape a camera writes.
+    const FACTORY: &str = "2_1.850000_2950.000_2953.000_2010.250_1985.750_0.300_-0.500_89.900_0.000000_0.000000_0.000000_0.25000000_1.40000000_-2.60000000_-0.00200000_0.00150000_8000_4000_113_1.870000_2962.000_2960.000_6020.500_1990.250_-0.400_-0.200_90.100_0.001000_0.000500_-0.030000_0.24000000_1.45000000_-2.70000000_0.00120000_0.00080000_8000_4000_113_1000";
+
+    #[test]
+    fn parses_the_factory_lens_model() {
+        let [a, b] = parse_factory_lens(FACTORY).unwrap();
+        assert_eq!((a.xi, a.fx, a.fy, a.cx, a.cy), (1.85, 2950.0, 2953.0, 2010.25, 1985.75));
+        assert_eq!((a.angles, a.radial, a.tangential), ([0.3, -0.5, 89.9], [0.25, 1.4, -2.6], [-0.002, 0.0015]));
+        assert_eq!((b.position, b.canvas), ([0.001, 0.0005, -0.03], (8000.0, 4000.0)));
+        let near = |c: [f64; 2], x: f64, y: f64| (c[0] - x).abs() < 1e-9 && (c[1] - y).abs() < 1e-9;
+        assert!(near(a.centre(0), 2010.25 / 4000.0, 1985.75 / 4000.0) && near(b.centre(1), 2020.5 / 4000.0, 1990.25 / 4000.0));
+        // a canvas wider than two squares: each picture is in the middle of its half
+        let wide = FACTORY.replace("_8000_", "_9000_").replace("_2010.250_", "_2260.250_").replace("_6020.500_", "_6770.500_");
+        let [a, b] = parse_factory_lens(&wide).unwrap();
+        assert!(near(a.centre(0), 2010.25 / 4000.0, 1985.75 / 4000.0) && near(b.centre(1), 2020.5 / 4000.0, 1990.25 / 4000.0));
+        // the number after the lenses may be missing
+        assert!(parse_factory_lens(FACTORY.rsplit_once('_').unwrap().0).is_some());
+    }
+
+    #[test]
+    fn the_factory_model_projects_directions() {
+        let m = FactoryLens {
+            xi: 2.0,
+            fx: 1000.0,
+            fy: 1010.0,
+            cx: 500.0,
+            cy: 400.0,
+            angles: [0.0; 3],
+            position: [0.0; 3],
+            radial: [0.4, 0.8, 1.6],
+            tangential: [0.01, 0.02],
+            canvas: (2000.0, 1000.0),
+        };
+        assert_eq!(m.project([0.0, 0.0, 1.0]), [500.0, 400.0]);
+        // 90° to the right: u = 1/2, r² = 1/4, 1 + 0.1 + 0.05 + 0.025 = 1.175; the tangential part
+        // is 0.02 · 3/4 along and 0.01 · 1/4 across
+        let p = m.project([1.0, 0.0, 0.0]);
+        assert!((p[0] - (500.0 + 1000.0 * (0.5875 + 0.015))).abs() < 1e-9 && (p[1] - (400.0 + 1010.0 * 0.0025)).abs() < 1e-9, "{p:?}");
+        // 90° down
+        let p = m.project([0.0, 1.0, 0.0]);
+        assert!((p[0] - (500.0 + 1000.0 * 0.005)).abs() < 1e-9 && (p[1] - (400.0 + 1010.0 * (0.5875 + 0.0075))).abs() < 1e-9, "{p:?}");
+    }
+
+    /// Whatever a damaged or hostile file says: no lens, or one with values a lens can have.
+    #[test]
+    fn damaged_factory_lens_models_are_refused() {
+        let v: Vec<&str> = FACTORY.split('_').collect();
+        let with = |i: usize, x: &str| {
+            let mut v = v.clone();
+            v[i] = x;
+            parse_factory_lens(&v.join("_"))
+        };
+        // (index, values that are refused there: lens 0's, then the same of lens 1)
+        for (i, bad) in [
+            (1, &["1", "0.5", "-2", "11"][..]),
+            (2, &["0", "-2950", "1e9", "2000"]),
+            (4, &["900", "3100", "-1"]),
+            (5, &["900", "3100"]),
+            (6, &["10.5", "-90"]),
+            (8, &["361"]),
+            (11, &["1.5"]),
+            (12, &["101"]),
+            (14, &["-1e300"]),
+            (15, &["0.2"]),
+            (17, &["0", "-8000", "3000", "1e9"]),
+            (18, &["0", "63", "9000"]),
+        ] {
+            for x in bad.iter().chain(&["nan", "inf", "-inf", "", "x", "1e999"]) {
+                assert_eq!(with(i, x), None, "value {i} = {x}");
+                assert_eq!(with(i + 19, x), None, "value {} = {x}", i + 19);
+            }
+        }
+        // the two lenses' canvases differ
+        assert_eq!(with(17, "8001"), None);
+        for s in ["", "_", "2", "2_", "1_2_3", "3_1_2", "2.0001_1"] {
+            assert_eq!(parse_factory_lens(s), None, "{s}");
+        }
+        for n in 0..39 {
+            assert_eq!(parse_factory_lens(&v[..n].join("_")), None, "{n} values");
+        }
+        // too many values, too long a text
+        assert_eq!(parse_factory_lens(&format!("{FACTORY}{}", "_1".repeat(30))), None);
+        assert_eq!(parse_factory_lens(&format!("{FACTORY}{}", "0".repeat(MAX_STR))), None);
     }
 
     fn motion_bytes(samples: &[(u64, [i32; 6])]) -> Vec<u8> {

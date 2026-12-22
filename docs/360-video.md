@@ -93,15 +93,30 @@ a sudden change; an equirectangular 360° file may be an edit and is looked at l
 - **Lens model**: equidistant fisheye, 97.5° from the axis to the image circle's edge (measured
   on X5 footage: where the two lenses' pictures agree best), image circles from the calibration;
   `media.align360` refines the angle and the lenses' relative turn per clip.
-  **The factory's own lens model is kept, not used.** The camera also writes a fuller model of each
-  lens (field 54 of its metadata; `insta360::Info::factory_lens`), which could replace the
-  equidistant curve through `FisheyeLens.poly`. Two things have to be settled on a real recording
-  first: what each number of that text is, and which of its lenses is which. The left half of our
-  picture is the recording's first video track, lens 0 of the `offset` calibration (the decoded
-  circles were measured to match it) and the lens that looks back. `cargo run -p filmcraft-isobmff
-  --example insta360_lenses -- recording.insv` prints both, with the `offset` centres and radii as
-  shares of a lens picture: the factory model's lens 0 is ours if its centre and radius agree with
-  `offset`'s lens 0 rather than lens 1.
+  **The camera's factory calibration is there to switch to** (`media.vrProperties` ▸ `lensModel:
+  "factory"`; new imports are `"equidistant"` until the calibration is shown to match real pictures
+  better). It is a fuller model of each lens (field 54 of the metadata, the unified or MEI model:
+  `insta360::parse_factory_lens`). Its lenses are in the order of the `offset` calibration, checked
+  on X5 recordings (same centres and angles): the first is our left half, the recording's first
+  video track, the lens that looks back. (Upstream calls that one the front; it is only another
+  name for the same track.) `crates/codecs/src/vr_lens.rs` turns it into the lens description
+  projects already keep (`FisheyeLens`):
+  - the curve from angle to distance becomes an eight-term polynomial, which follows it to a
+    thousandth of a degree, and the image circle's edge the angle the curve reaches there;
+  - `FisheyeLens` has no place for the tangential distortion; a small shift of the centre and tilt
+    of the lens stand in for it, chosen to be right at the seam. The difference between the two
+    focal lengths is left out. On the invented calibration of the tests less than 0.2° is wrong at
+    the seam and less than 0.4° anywhere; a calibration that would leave more than 0.5° is not used;
+  - the calibration's yaw, pitch and roll are **left out**. Which way they turn a lens against its
+    picture is not known, and the turns `media.align360` finds on real recordings scatter too much
+    from scene to scene to tell;
+  - a calibration that is missing, damaged, unlike any lens of such a camera, at odds with `offset`,
+    or whose curve does not rise steadily to the edge is not used.
+
+  `media.align360` keeps a calibration's curve and field of view and looks only for the turn between
+  the lenses, starting from where the calibration puts them. Projects and items keep the lenses they
+  were imported with. `cargo run -p filmcraft-isobmff --example insta360_lenses -- recording.insv`
+  prints what a file says.
 - **Equirectangular MP4s**: Google's Spherical Video V2 (`st3d`, `sv3d` ▸ `proj` ▸ `equi`) and
   V1 (the `uuid` RDF/XML box) are read; partial panoramas (captured view) and over/under or
   side-by-side stereo too (the left eye is shown).
@@ -110,8 +125,8 @@ a sudden change; an equirectangular 360° file may be an edit and is looked at l
 
 | Command | Does |
 |---|---|
-| `media.vrProperties` | Modify ▸ VR Properties: `auto` (what the file says), `equirectangular` (+ `layout`, `capturedView`), `dualFisheye` (+ `halfFov`), `none`; `level` levels the horizon by the camera's motion sensor and `steady` steadies its heading (both on by themselves for Insta360 recordings) or stop; `seamFlow` stitches near things on a dual fisheye's seam by the lenses' shifts (on by itself) or only cross-fades them; `nadir` (`off`, `mirror`, `smooth`) and `nadirSize` patch the hand and stick at the bottom of the sphere; a layout, view or lens angle alone changes the item's own; with nothing to change, it reports them |
-| `media.align360` | aligns the two lenses of dual-fisheye media along their seam |
+| `media.vrProperties` | Modify ▸ VR Properties: `auto` (what the file says), `equirectangular` (+ `layout`, `capturedView`), `dualFisheye` (+ `halfFov`), `none`; `lensModel` (`equidistant`, `factory`) reads an Insta360 recording's lenses again from the file by that model (align them again after it); `level` levels the horizon by the camera's motion sensor and `steady` steadies its heading (both on by themselves for Insta360 recordings) or stop; `seamFlow` stitches near things on a dual fisheye's seam by the lenses' shifts (on by itself) or only cross-fades them; `nadir` (`off`, `mirror`, `smooth`) and `nadirSize` patch the hand and stick at the bottom of the sphere; a layout, view or lens angle alone changes the item's own; with nothing to change, it reports them |
+| `media.align360` | aligns the two lenses of dual-fisheye media along their seam: `seamBefore` and `seamAfter` are the difference of brightness it lowers, `mismatchBefore` and `mismatchAfter` how unlike the two pictures are there (0 the same, 1 nothing in common) whatever either lens's brightness, for comparing lens models, and `seen` the share of the directions compared that both lenses see |
 | `media.seam360` | the seam of a dual-fisheye item at a moment: how much the lenses disagree across it cross-faded and stitched, the largest shift, how long measuring took; a picture of the band unrolled round the seam (lens 0, lens 1, the cross-fade, the stitch) with `path` |
 | `clip.reframe360` | the virtual camera: `yaw` (turn right), `pitch` (look up), `roll`, `fov` (degrees across), `distance` (0 flat … 1 tiny planet), `output` `flat`/`sphere`, `width`/`height` (default: the sequence frame); `at` keyframes them at a clip time; `keys` writes a whole camera move; presets `natural`, `wide`, `tinyPlanet`, `rabbitHole`, `sphere`; `off` |
 | `clip.stabilize360` | holds the view steady: the camera's turn measured from the pictures (points tracked on cube faces, a robust rotation fit), then `smooth`/`light`/`strong` (keep the operator's turns, drop the shake) or `lock` (look one way the whole clip) |

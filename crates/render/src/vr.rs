@@ -554,15 +554,7 @@ pub fn reframe(src: &Image, model: &SourceModel, view: &View, out_w: usize, out_
 pub fn seam_error(src: &Image, model: &SourceModel) -> Option<f64> {
     let SourceModel::DualFisheye { lenses, .. } = model else { return None };
     let (a, b) = (lenses.first()?, lenses.get(1)?);
-    // the plane half way between the axes
-    let za = mvec(&a.rotation, [0.0, 0.0, 1.0]);
-    let zb = mvec(&b.rotation, [0.0, 0.0, 1.0]);
-    let n = normalize([za[0] - zb[0], za[1] - zb[1], za[2] - zb[2]]);
-    // two directions spanning the plane
-    let helper = if n[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
-    let e1 = normalize(cross(helper, n));
-    let e2 = cross(n, e1);
-    let luma = |c: [f32; 4]| f64::from(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
+    let (n, e1, e2) = seam_plane(a, b);
     let mut errs = Vec::with_capacity(SEAM_RAYS * 9 * 5);
     for k in 0..SEAM_RAYS {
         let around = k as f64 / SEAM_RAYS as f64 * TAU;
@@ -591,6 +583,104 @@ pub fn seam_error(src: &Image, model: &SourceModel) -> Option<f64> {
 /// Directions sampled around the seam.
 const SEAM_RAYS: usize = 1440;
 
+/// The plane half way between two lenses' axes: its normal (towards the first lens) and two
+/// directions spanning it.
+fn seam_plane(a: &LensPx, b: &LensPx) -> (V3, V3, V3) {
+    let za = mvec(&a.rotation, [0.0, 0.0, 1.0]);
+    let zb = mvec(&b.rotation, [0.0, 0.0, 1.0]);
+    let n = normalize([za[0] - zb[0], za[1] - zb[1], za[2] - zb[2]]);
+    let helper = if n[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+    let e1 = normalize(cross(helper, n));
+    (n, e1, cross(n, e1))
+}
+
+fn luma(c: [f32; 4]) -> f64 {
+    f64::from(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+}
+
+/// How unlike the two lenses' pictures are along their seam, whatever the lens model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeamMismatch {
+    /// 0: the same pattern; 1: nothing in common (more: opposite).
+    pub mismatch: f64,
+    /// The share of the directions looked at that both lenses see.
+    pub seen: f64,
+}
+
+/// Sectors of the seam [`seam_mismatch`] compares, and the directions in each: round and across.
+const SECTORS: usize = 72;
+const SECTOR_RAYS: (usize, usize) = (10, 13);
+/// How far either side of the seam it looks, degrees.
+const SECTOR_REACH: f64 = 3.0;
+
+/// How unlike the two lenses' pictures are along the seam (over `frames`, every one a picture of the
+/// same size), for comparing lens models: one less the correlation of the two pictures in each 5° of
+/// the seam, 3° either side of it, weighted by how much there is to see there.
+///
+/// [`seam_error`], which the alignment lowers, is a difference of brightness. Another lens model
+/// reads other pixels, nearer the picture's edge or further from it, where a lens is darker and
+/// softer: the difference shrinks there without the pictures agreeing any better. Here each lens's
+/// brightness, and how it falls towards the edge, cancel out. `seen` says whether two models were
+/// asked about the same directions: both measures leave out those only one lens sees.
+pub fn seam_mismatch(frames: &[Image], s: &Spherical) -> Option<SeamMismatch> {
+    let first = frames.first()?;
+    let size = (first.w, first.h);
+    let SourceModel::DualFisheye { lenses, .. } = SourceModel::new(s, size) else { return None };
+    let (a, b) = (lenses.first()?, lenses.get(1)?);
+    let (n, e1, e2) = seam_plane(a, b);
+    let (round, across) = SECTOR_RAYS;
+    let (mut together, mut apart) = (0.0, 0.0);
+    let (mut seen, mut asked) = (0usize, 0usize);
+    for f in frames.iter().filter(|f| (f.w, f.h) == size) {
+        // (sector, place across the seam, what the two lenses saw)
+        let mut pairs: Vec<(usize, usize, [f64; 2])> = Vec::with_capacity(SECTORS * round * across);
+        for i in 0..SECTORS * round {
+            let (s, c) = ((i as f64 + 0.5) / (SECTORS * round) as f64 * TAU).sin_cos();
+            let inplane: V3 = std::array::from_fn(|k| c * e1[k] + s * e2[k]);
+            // keep away from the axis the two lenses are held on (the stick)
+            if inplane[1].abs() > 0.94 {
+                continue;
+            }
+            for j in 0..across {
+                asked += 1;
+                let off = (j as f64 / (across - 1) as f64 * 2.0 - 1.0) * SECTOR_REACH;
+                let (so, co) = off.to_radians().sin_cos();
+                let d = std::array::from_fn(|k| co * inplane[k] + so * n[k]);
+                if let ((_, Some(pa)), (_, Some(pb))) = (a.locate(d), b.locate(d)) {
+                    // (the logarithm: a lens that passes less light is a constant lower)
+                    pairs.push((i / round, j, [pa, pb].map(|p| (luma(sample(f, p.0, p.1, None)).max(0.0) + 0.005).ln())));
+                }
+            }
+        }
+        seen += pairs.len();
+        // what a lens loses towards its edge is the same all round it: the mean of each distance
+        // from the seam goes, then that of each sector
+        let less_mean = |pairs: &mut [(usize, usize, [f64; 2])], groups: usize, of: fn(&(usize, usize, [f64; 2])) -> usize| {
+            let mut sums = vec![([0.0; 2], 0.0); groups];
+            for p in pairs.iter() {
+                if let Some((sum, count)) = sums.get_mut(of(p)) {
+                    *sum = [sum[0] + p.2[0], sum[1] + p.2[1]];
+                    *count += 1.0;
+                }
+            }
+            for p in pairs.iter_mut() {
+                if let Some((sum, count)) = sums.get(of(p)) {
+                    p.2 = [p.2[0] - sum[0] / count, p.2[1] - sum[1] / count];
+                }
+            }
+        };
+        less_mean(&mut pairs, across, |p| p.1);
+        less_mean(&mut pairs, SECTORS, |p| p.0);
+        for sector in pairs.chunk_by(|p, q| p.0 == q.0) {
+            let sum = |j: usize, k: usize| sector.iter().map(|p| p.2[j] * p.2[k]).sum::<f64>();
+            together += sum(0, 1);
+            apart += (sum(0, 0) * sum(1, 1)).sqrt();
+        }
+    }
+    let mismatch = 1.0 - together / apart;
+    (apart > 1e-6 && mismatch.is_finite()).then(|| SeamMismatch { mismatch, seen: seen as f64 / asked.max(1) as f64 })
+}
+
 fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
@@ -607,8 +697,10 @@ pub struct Alignment {
 /// Lines a dual-fisheye picture's lenses up with each other: the half field of view both share,
 /// and the first lens's yaw, pitch and roll against the second's, moved (by a few degrees at
 /// most, in halving steps) to where their pictures agree best along the seam ([`seam_error`],
-/// summed over `frames`, every one a picture of the same size). Returns the description unchanged
-/// (with equal errors) when nothing better is found, and `None` when it is not dual fisheye.
+/// summed over `frames`, every one a picture of the same size). Lenses with a measured curve of
+/// their own ([`FisheyeLens::has_curve`]) keep it and its field of view: only the turn between them
+/// is looked for. Returns the description unchanged (with equal errors) when nothing better is
+/// found, and `None` when it is not dual fisheye.
 pub fn align_lenses(frames: &[Image], s: &Spherical) -> Option<Alignment> {
     let first = frames.first()?;
     let size = (first.w, first.h);
@@ -640,7 +732,9 @@ pub fn align_lenses(frames: &[Image], s: &Spherical) -> Option<Alignment> {
         }
         t
     };
-    let limits = [4.0, 3.0, 3.0, 3.0];
+    // (a measured curve is not stretched to make near things meet)
+    let curved = matches!(&base.projection, Projection::DualFisheye { lenses } if lenses.iter().any(FisheyeLens::has_curve));
+    let limits = [if curved { 0.0 } else { 4.0 }, 3.0, 3.0, 3.0];
     let mut x = [0.0f64; 4];
     let mut best = before;
     let mut step = [1.0, 0.5, 0.5, 0.5];
@@ -952,6 +1046,117 @@ mod tests {
         // an equirect has no lenses to align
         assert!(align_lenses(&[eq], &Spherical::equirect()).is_none());
         assert!(align_lenses(&[], &start).is_none());
+    }
+
+    /// Two lenses with a measured curve, the second one's field of view `half_fov`.
+    fn curved_lenses(half_fov: f64) -> Spherical {
+        let mut s = two_lenses();
+        if let Projection::DualFisheye { lenses } = &mut s.projection {
+            for l in lenses.iter_mut() {
+                l.half_fov = half_fov;
+                l.poly = vec![1.1, 0.0, -0.1];
+            }
+        }
+        s
+    }
+
+    /// A picture through lenses `s`, whatever their curve (each pixel's angle looked up on it).
+    fn curved_from(eq: &Image, eq_model: &SourceModel, s: &Spherical, w: usize, h: usize) -> Image {
+        let SourceModel::DualFisheye { lenses, .. } = SourceModel::new(s, (w, h)) else { panic!() };
+        let mut img = Image::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let l = &lenses[if x < w / 2 { 0 } else { 1 }];
+                let (px, py) = (x as f64 + 0.5 - l.cx, l.cy - (y as f64 + 0.5));
+                let r = px.hypot(py) / l.radius;
+                if r > 1.0 {
+                    continue;
+                }
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..30 {
+                    let mid = (lo + hi) / 2.0;
+                    if radial(&l.poly, mid) < r { lo = mid } else { hi = mid }
+                }
+                let (theta, phi) = (lo * l.half_fov, py.atan2(px));
+                let local = [theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos()];
+                let i = (y * w + x) * 4;
+                img.px[i..i + 4].copy_from_slice(&sample_dir(eq, eq_model, mvec(&l.rotation, local)));
+            }
+        }
+        img
+    }
+
+    /// The factory's curve is measured; near things along the seam must not bend it.
+    #[test]
+    fn lens_alignment_keeps_a_measured_curve() {
+        let eq = textured_equirect(1440, 720);
+        let eq_model = SourceModel::new(&Spherical::equirect(), (1440, 720));
+        let start = curved_lenses(100.0);
+        let Projection::DualFisheye { lenses: from } = &start.projection else { panic!() };
+        // the camera: the first lens turned; then also a field of view a degree wider than was
+        // measured, which the alignment of plain lenses would make up for
+        for (half_fov, turned) in [(100.0, true), (101.0, false)] {
+            let mut truth = curved_lenses(half_fov);
+            if let Projection::DualFisheye { lenses } = &mut truth.projection {
+                lenses[0].yaw += 1.0;
+                lenses[0].pitch -= 0.6;
+            }
+            let dual = curved_from(&eq, &eq_model, &truth, 1600, 800);
+            let a = align_lenses(std::slice::from_ref(&dual), &start).unwrap();
+            let Projection::DualFisheye { lenses } = &a.spherical.projection else { panic!() };
+            assert!(lenses.iter().zip(from).all(|(l, f)| l.half_fov == f.half_fov && l.poly == f.poly), "{lenses:?}");
+            assert_eq!(lenses[1], from[1], "the second lens stays");
+            assert!(!turned || (lenses[0].yaw - 181.0).abs() < 0.1 && (lenses[0].pitch + 0.6).abs() < 0.1, "{lenses:?}");
+            assert!(a.after < a.before, "{} → {}", a.before, a.after);
+        }
+    }
+
+    /// `seam_mismatch` tells a right lens model from a wrong one, and brightness that differs
+    /// between and across the lenses is not a mismatch (it is a difference to `seam_error`).
+    #[test]
+    fn the_seam_mismatch_compares_lens_models() {
+        let eq = textured_equirect(1440, 720);
+        let eq_model = SourceModel::new(&Spherical::equirect(), (1440, 720));
+        let truth = curved_lenses(100.0);
+        let dual = curved_from(&eq, &eq_model, &truth, 1600, 800);
+        let of = |img: &Image, s: &Spherical| seam_mismatch(std::slice::from_ref(img), s).unwrap();
+        let right = of(&dual, &truth);
+        let mut plain = two_lenses();
+        if let Projection::DualFisheye { lenses } = &mut plain.projection {
+            for l in lenses.iter_mut() {
+                l.half_fov = 96.0;
+            }
+        }
+        let wrong = of(&dual, &plain);
+        assert!(right.mismatch < 0.02 && wrong.mismatch > 4.0 * right.mismatch, "{right:?} {wrong:?}");
+        assert_eq!((right.seen, wrong.seen), (1.0, 1.0));
+        // the first lens half as bright, both darker towards the edge
+        let mut dim = dual.clone();
+        let SourceModel::DualFisheye { lenses, .. } = SourceModel::new(&truth, (1600, 800)) else { panic!() };
+        for (i, px) in dim.px.chunks_mut(4).enumerate() {
+            let (x, y) = (i % 1600, i / 1600);
+            let l = &lenses[x / 800];
+            let r = (x as f64 + 0.5 - l.cx).hypot(y as f64 + 0.5 - l.cy) / l.radius;
+            let k = (1.0 - 0.7 * r.min(1.0).powi(4)) * if x < 800 { 0.5 } else { 1.0 };
+            for c in &mut px[..3] {
+                *c *= k as f32;
+            }
+        }
+        let vignetted = of(&dim, &truth);
+        assert!((vignetted.mismatch - right.mismatch).abs() < 0.02, "{vignetted:?} {right:?}");
+        let e = |img: &Image| seam_error(img, &SourceModel::new(&truth, (1600, 800))).unwrap();
+        assert!(e(&dim) > 3.0 * e(&dual), "{} {}", e(&dim), e(&dual));
+        // lenses that do not reach the seam's far side say so
+        if let Projection::DualFisheye { lenses } = &mut plain.projection {
+            for l in lenses.iter_mut() {
+                l.half_fov = 91.0;
+            }
+        }
+        assert!(of(&dual, &plain).seen < 0.6, "{:?}", of(&dual, &plain));
+        // nothing to compare: an equirect, no picture, a flat one
+        assert_eq!(seam_mismatch(&[eq], &Spherical::equirect()), None);
+        assert_eq!(seam_mismatch(&[], &truth), None);
+        assert_eq!(seam_mismatch(&[Image::new(64, 32)], &truth), None);
     }
 
     #[test]

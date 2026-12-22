@@ -43,6 +43,7 @@ mod stream_color;
 pub use stream_color::MAX_SAMPLE_BYTES;
 pub mod video;
 mod vr;
+mod vr_lens;
 /// An Insta360 gyroscope's counts a degree a second, and how many of its samples are averaged
 /// into one (for measuring the sensor against the pictures).
 pub use vr::{GYRO_PER_DEGREE as INSTA360_GYRO_PER_DEGREE, MOTION_MEAN as INSTA360_MOTION_MEAN};

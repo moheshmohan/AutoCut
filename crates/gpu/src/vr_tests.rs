@@ -4,7 +4,7 @@
 use super::*;
 use filmcraft_geom::Affine;
 use filmcraft_media::Spherical;
-use filmcraft_media::spherical::FisheyeLens;
+use filmcraft_media::spherical::{FisheyeLens, Projection};
 use filmcraft_render::Blend;
 use filmcraft_render::plan::{VrLayer, execute_cpu};
 use filmcraft_render::vr::{SourceModel, View};
@@ -104,6 +104,26 @@ fn equirect_views_match_the_cpu() {
 fn dual_fisheye_views_match_the_cpu() {
     let src = pattern(800, 400);
     let s = dual();
+    for (yaw, pitch) in [(0.0, 0.0), (90.0, 10.0), (-95.0, -30.0), (180.0, 45.0)] {
+        let view = View::flat(yaw, pitch, 0.0, 90.0, 0.0, 256, 144);
+        let Some((p99, mean)) = compare(src.clone(), &s, view, (256, 144), Affine::IDENTITY, (256, 144)) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(p99 <= 6 && mean < 1.5, "yaw {yaw} pitch {pitch}: p99 {p99}, mean {mean}");
+    }
+}
+
+/// The lenses of a factory calibration (`media.vrProperties` ▸ `lensModel`): all eight terms, large
+/// ones that nearly cancel out.
+#[test]
+fn factory_lenses_match_the_cpu() {
+    let src = pattern(800, 400);
+    let mut s = dual();
+    let Projection::DualFisheye { lenses } = &mut s.projection else { panic!("dual fisheye") };
+    for l in lenses.iter_mut() {
+        l.poly = vec![0.9084, 0.0157, -0.0533, 0.8122, -2.0784, 3.3952, -2.8411, 0.8413];
+    }
     for (yaw, pitch) in [(0.0, 0.0), (90.0, 10.0), (-95.0, -30.0), (180.0, 45.0)] {
         let view = View::flat(yaw, pitch, 0.0, 90.0, 0.0, 256, 144);
         let Some((p99, mean)) = compare(src.clone(), &s, view, (256, 144), Affine::IDENTITY, (256, 144)) else {

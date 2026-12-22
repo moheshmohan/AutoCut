@@ -276,6 +276,11 @@ pub trait MediaSource: Send + Sync {
     fn spherical(&self) -> Option<Spherical> {
         None
     }
+    /// [`spherical`](Self::spherical) with the lenses read by `lens`. `None` when the file does not
+    /// carry that model, or its picture is not one of lenses the file describes.
+    fn spherical_by(&self, _lens: spherical::LensModel) -> Option<Spherical> {
+        None
+    }
     /// How much larger than [`info`](Self::info)'s size it can give a frame with real detail: 1
     /// for a decoder (it gives its pictures at most at their own size); more for a sharper
     /// stand-in (an upscaled copy of the media), which the renderer then asks for as large as a

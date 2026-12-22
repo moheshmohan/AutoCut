@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use filmcraft_frame::{AudioBuffer, VideoFrame};
 use filmcraft_media::generators::GeneratorSource;
 use filmcraft_media::raw::{RawInfo, RawSettings};
+use filmcraft_media::spherical::LensModel;
 use filmcraft_media::{FrameRequest, MediaError, MediaInfo, MediaSource, Opener, SharedSource};
 use filmcraft_project::{ItemId, MediaClip, MediaRef, Project};
 use filmcraft_render::offline::OfflineReason;
@@ -838,6 +839,9 @@ impl MediaSource for UnsupportedAsSlate {
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.inner.spherical()
     }
+    fn spherical_by(&self, lens: LensModel) -> Option<filmcraft_media::Spherical> {
+        self.inner.spherical_by(lens)
+    }
     fn raw_info(&self) -> Option<RawInfo> {
         self.inner.raw_info()
     }
@@ -895,6 +899,9 @@ impl MediaSource for DamagedAsSlate {
     }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.inner.spherical()
+    }
+    fn spherical_by(&self, lens: LensModel) -> Option<filmcraft_media::Spherical> {
+        self.inner.spherical_by(lens)
     }
     fn raw_info(&self) -> Option<RawInfo> {
         self.inner.raw_info()
@@ -989,6 +996,9 @@ impl MediaSource for SharperSource {
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.original.spherical()
     }
+    fn spherical_by(&self, lens: LensModel) -> Option<filmcraft_media::Spherical> {
+        self.original.spherical_by(lens)
+    }
     fn max_scale(&self) -> f32 {
         self.factor()
     }
@@ -1039,6 +1049,9 @@ impl MediaSource for FinerSource {
     }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.original.spherical()
+    }
+    fn spherical_by(&self, lens: LensModel) -> Option<filmcraft_media::Spherical> {
+        self.original.spherical_by(lens)
     }
     fn time_detail(&self) -> u32 {
         self.factor.clamp(1, 16)
@@ -1096,6 +1109,9 @@ impl MediaSource for EchoFreeSource {
     }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.original.spherical()
+    }
+    fn spherical_by(&self, lens: LensModel) -> Option<filmcraft_media::Spherical> {
+        self.original.spherical_by(lens)
     }
     fn raw_info(&self) -> Option<RawInfo> {
         self.original.raw_info()
