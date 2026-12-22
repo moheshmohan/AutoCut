@@ -4134,6 +4134,9 @@ mod tests {
         assert_eq!(media_import_params(p), json!({"paths": ["/a.png"], "bin": 7, "imageSequence": true, "fps": 30.0}));
         let p: MediaImportParams = serde_json::from_value(json!({"paths": ["/a.wav"]})).unwrap();
         assert_eq!(media_import_params(p), json!({"paths": ["/a.wav"]}));
+        let p: MediaImportParams = serde_json::from_value(json!({"paths": ["/a.wav"], "wait": true})).unwrap();
+        let waited = media_import_params(p);
+        assert!(waited == json!({"paths": ["/a.wav"], "wait": true}) && crate::long_job::is_long("file.import", &waited));
         assert!(serde_json::from_value::<MediaImportParams>(json!({"text": "/a.wav"})).is_err());
     }
 
@@ -4186,9 +4189,6 @@ mod tests {
         let secs = from as f64 / filmcraft_time::TICKS_PER_SECOND as f64;
         let open = tool_json(&c.call(4, "sequence_inspect", json!({"from": {"seconds": secs}})).await);
         assert!(open["window"]["from"].as_i64().is_some_and(|t| t.abs_diff(from) <= 1), "{open}");
-        let p: MediaImportParams = serde_json::from_value(json!({"paths": ["/a.wav"], "wait": true})).unwrap();
-        let waited = media_import_params(p);
-        assert!(waited == json!({"paths": ["/a.wav"], "wait": true}) && crate::long_job::is_long("file.import", &waited));
         let bad = c.call(5, "sequence_inspect", json!({"from": to, "to": from})).await;
         assert_eq!(bad["result"]["isError"], true, "{bad}");
     }
