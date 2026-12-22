@@ -213,6 +213,11 @@ pub struct Info {
     pub offset: String,
     /// The fuller per-lens models (fields 54, 56, 111, 112, 53, 55), as written.
     pub lens_models: Vec<String>,
+    /// The factory's lens model (field 54) by itself, as written. Empty without one, and for one too
+    /// long to be kept whole (half a calibration is a wrong one). Kept, not used: `offset` places
+    /// the image circles, and its layout and lens order are to be checked on footage first
+    /// (docs/360-video.md).
+    pub factory_lens: String,
     /// The recording's start, `yyyymmddhhmmss` (local camera time).
     pub start: Option<u64>,
     /// Recorded picture size of one lens.
@@ -259,6 +264,9 @@ pub fn parse_info(b: &[u8]) -> Info {
             (22, Value::Bytes(v)) => info.mode = text(v),
             (53 | 54 | 55 | 56 | 111 | 112, Value::Bytes(v)) => {
                 let s = text(v);
+                if field == 54 && info.factory_lens.is_empty() && v.len() <= MAX_STR {
+                    info.factory_lens.clone_from(&s);
+                }
                 if !s.is_empty() && info.lens_models.len() < 16 && !info.lens_models.contains(&s) {
                     info.lens_models.push(s);
                 }
@@ -431,6 +439,28 @@ mod tests {
         assert!(i.start.is_some());
         let thumb = read_record(&f.as_slice(), t.record(RECORD_THUMBNAIL).unwrap(), 1024).unwrap();
         assert_eq!(thumb, vec![7; 33]);
+    }
+
+    /// The factory's lens model is told apart from the texts of the fields around it.
+    #[test]
+    fn keeps_the_factory_lens_model_by_its_field() {
+        // two-byte keys and lengths
+        let field = |n: u64, s: &str| {
+            let varint = |v: u64| if v < 0x80 { vec![v as u8] } else { vec![v as u8 | 0x80, (v >> 7) as u8] };
+            [varint(n << 3 | 2), varint(s.len() as u64), s.as_bytes().to_vec()].concat()
+        };
+        let parse = |fields: &[(u64, &str)]| parse_info(&fields.iter().flat_map(|(n, s)| field(*n, s)).collect::<Vec<u8>>());
+        let i = parse(&[(53, "other_1"), (54, "factory_1"), (56, "other_2"), (54, "factory_2")]);
+        assert_eq!(i.factory_lens, "factory_1");
+        assert_eq!(i.lens_models, ["other_1", "factory_1", "other_2", "factory_2"]);
+        // the same text in an earlier field does not hide it
+        assert_eq!(parse(&[(53, "same"), (54, "same")]).factory_lens, "same");
+        assert_eq!(parse(&[(53, "other"), (55, "other")]).factory_lens, "");
+        // one too long is left out, not cut
+        let long = "1_".repeat(MAX_STR / 2 + 1);
+        let i = parse(&[(54, &long)]);
+        assert_eq!((i.factory_lens.as_str(), i.lens_models[0].len()), ("", MAX_STR));
+        assert_eq!(parse(&[(54, &long[..MAX_STR])]).factory_lens.len(), MAX_STR);
     }
 
     #[test]

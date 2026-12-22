@@ -93,6 +93,15 @@ a sudden change; an equirectangular 360° file may be an edit and is looked at l
 - **Lens model**: equidistant fisheye, 97.5° from the axis to the image circle's edge (measured
   on X5 footage: where the two lenses' pictures agree best), image circles from the calibration;
   `media.align360` refines the angle and the lenses' relative turn per clip.
+  **The factory's own lens model is kept, not used.** The camera also writes a fuller model of each
+  lens (field 54 of its metadata; `insta360::Info::factory_lens`), which could replace the
+  equidistant curve through `FisheyeLens.poly`. Two things have to be settled on a real recording
+  first: what each number of that text is, and which of its lenses is which. The left half of our
+  picture is the recording's first video track, lens 0 of the `offset` calibration (the decoded
+  circles were measured to match it) and the lens that looks back. `cargo run -p filmcraft-isobmff
+  --example insta360_lenses -- recording.insv` prints both, with the `offset` centres and radii as
+  shares of a lens picture: the factory model's lens 0 is ours if its centre and radius agree with
+  `offset`'s lens 0 rather than lens 1.
 - **Equirectangular MP4s**: Google's Spherical Video V2 (`st3d`, `sv3d` ▸ `proj` ▸ `equi`) and
   V1 (the `uuid` RDF/XML box) are read; partial panoramas (captured view) and over/under or
   side-by-side stereo too (the left eye is shown).
