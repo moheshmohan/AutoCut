@@ -1,5 +1,7 @@
 //! Client for the desktop app's JSON-lines control protocol. A connection per request in flight,
-//! reused once its reply is in; reconnect on failure.
+//! reused once its reply is in. An idle connection that the app closed, or soon will, is dropped for
+//! a fresh one before use, and a request that was never written is resent once; any later failure is
+//! returned, not retried, because the app may have run the command.
 //!
 //! **Signing in** (`docs/control-protocol.md`). Each new connection first sends upstream's `auth`
 //! request with the token (`FILMCRAFT_CONTROL_TOKEN`, else the app's token file), and its requests
@@ -10,10 +12,10 @@
 //! (`authentication required`) is final and says where the token came from.
 
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 
@@ -21,8 +23,14 @@ use crate::{AutomationError, control_token};
 
 /// How often a blocking export's app job is polled.
 const JOB_POLL: Duration = Duration::from_millis(250);
+/// The command a job is polled with.
+const JOBS_LIST: &str = "jobs.list";
 /// Idle connections kept for reuse; the app serves at most 16 at once.
 const MAX_IDLE: usize = 4;
+/// How long a connection is kept without a request. The app closes one after 120 s
+/// (`apps/filmcraft/src/control_server.rs`), so a connection near that age could be closed between
+/// the check and the write, and the request on it could then not be resent safely.
+const IDLE_LIFE: Duration = Duration::from_secs(90);
 /// How the app's reply to a request without its token begins (`apps/filmcraft/src/control_server.rs`).
 /// An app that predates `auth` answers an `auth` request with it too.
 const AUTH_FAILED: &str = "control authentication failed";
@@ -50,6 +58,14 @@ const MODE_PER_LINE: u8 = 2;
 /// A connection to the app: its buffered read half and its write half.
 type Conn = (BufReader<tokio::net::tcp::OwnedReadHalf>, tokio::net::tcp::OwnedWriteHalf);
 
+/// A connection with no request in flight: whether it sends the token on every request, and since
+/// when it has been idle.
+struct Idle {
+    conn: Conn,
+    per_line: bool,
+    since: Instant,
+}
+
 /// How an `auth` request was answered.
 enum SignIn {
     Authenticated,
@@ -74,11 +90,10 @@ pub struct BridgeClient {
     /// ([`crate::control_token`]); read for each new connection, so a restarted app's new token is
     /// used.
     token_file: Option<std::path::PathBuf>,
-    /// Connections with no request in flight, each with whether it sends the token on every
-    /// request. A request takes one (or opens one) for its whole round trip and puts it back only
-    /// once the reply is read, so a slow or abandoned request never holds up the others or leaves
-    /// its late reply for the next one to read (#1538).
-    idle: Mutex<Vec<(Conn, bool)>>,
+    /// Connections with no request in flight. A request takes one (or opens one) for its whole
+    /// round trip and puts it back only once the reply is read, so a slow or abandoned request
+    /// never holds up the others or leaves its late reply for the next one to read (#1538).
+    idle: Mutex<Vec<Idle>>,
     next_id: AtomicU64,
     /// [`MODE_UNKNOWN`], [`MODE_AUTH`] or [`MODE_PER_LINE`]: what the app took last.
     mode: AtomicU8,
@@ -143,6 +158,9 @@ impl BridgeClient {
     /// (#91, #92). The reply is the same as a blocking export's: `{job, path, result}` (plus
     /// [`crate::long_job::JOB_EXTRAS`]: `offlineMedia`, an upload's `upload`), or the job's error.
     pub async fn execute(&self, id: &str, mut params: Value) -> Result<Value, AutomationError> {
+        if id == JOBS_LIST {
+            return self.jobs().await;
+        }
         if !crate::long_job::is_long(id, &params) {
             return self.call("engine.execute", json!({"command": id, "params": params})).await;
         }
@@ -151,7 +169,7 @@ impl BridgeClient {
         let Some(job) = start.get("job").and_then(Value::as_u64) else { return Ok(start) };
         let done = loop {
             tokio::time::sleep(JOB_POLL).await;
-            let jobs = self.call("engine.execute", json!({"command": "jobs.list", "params": {}})).await?;
+            let jobs = self.jobs().await?;
             let Some(j) = jobs.as_array().and_then(|a| a.iter().find(|j| j["id"].as_u64() == Some(job))).cloned() else {
                 break Value::Null;
             };
@@ -175,11 +193,27 @@ impl BridgeClient {
         Ok(start)
     }
 
+    /// The app's `jobs.list`, asked for a second time when the first answer is lost: it is what
+    /// every wait polls, and one lost poll must not end the wait for an export that carries on in
+    /// the app. The list takes no parameters and starts nothing, so asking twice does no more than
+    /// asking once; no other command is asked for twice.
+    async fn jobs(&self) -> Result<Value, AutomationError> {
+        let list = || self.call("engine.execute", json!({"command": JOBS_LIST, "params": {}}));
+        match list().await {
+            Err(AutomationError::Bridge(_)) => list().await,
+            answered => answered,
+        }
+    }
+
     /// Call a control method; returns `result` or the app's error.
+    ///
+    /// Only a request that was never written is resent. Once the app may have read it, the command
+    /// may have run, and the app keeps no request ids to drop a repeat, so a later failure (no
+    /// reply, timeout, a reply it would not send) is reported instead of run twice.
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, AutomationError> {
         for attempt in 0..2 {
             // A retry gets a fresh connection: the failed one may have been closed by an app restart.
-            let idle = if attempt == 0 { self.idle.lock().await.pop() } else { None };
+            let idle = if attempt == 0 { self.take_idle().await } else { None };
             let (mut conn, per_line) = match idle {
                 Some(c) => c,
                 None => match self.open().await {
@@ -197,34 +231,48 @@ impl BridgeClient {
                 request["token"] = json!(token);
             }
             let line = format!("{request}\n");
-            let res: Result<Value, AutomationError> = async {
-                conn.1.write_all(line.as_bytes()).await.map_err(|e| self.transport_error(&e))?;
-                self.read_reply(&mut conn, id, REPLY_WAIT, MAX_REPLY).await
-            }
-            .await;
-            match res {
-                Ok(v) => {
-                    let error = v.get("error").and_then(Value::as_str).unwrap_or("error");
-                    // the app closes a connection whose token it refused: it is not kept
-                    if v.get("ok").and_then(Value::as_bool) != Some(true) && error.starts_with(AUTH_FAILED) {
-                        return Err(self.refused(token.is_some(), error));
-                    }
-                    let mut idle = self.idle.lock().await;
-                    if idle.len() < MAX_IDLE {
-                        idle.push((conn, per_line));
-                    }
-                    drop(idle);
-                    return if v.get("ok").and_then(Value::as_bool) == Some(true) {
-                        Ok(v.get("result").cloned().unwrap_or(Value::Null))
-                    } else {
-                        Err(AutomationError::App(error.to_string()))
-                    };
+            if let Err((e, sent)) = write_request(&mut conn.1, line.as_bytes()).await {
+                // Bytes that reached the socket may reach the app, which runs a request left
+                // without its newline when the connection closes, so only an unsent one is resent.
+                if attempt == 0 && !sent {
+                    continue;
                 }
-                Err(_) if attempt == 0 => {}
-                Err(e) => return Err(e),
+                let e = self.transport_error(&e);
+                return Err(if sent { self.unanswered(e) } else { e });
             }
+            let v = self.read_reply(&mut conn, id, REPLY_WAIT, MAX_REPLY).await.map_err(|e| self.unanswered(e))?;
+            let error = v.get("error").and_then(Value::as_str).unwrap_or("error");
+            // the app closes a connection whose token it refused: it is not kept
+            if v.get("ok").and_then(Value::as_bool) != Some(true) && error.starts_with(AUTH_FAILED) {
+                return Err(self.refused(token.is_some(), error));
+            }
+            let mut idle = self.idle.lock().await;
+            if idle.len() < MAX_IDLE {
+                idle.push(Idle { conn, per_line, since: Instant::now() });
+            }
+            drop(idle);
+            return if v.get("ok").and_then(Value::as_bool) == Some(true) {
+                Ok(v.get("result").cloned().unwrap_or(Value::Null))
+            } else {
+                Err(AutomationError::App(error.to_string()))
+            };
         }
         Err(AutomationError::Bridge("unreachable".into()))
+    }
+
+    /// An idle connection that is still open, with whether it sends the token on every request.
+    /// Nothing is owed on one, so a connection that reads as closed, failed or holding stray bytes
+    /// (the app restarted or hung up since its last reply) is dropped here, before a request is
+    /// written to it and then cannot be safely resent; so is one idle for [`IDLE_LIFE`].
+    async fn take_idle(&self) -> Option<(Conn, bool)> {
+        let mut idle = self.idle.lock().await;
+        while let Some(Idle { mut conn, per_line, since }) = idle.pop() {
+            // still pending at the zero deadline: open and quiet
+            if since.elapsed() < IDLE_LIFE && tokio::time::timeout(Duration::ZERO, conn.0.fill_buf()).await.is_err() {
+                return Some((conn, per_line));
+            }
+        }
+        None
     }
 
     /// A new connection, signed in: with `auth` (`false`: its requests carry no token), or, to an
@@ -313,6 +361,17 @@ impl BridgeClient {
         AutomationError::Bridge(format!("{} closed the connection without a reply", self.addr))
     }
 
+    /// `e`, a failure after the request was sent, saying that it is not known whether it ran
+    /// (another program on the port ran nothing).
+    fn unanswered(&self, e: AutomationError) -> AutomationError {
+        match e {
+            AutomationError::Bridge(why) if why != self.wrong_server() => {
+                AutomationError::Bridge(format!("{why}; the request was sent, so it may have run: it was not sent again, look at the app before you repeat it"))
+            }
+            e => e,
+        }
+    }
+
     /// A failed read or write: a peer that went away is named as such.
     fn transport_error(&self, e: &std::io::Error) -> AutomationError {
         if matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::NotConnected) {
@@ -330,6 +389,24 @@ impl BridgeClient {
         let (r, w) = s.into_split();
         Ok((BufReader::new(r), w))
     }
+}
+
+/// Write a whole request. On failure, also says whether any of its bytes were sent.
+async fn write_request<W: AsyncWrite + Unpin>(w: &mut W, bytes: &[u8]) -> Result<(), (std::io::Error, bool)> {
+    let mut left = bytes;
+    let mut sent = false;
+    while !left.is_empty() {
+        match w.write(left).await {
+            Ok(0) => return Err((std::io::ErrorKind::WriteZero.into(), sent)),
+            Ok(n) => {
+                sent = true;
+                left = left.get(n..).unwrap_or_default();
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err((e, sent)),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -572,6 +649,178 @@ mod tests {
             let e = b.call("ui.inspect", json!({})).await.unwrap_err();
             assert!(e.to_string().contains("closed the connection without a reply"), "read_first={read_first}: {e}");
         }
+    }
+
+    /// A stand-in for an app that reads a request and hangs up without answering it: the first
+    /// `lost` requests of `command`; the others are answered with their command id. The commands
+    /// it receives (not the `auth` requests) are sent to the returned channel.
+    async fn losing_app(command: &'static str, lost: i64) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (seen, rx) = tokio::sync::mpsc::unbounded_channel();
+        let left = Arc::new(std::sync::atomic::AtomicI64::new(lost));
+        tokio::spawn(async move {
+            while let Ok((s, _)) = listener.accept().await {
+                let (seen, left) = (seen.clone(), left.clone());
+                tokio::spawn(async move {
+                    let (r, mut w) = s.into_split();
+                    let mut lines = BufReader::new(r).lines();
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let req: Value = serde_json::from_str(&line).unwrap();
+                        if let Some(reply) = signed_in(&req) {
+                            let _ = w.write_all(reply.as_bytes()).await;
+                            continue;
+                        }
+                        let cmd = req["params"]["command"].as_str().unwrap_or_default().to_string();
+                        let _ = seen.send(cmd.clone());
+                        if cmd == command && left.fetch_sub(1, Ordering::SeqCst) > 0 {
+                            return;
+                        }
+                        let result = match cmd.as_str() {
+                            "file.exportMedia" => json!({"job": 7}),
+                            "jobs.list" => json!([{"id": 7, "finished": true, "result": {"frames": 5}}]),
+                            _ => json!(cmd),
+                        };
+                        let _ = w.write_all(format!("{}\n", json!({"id": req["id"], "ok": true, "result": result})).as_bytes()).await;
+                    }
+                });
+            }
+        });
+        (addr, rx)
+    }
+
+    /// Everything `rx` holds shortly after now.
+    async fn received(rx: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<String> {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    }
+
+    /// A request the app has read may have run, so a failure after that is reported, not resent:
+    /// the resend used to run the command (an edit, an export, an upload) a second time. The same
+    /// on a new connection and on a reused one.
+    #[tokio::test]
+    async fn a_request_the_app_read_is_not_resent() {
+        let (addr, mut seen) = losing_app("timeline.addTitle", 2).await;
+        let b = BridgeClient::new(addr).unwrap();
+        for before in [None, Some("sequence.inspect")] {
+            if let Some(id) = before {
+                b.execute(id, json!({})).await.unwrap();
+                assert_eq!(b.idle.lock().await.len(), 1, "the next request goes out on this connection");
+            }
+            let e = b.execute("timeline.addTitle", json!({})).await.unwrap_err().to_string();
+            assert!(e.contains("closed the connection without a reply") && e.contains("may have run"), "{e}");
+            let got = received(&mut seen).await;
+            assert_eq!(got.iter().filter(|c| *c == "timeline.addTitle").count(), 1, "after {before:?} the app got {got:?}");
+        }
+    }
+
+    /// A long command's job is started once, whether its answer comes back or not, and one lost
+    /// poll does not end the wait for it: `jobs.list` alone is asked for again.
+    #[tokio::test]
+    async fn a_lost_poll_is_asked_again_and_a_lost_start_is_not() {
+        let export = json!({"path": "/tmp/out.mov", "wait": true});
+        let (addr, mut seen) = losing_app("jobs.list", 1).await;
+        let b = BridgeClient::new(addr).unwrap();
+        let r = b.execute("file.exportMedia", export.clone()).await.unwrap();
+        assert_eq!(r["result"]["frames"], 5, "{r}");
+        assert_eq!(received(&mut seen).await, ["file.exportMedia", "jobs.list", "jobs.list"]);
+        // an app that is gone for good ends the wait
+        let (addr, mut seen) = losing_app("jobs.list", 2).await;
+        let b = BridgeClient::new(addr).unwrap();
+        assert!(b.execute("jobs.list", json!({})).await.is_err());
+        assert_eq!(received(&mut seen).await.len(), 2);
+        let (addr, mut seen) = losing_app("file.exportMedia", 1).await;
+        let b = BridgeClient::new(addr).unwrap();
+        assert!(b.execute("file.exportMedia", export).await.is_err());
+        assert_eq!(received(&mut seen).await, ["file.exportMedia"], "a second export must not start");
+    }
+
+    /// A socket that takes `room` bytes, then fails as a hung-up peer does.
+    struct Cut {
+        room: usize,
+    }
+
+    impl AsyncWrite for Cut {
+        fn poll_write(mut self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+            let n = buf.len().min(self.room);
+            self.room -= n;
+            std::task::Poll::Ready(if n == 0 { Err(std::io::ErrorKind::BrokenPipe.into()) } else { Ok(n) })
+        }
+        fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    /// The object can reach the app without its newline, and the app runs it at end of stream,
+    /// so a write cut short anywhere after its first byte must not count as unsent.
+    #[tokio::test]
+    async fn a_request_cut_short_counts_as_sent() {
+        let line = format!("{}\n", json!({"id": 1, "method": "engine.execute", "params": {}}));
+        let (_, sent) = write_request(&mut Cut { room: line.len() - 1 }, line.as_bytes()).await.unwrap_err();
+        assert!(sent, "a request missing only its newline was reported unsent");
+        let (_, sent) = write_request(&mut Cut { room: 0 }, line.as_bytes()).await.unwrap_err();
+        assert!(!sent, "a request no byte of which was written was reported sent");
+        write_request(&mut Cut { room: line.len() }, line.as_bytes()).await.unwrap();
+    }
+
+    /// An idle connection the app closed since its last reply (an app restart, or its 120 s limit
+    /// on quiet connections) is not used: the next call goes out on a fresh connection, once, and
+    /// succeeds.
+    #[tokio::test]
+    async fn an_idle_connection_the_app_closed_is_replaced() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (closed, mut closes) = tokio::sync::mpsc::unbounded_channel();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = listener.accept().await {
+                let (r, mut w) = s.into_split();
+                let mut lines = BufReader::new(r).lines();
+                // one request per connection, then hang up
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let req: Value = serde_json::from_str(&line).unwrap();
+                    if let Some(reply) = signed_in(&req) {
+                        let _ = w.write_all(reply.as_bytes()).await;
+                        continue;
+                    }
+                    log.lock().await.push(req["method"].clone());
+                    let _ = w.write_all(format!("{}\n", json!({"id": req["id"], "ok": true, "result": "done"})).as_bytes()).await;
+                    break;
+                }
+                drop((lines, w));
+                let _ = closed.send(());
+            }
+        });
+        let b = BridgeClient::new(addr).unwrap();
+        for _ in 0..3 {
+            assert_eq!(b.call("ui.inspect", json!({})).await.unwrap(), json!("done"));
+            closes.recv().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(seen.lock().await.len(), 3, "each call arrived once");
+    }
+
+    /// A connection idle for nearly as long as the app keeps one is not used, even while it still
+    /// reads as open: the app could close it just before the request reaches it.
+    #[tokio::test]
+    async fn a_connection_idle_for_long_is_replaced() {
+        let (addr, seen) = auth_app("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef").await;
+        let mut b = BridgeClient::new(addr).unwrap();
+        b.token = Some("0123456789abcdef".repeat(4));
+        b.call("ui.inspect", json!({})).await.unwrap();
+        b.call("ui.inspect", json!({})).await.unwrap();
+        let Some(old) = Instant::now().checked_sub(IDLE_LIFE) else { return };
+        for i in b.idle.lock().await.iter_mut() {
+            i.since = old;
+        }
+        b.call("ui.inspect", json!({})).await.unwrap();
+        let methods: Vec<Value> = seen.lock().await.iter().map(|r| r["method"].clone()).collect();
+        assert_eq!(methods, ["auth", "ui.inspect", "ui.inspect", "auth", "ui.inspect"]);
+        assert_eq!(b.idle.lock().await.len(), 1, "the old connection is dropped");
     }
 
     /// Everything else is forwarded unchanged.

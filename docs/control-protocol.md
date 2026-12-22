@@ -105,6 +105,15 @@ at a time don't extend that. Expiration closes the connection without an unsolic
 reconnect before the next request (the CLI / MCP bridge does this automatically). Waiting for a UI
 reply has its separate 60-second limit. A partial request that times out is not dispatched.
 
+**A request is never run twice.** The app keeps no record of request ids, so a request that is sent
+again runs again. The bridge therefore sends one again only when no byte of it was written. Once it was
+sent, a lost connection or a missing reply is an error that ends "the request was sent, so it may have
+run: it was not sent again, look at the app before you repeat it"; a client of your own should do the
+same. So that the first request after a pause still gets through, the bridge drops a connection that has
+been idle for 90 seconds, or that the app closed, before it writes to it. Only `jobs.list`, which
+changes nothing, is asked for a second time when its answer is lost: it is what the wait for a long
+command polls, and the export carries on in the app meanwhile.
+
 If the port can't be bound (another program already listens on it) or the token is unusable, the
 app still starts without its control server, says why on stderr and in `ui.inspect` → `control`
 (`{port, listening, error}`); a port in use is named as such. A bridge that reaches a server which
