@@ -276,7 +276,9 @@ the copies, so a clock change at the end of daylight saving time cannot reorder 
 unsaved project uses `<data dir>/Auto-Save/`. After each write the oldest copies beyond the limit are
 deleted. Only files named exactly `<name>-<timestamp>.fcproj` or `<name>-<timestamp>-<unix seconds>.fcproj` are ever deleted. An auto-save is an
 ordinary project file: open it with File ▸ Open Project. `file.listAutoSaves` lists them, newest
-first.
+first. On macOS and Linux the folders FilmCraft makes for auto-saves and for the recovery journal below
+can be opened only by the user who runs it (mode `0700`): the copies in them are whole projects, unsaved
+ones too. A folder that is already there keeps its permissions.
 
 Project Settings ▸ Scratch Disks can send auto-saves (Project Auto Save), render previews (Video
 Previews), captured and generated media (Captured Audio and Video, also the default for proxies)

@@ -20,6 +20,18 @@ pub fn auto_save_dir(project_path: &Path) -> PathBuf {
     project_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).join(AUTO_SAVE_DIR)
 }
 
+/// Create `dir` and any missing parent. On Unix every folder made here is owner-only (`0o700`):
+/// auto-saves and the recovery journal hold whole projects, unsaved ones too, and with the default
+/// mode other accounts on the machine could read them. A folder that already exists (the user's
+/// own, a shared one) keeps its mode.
+pub fn create_private_dir(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
 /// A file-name-safe version of a project name (path separators and control characters replaced).
 pub fn file_stem(name: &str) -> String {
     let s: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c }).collect();
@@ -154,9 +166,10 @@ fn rotate_keeping(dir: &Path, name: &str, max: usize, keep: Option<&Path>) -> Ve
     gone
 }
 
-/// Write one auto-save (atomically) into `dir` and rotate. Returns the new file.
+/// Write one auto-save (atomically) into `dir`, made with [`create_private_dir`] if it is missing,
+/// and rotate. Returns the new file.
 pub fn write_auto_save(dir: &Path, name: &str, unix: i64, offset_secs: i32, data: &[u8], max: usize) -> io::Result<PathBuf> {
-    fs::create_dir_all(dir)?;
+    create_private_dir(dir)?;
     let base = auto_save_name(name, unix, offset_secs);
     let base_stem = base.trim_end_matches(".fcproj");
     let collision_prefix = format!("{base_stem}-collision-");
@@ -320,6 +333,27 @@ mod tests {
         assert!(list_auto_saves(&d, "Cut").is_empty());
         rotate(&d, "Cut", 1).unwrap();
         assert!(invalid.exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The `Auto-Save` folder made here is the owner's alone; one that is there already (made by
+    /// the user, or shared with others) keeps its mode, and so does the project's own folder.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_auto_save_folder_is_owner_only_and_an_existing_one_is_left_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let d = std::env::temp_dir().join(format!("filmcraft-autosave-mode-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        let dir = auto_save_dir(&d.join("Cut.fcproj"));
+        write_auto_save(&dir, "Cut", 1_790_000_000, 0, b"one", 5).unwrap();
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&d), 0o755, "the project's folder is the user's");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o775)).unwrap();
+        write_auto_save(&dir, "Cut", 1_790_000_060, 0, b"two", 5).unwrap();
+        assert_eq!(mode(&dir), 0o775, "a folder that is there keeps its mode");
         fs::remove_dir_all(&d).unwrap();
     }
 

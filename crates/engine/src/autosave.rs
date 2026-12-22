@@ -513,7 +513,7 @@ impl Preferences {
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if let Some(d) = path.parent() {
-            fs::create_dir_all(d)?;
+            names::create_private_dir(d)?;
         }
         filmcraft_format::atomic_write(path, &serde_json::to_vec_pretty(self).unwrap_or_default())
     }
@@ -1014,14 +1014,14 @@ impl Persistence {
     /// dead sessions, and start the worker thread.
     pub fn start(cfg: &AutosaveConfig, prefs: AutoSavePrefs) -> io::Result<Self> {
         let root = recovery_root(&cfg.data_dir);
-        fs::create_dir_all(&root)?;
+        names::create_private_dir(&root)?;
         let started = unix_now();
         let pid = std::process::id();
         // Unique even for several sessions in one process within a second (tests, future multi-window).
         static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let session_dir = root.join(if seq == 0 { format!("{started}-{pid}") } else { format!("{started}-{pid}-{seq}") });
-        fs::create_dir_all(&session_dir)?;
+        names::create_private_dir(&session_dir)?;
         let lock = File::options().create(true).truncate(false).read(true).write(true).open(session_dir.join(LOCK))?;
         // Unsupported locking only weakens stale detection; it must not stop the app.
         let _ = lock.try_lock();
