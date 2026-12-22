@@ -700,8 +700,18 @@ fn prosody(s: &mut Session, p: &Value) -> Result<Value> {
 #[cfg(not(feature = "neural-voices"))]
 const UNAVAILABLE: &str = "the voice lab is not available in this build (built without `neural-voices`)";
 
+/// Voice lab jobs whose answer is kept (each has every candidate it heard).
+#[cfg(feature = "neural-voices")]
+const MAX_KEPT: usize = 8;
+
+/// What voice lab job `job` found (`voice` in `jobs.list`), once it has.
+pub(crate) fn outcome_json(s: &Session, job: u64) -> Option<Value> {
+    s.voice_tests.get(&job)?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
 /// Run `work` as a background job (now, with `wait`): its JSON is the command's result when it
-/// ran now, else the job's status names where it was written.
+/// ran now, else the finished job's `voice` in `jobs.list` (its status names where it was
+/// written).
 #[cfg(feature = "neural-voices")]
 fn run_job(
     s: &mut Session,
@@ -715,6 +725,12 @@ fn run_job(
     let (prog, res) = (job.progress.clone(), job.result.clone());
     let out: Arc<Mutex<Option<Value>>> = Arc::default();
     let slot = out.clone();
+    if !wait {
+        s.voice_tests.insert(job.id, out.clone());
+        while s.voice_tests.len() > MAX_KEPT {
+            s.voice_tests.pop_first();
+        }
+    }
     let id = crate::narration::spawn(s, job, wait, thread, move || {
         let t0 = web_time::Instant::now();
         let r = work(&prog);

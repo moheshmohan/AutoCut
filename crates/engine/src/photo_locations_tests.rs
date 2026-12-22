@@ -224,3 +224,18 @@ fn a_read_that_fails_or_cannot_start_says_why() {
     assert!(fake.asked.lock().unwrap().is_empty());
     assert!(s.jobs.is_empty());
 }
+
+/// As a job, the places are stored when it is done; without `apply` they are only read.
+#[test]
+fn a_jobs_places_are_stored_when_asked_to() {
+    let (mut s, a, _) = project();
+    s.photo_locations.locator = Some(Arc::new(Fake::default()));
+    let r = crate::waited::tests::polled(&mut s, "photos.locations", json!({"album": "A"})).unwrap();
+    assert_eq!((r["locations"]["read"].as_u64(), r["applied"]["matched"].as_u64()), (Some(2), Some(1)), "{r}");
+    assert_eq!(field(&s, a, LOCATION_FIELD).as_deref(), Some("Dubai World Trade Centre"));
+    let (mut s, a, _) = project();
+    s.photo_locations.locator = Some(Arc::new(Fake::default()));
+    let r = crate::waited::tests::polled(&mut s, "photos.locations", json!({"album": "A", "apply": false})).unwrap();
+    assert!(r["locations"]["read"] == 2 && r.get("applied").is_none(), "{r}");
+    assert_eq!(field(&s, a, LOCATION_FIELD), None);
+}

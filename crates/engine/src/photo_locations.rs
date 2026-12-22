@@ -5,7 +5,7 @@
 //!
 //! | command | does |
 //! |---|---|
-//! | `photos.locations` | read an album's places from the Google Photos page — a background job the host runs ([`PhotoLocator`]: the screen agent driving Chrome with the local vision model, under the `chrome` lock) — into a JSON file `[{fileName, date, gmtOffset, place, estimated}]`; with `wait` the places are then stored with the project's items |
+//! | `photos.locations` | read an album's places from the Google Photos page — a background job the host runs ([`PhotoLocator`]: the screen agent driving Chrome with the local vision model, under the `chrome` lock) — into a JSON file `[{fileName, date, gmtOffset, place, estimated}]`; with `wait` (or `apply: true`) the places are then stored with the project's items |
 //! | `photos.applyLocations` | store places (`locations`, or the file `path` a read wrote) with the project's media items, matched by file name: the item's `Location` field (and `Location Estimated: yes` when Google marked it estimated), one undo step |
 //!
 //! A showcase plan reads an entry's `place` from its first shot whose item has a `Location`
@@ -14,6 +14,7 @@
 //! `VID_20221011_132939.mp4`.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
@@ -69,6 +70,11 @@ pub struct LocateRequest {
 pub struct LocationsState {
     pub locator: Option<Arc<dyn PhotoLocator>>,
     pub outcomes: HashMap<u64, Arc<Mutex<Option<Value>>>>,
+    /// Jobs whose places are stored with the project's items when they are done, with the
+    /// document they are for.
+    applying: Vec<(u64, u64)>,
+    /// Job → what was stored (`applied` in `jobs.list`; `null` when it wasn't asked to).
+    pub(crate) applied: HashMap<u64, Value>,
 }
 
 pub fn commands() -> Vec<CommandSpec> {
@@ -78,7 +84,7 @@ pub fn commands() -> Vec<CommandSpec> {
             label: "Read Places from Google Photos",
             menu: &[],
             shortcut: None,
-            params: r#"{"album":str? (exact title),"albumUrl":"https://photos.google.com/album/…"?,"maxItems":1..5000?,"perItem":5..600 (seconds)?,"resume":bool?,"out":str? (JSON file),"apply":bool=true (with wait: store the places with the project's items),"wait":bool=false}"#,
+            params: r#"{"album":str? (exact title),"albumUrl":"https://photos.google.com/album/…"?,"maxItems":1..5000?,"perItem":5..600 (seconds)?,"resume":bool?,"out":str? (JSON file),"apply":bool? (store the places with the project's items; with wait, unless false),"wait":bool=false}"#,
             enabled: can_locate,
             run: locate,
             journal: false,
@@ -327,13 +333,18 @@ fn locate(s: &mut Session, p: &Value) -> Result<Value> {
     let locator = s.photo_locations.locator.clone().ok_or_else(|| bad(cmd, NOT_HERE))?;
     locator.ready().map_err(|e| bad(cmd, e))?;
     let wait = bool_p(p, "wait").unwrap_or(false);
-    let apply_after = bool_p(p, "apply").unwrap_or(true);
+    let apply_after = bool_p(p, "apply").unwrap_or(wait);
     let what = req.album.clone().or_else(|| req.album_url.clone()).unwrap_or_default();
     let job = crate::narration::new_job(s, format!("Reading places of the Google Photos album {what}"));
     *job.progress.status.lock().unwrap_or_else(PoisonError::into_inner) = "Waiting for the browser".into();
     let (prog, res) = (job.progress.clone(), job.result.clone());
     let outcome: Arc<Mutex<Option<Value>>> = Arc::default();
     s.photo_locations.outcomes.insert(job.id, outcome.clone());
+    if !wait && apply_after {
+        s.photo_locations.applying.push((job.id, s.document_epoch));
+    } else {
+        s.photo_locations.applied.insert(job.id, Value::Null);
+    }
     let id = crate::narration::spawn(s, job, wait, "filmcraft-photo-locations", move || {
         let t0 = web_time::Instant::now();
         let r = locator.read(&req, &prog);
@@ -359,6 +370,28 @@ fn locate(s: &mut Session, p: &Value) -> Result<Value> {
         out["locations"] = v;
     }
     Ok(out)
+}
+
+/// Stores the places finished jobs read with the project's items (`apply: true` without `wait`),
+/// one undo step a job. Called each UI frame and by `jobs.list`.
+pub fn poll(s: &mut Session) {
+    let mut i = 0;
+    while let Some(&(job, epoch)) = s.photo_locations.applying.get(i) {
+        if s.jobs.iter().any(|j| j.id == job && !j.progress.finished.load(Ordering::Relaxed)) {
+            i += 1;
+            continue;
+        }
+        s.photo_locations.applying.remove(i);
+        let read = outcome_json(s, job);
+        let applied = if !read["locations"].is_array() {
+            Value::Null
+        } else if epoch != s.document_epoch {
+            json!({"error": "the project was replaced; no places were stored"})
+        } else {
+            apply_places(s, "photos.applyLocations", &read["locations"], None).unwrap_or_else(|e| json!({"error": e.to_string()}))
+        };
+        s.photo_locations.applied.insert(job, applied);
+    }
 }
 
 /// A `photos.locations` job's report (`null` while it runs, after a failure, or for another job).

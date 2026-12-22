@@ -1360,3 +1360,52 @@ fn cancelling_a_job_refuses_a_fractional_id() {
     assert!(s.jobs[0].progress.cancel.load(Ordering::Relaxed));
     assert!(!s.jobs[1].progress.cancel.load(Ordering::Relaxed));
 }
+
+/// Waiting for the queue on another thread: a job that ends when its exports do.
+#[test]
+fn a_job_follows_the_queue_to_its_end() {
+    let mut s = demo();
+    let dir = Scratch::new("queue-job");
+    let wav = |name: &str| json!({"preset": "Waveform Audio 48 kHz 16-bit", "path": dir.path(name), "range": "custom", "startSeconds": 0, "endSeconds": 0.1});
+    for name in ["a.wav", "b.wav"] {
+        s.execute("export.queue.add", wav(name)).unwrap();
+    }
+    let r = crate::waited::tests::polled(&mut s, "export.queue.start", json!({})).unwrap();
+    assert_eq!(r["running"], false, "{r}");
+    assert!(r["items"].as_array().unwrap().len() == 2 && r["items"].as_array().unwrap().iter().all(|i| i["status"] == "done"), "{r}");
+    assert!(Path::new(&dir.path("a.wav")).exists() && Path::new(&dir.path("b.wav")).exists());
+    // added and started at once
+    let mut p = wav("c.wav");
+    p["start"] = json!(true);
+    let r = crate::waited::tests::polled(&mut s, "export.queue.add", p).unwrap();
+    assert_eq!(r["items"].as_array().unwrap().last().unwrap()["status"], "done", "{r}");
+    // only added: nothing to wait for
+    let mut p = wav("d.wav");
+    crate::waited::as_job("export.queue.add", &mut p);
+    assert!(s.execute("export.queue.add", p).unwrap().get("job").is_none());
+}
+
+/// Stopping that job cancels the exports it follows, also the one that runs.
+#[test]
+fn stopping_the_queues_job_cancels_its_exports() {
+    let mut s = demo();
+    let dir = Scratch::new("queue-job-stop");
+    for name in ["long.mov", "next.mov"] {
+        s.execute("export.queue.add", json!({"preset": "Apple ProRes 422 HQ", "path": dir.path(name), "range": "entire"})).unwrap();
+    }
+    let job = s.execute("export.queue.start", json!({"job": true})).unwrap()["job"].as_u64().unwrap();
+    s.execute("jobs.cancel", json!({"job": job})).unwrap();
+    let t0 = web_time::Instant::now();
+    let entry = loop {
+        let jobs = s.execute("jobs.list", json!({})).unwrap();
+        let j = jobs.as_array().unwrap().iter().find(|j| j["id"] == job).unwrap().clone();
+        if j["finished"] == true {
+            break j;
+        }
+        assert!(t0.elapsed().as_secs() < 60, "{j}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!(entry["result"]["error"], "cancelled", "{entry}");
+    assert!(queue(&mut s).iter().all(|i| i["status"] == "cancelled"));
+    assert!(!Path::new(&dir.path("next.mov")).exists());
+}

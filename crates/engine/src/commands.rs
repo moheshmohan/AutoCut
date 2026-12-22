@@ -2116,6 +2116,8 @@ fn build() -> Vec<CommandSpec> {
             // (transcodes, proxies and scene cuts too: without a window nothing else applies them)
             crate::proxies::poll(s);
             crate::scene_detect::poll(s);
+            crate::photo_locations::poll(s);
+            crate::export_tools::pump_queue(s, false);
             Ok(Value::Array(s.jobs.iter().map(|j| crate::export_tools::job_json(s, j)).collect()))
         }),
         query!("perf.stats", "Performance Statistics", "{}", |s, _| Ok(crate::perf::stats(s))),

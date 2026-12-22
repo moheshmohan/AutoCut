@@ -23,18 +23,11 @@ use crate::server::FilmcraftMcp;
 /// Engine commands that block until their job is done when called with `wait: true`.
 pub const LONG_COMMANDS: &[&str] = &[
     "file.exportMedia",
+    "export.quick",
     "tts.cloneVoice",
     "tts.downloadVoices",
     "tts.downloadCloneModel",
     "music.generateNeural",
-    "generate.image",
-    "generate.video",
-    "generate.sound",
-    "generate.fillGap",
-    "generate.augment",
-    "generate.extend",
-    "generate.restyle",
-    "generate.assets",
     "motion.render",
     "composition.import",
     "effectcraft.renderTemplate",
@@ -45,6 +38,8 @@ pub const LONG_COMMANDS: &[&str] = &[
     "photos.upload",
     "youtube.upload",
     "youtube.connect",
+    "youtube.captions",
+    "youtube.localize",
     "instagram.publish",
     "instagram.connect",
     "publish.run",
@@ -72,6 +67,11 @@ pub const LONG_COMMANDS: &[&str] = &[
     "dub.make",
     "file.import",
 ];
+
+/// Whether `id` writes the movie its answer's `path` names (a job stopped on the way leaves a part).
+pub(crate) fn exports(id: &str) -> bool {
+    matches!(id, "file.exportMedia" | "export.quick")
+}
 
 /// Long commands whose `wait` is part of what they do (`review.inbox` waits for a new comment):
 /// their job is started with `job: true` and `wait` left as asked ([`job_params`]).
@@ -134,7 +134,7 @@ pub fn add_error(v: &mut Value, e: &str) {
 
 /// Whether `command_run {id, params}` is a long call this module runs.
 pub fn is_long(id: &str, params: &Value) -> bool {
-    (LONG_COMMANDS.contains(&id) || waited::takes(id)) && params.get("wait").and_then(Value::as_bool) == Some(true)
+    (LONG_COMMANDS.contains(&id) || waited::takes(id)) && waited::asks_to_wait(id, params)
 }
 
 /// The parameters a long call's job is started with: `wait: false` (the job runs in the
@@ -217,19 +217,17 @@ impl FilmcraftMcp {
                 }
             } else if finished {
                 let extras: Vec<(&str, Value)> = JOB_EXTRAS.iter().filter_map(|k| Some((*k, state.as_ref()?.get(*k)?.clone()))).collect();
-                // what a generation made (items, clips), or why its results could not be brought in
-                let generated = state.as_ref().and_then(|j| j.get("generated")).cloned();
                 // (a motion render whose import failed after its checks passed says so in `motion`)
                 let motion_error = state.as_ref().and_then(|j| j.get("motion")?.get("error")?.as_str().map(str::to_string));
                 let result = state.map(|j| j["result"].clone()).unwrap_or(Value::Null);
-                let failed = result.get("error").and_then(Value::as_str).or_else(|| generated.as_ref()?.get("error")?.as_str()).or(motion_error.as_deref());
+                let failed = result.get("error").and_then(Value::as_str).or(motion_error.as_deref());
                 if let Some(e) = failed.filter(|_| ingest) {
                     let mut out = start;
                     add_error(&mut out, &format!("ingest: {e}"));
                     return CallToolResult::success(vec![Content::text(serde_json::to_string_pretty(&out).unwrap_or_default())]);
                 }
                 if let Some(e) = failed {
-                    let what = if id == "file.exportMedia" { "export".to_string() } else { format!("`{id}`") };
+                    let what = if exports(id) { "export".to_string() } else { format!("`{id}`") };
                     return CallToolResult::error(vec![Content::text(format!("{what} failed: {e}"))]);
                 }
                 let mut out = start;
@@ -237,9 +235,6 @@ impl FilmcraftMcp {
                     o.insert("result".into(), result);
                     for (k, v) in extras {
                         o.insert(k.into(), v);
-                    }
-                    if let Some(list) = generated.as_ref().and_then(|g| g.get("generated")) {
-                        o.insert("generated".into(), list.clone());
                     }
                 }
                 return CallToolResult::success(vec![Content::text(serde_json::to_string_pretty(&out).unwrap_or_default())]);
@@ -258,7 +253,7 @@ impl FilmcraftMcp {
             }
             tokio::time::sleep(POLL).await;
         }
-        if id == "file.exportMedia" {
+        if exports(id) {
             remove_partial(&path, started);
         }
         CallToolResult::error(vec![Content::text("cancelled")])
@@ -351,6 +346,21 @@ mod tests {
         for id in ["review.inbox", "jobs.list", "project.inspect", "no.such.command"] {
             assert!(!waits_for_its_job(id), "{id}");
         }
+    }
+
+    /// An agent waiting for a command never makes the app's window stand still: a new command with
+    /// a `wait` belongs in the engine's `waited` table, or in [`LONG_COMMANDS`].
+    #[test]
+    fn no_command_an_agent_waits_for_holds_up_the_app() {
+        // (waits for a cancelled export to stop: a moment)
+        let brief = ["export.queue.cancel"];
+        let mut seen = 0;
+        for c in filmcraft_engine::command_specs().iter().filter(|c| c.params.contains("\"wait\"")) {
+            assert!(is_long(c.id, &json!({"wait": true})) || brief.contains(&c.id), "{} would hold up the window", c.id);
+            assert!(!(LONG_COMMANDS.contains(&c.id) && waited::takes(c.id)), "{} is in both lists", c.id);
+            seen += 1;
+        }
+        assert!(seen > 90, "{seen}");
     }
 
     #[test]

@@ -22,7 +22,8 @@ and whether it has finished downloading (the camera's trailer is the last thing 
 
 `insta360 import` imports each recording as 360° media: VR Properties from the file, the
 camera's `.lrv` attached as the **proxy** (both lenses side by side, 1664 × 832), and the two lenses
-**aligned** along their seam (`media.align360`, a few seconds a clip). A plain `file.import` of an
+**aligned** along their seam (`media.align360`, a second or two a clip; compared beside the window
+when AutoCut or an agent imports them, or with `wait: false`). A plain `file.import` of an
 `.insv` (the director's `direct <files>`, File ▸ Import) attaches the `.lrv` beside it too
 (`proxies` in its answer; part of the import's undo step), when its length fits: a proxy may end up
 to three frames before its original, as the camera's copies do.

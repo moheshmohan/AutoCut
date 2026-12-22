@@ -13,7 +13,8 @@
 //! - **Queue** (session state, not saved with the project). `export.queue.add` snapshots the
 //!   project and resolves the settings; `export.queue.start` encodes the ready items one after
 //!   another as ordinary background jobs ([`crate::Job`], visible in `jobs.list`); the frontend's
-//!   per-frame [`Session::poll_persistence`] (or `export.queue.list`) advances it. No two items
+//!   per-frame [`Session::poll_persistence`] (or `export.queue.list`, `jobs.list`) advances it.
+//!   With `job: true` a job follows the exports, for a caller that waits for them. No two items
 //!   write one file: a name taken from the sequence is numbered (`Cut_2.mp4`), a file the caller
 //!   named is refused while another export will write it (`export_outputs`).
 //! - **Quick Export** (`export.quick`): the active sequence with a preset (the last one used,
@@ -824,7 +825,22 @@ pub struct ExportQueue {
     next_id: u64,
     /// Quick Export's preset (the last one used).
     pub quick_preset: Option<String>,
+    /// The jobs that follow the queue (`job: true`), while they run.
+    follows: Vec<Follow>,
+    /// Follow job → what `wait: true` answers (`exportQueue` in its `jobs.list` entry).
+    followed: std::collections::BTreeMap<u64, Value>,
 }
+
+/// A job that is done when the queue is through with `items`: who waits for the queue on another
+/// thread looks at it, as at any other job.
+struct Follow {
+    job: u64,
+    items: Vec<u64>,
+    started: web_time::Instant,
+}
+
+/// Follow jobs whose answer is kept.
+const MAX_FOLLOWED: usize = 32;
 
 impl ExportQueue {
     pub fn is_active(&self) -> bool {
@@ -924,6 +940,21 @@ pub(crate) fn job_json(s: &Session, j: &crate::Job) -> Value {
     if let Some(r) = crate::provenance_restore::outcome_json(s, j.id) {
         v["restore"] = r;
     }
+    if let Some(r) = crate::photos_readback::outcome_json(s, j.id) {
+        v["fetch"] = r;
+    }
+    if let Some(r) = s.photo_locations.applied.get(&j.id) {
+        v["applied"] = r.clone();
+    }
+    if let Some(r) = crate::voice_lab::outcome_json(s, j.id) {
+        v["voice"] = r;
+    }
+    if let Some(r) = s.scene_cuts.get(&j.id) {
+        v["sceneCuts"] = r.clone();
+    }
+    if let Some(r) = s.export_queue.followed.get(&j.id) {
+        v["exportQueue"] = r.clone();
+    }
     v
 }
 
@@ -963,6 +994,108 @@ fn item_json(s: &Session, it: &QueueItem) -> Value {
 /// Advance the queue: settle finished encodes, start the next ready item. `wait` encodes all of
 /// them now (blocking), after the encode already running, if any.
 pub fn pump_queue(s: &mut Session, wait: bool) {
+    stop_followed(s);
+    advance_queue(s, wait);
+    settle_follows(s);
+}
+
+/// Starts a job that follows the items the queue has yet to export, for a caller that waits for
+/// them on another thread; stopping it cancels them. `None`: there is nothing to follow.
+fn follow_queue(s: &mut Session) -> Option<u64> {
+    let open = |i: &&QueueItem| matches!(i.status, QueueStatus::Ready | QueueStatus::Encoding);
+    let items: Vec<u64> = s.export_queue.items.iter().filter(open).map(|i| i.id).collect();
+    if items.is_empty() {
+        return None;
+    }
+    let job = crate::narration::new_job(s, format!("Export queue ({} export{})", items.len(), if items.len() == 1 { "" } else { "s" }));
+    job.progress.total.store((items.len() as u64).saturating_mul(FOLLOW_STEPS), Ordering::Relaxed);
+    let id = job.id;
+    s.jobs.push(job);
+    s.export_queue.follows.push(Follow { job: id, items, started: web_time::Instant::now() });
+    Some(id)
+}
+
+/// A follow job's progress for one export.
+const FOLLOW_STEPS: u64 = 1000;
+
+/// Cancels the exports whose follow job was stopped.
+fn stop_followed(s: &mut Session) {
+    let stopped: Vec<u64> = s
+        .export_queue
+        .follows
+        .iter()
+        .filter(|f| s.jobs.iter().any(|j| j.id == f.job && j.progress.cancel.load(Ordering::Relaxed)))
+        .flat_map(|f| f.items.iter().copied())
+        .collect();
+    for id in stopped {
+        if let Some(i) = s.export_queue.items.iter().position(|it| it.id == id) {
+            cancel_item(s, i);
+        }
+    }
+}
+
+/// Shows how far the followed exports are, and ends the follow jobs whose exports are over (or
+/// won't start: the queue was stopped).
+fn settle_follows(s: &mut Session) {
+    let mut i = 0;
+    while let Some(f) = s.export_queue.follows.get(i) {
+        let Some(job) = s.jobs.iter().find(|j| j.id == f.job) else {
+            s.export_queue.follows.remove(i);
+            continue;
+        };
+        let (mut done, mut over, mut open, mut now) = (0u64, 0usize, false, None);
+        for id in &f.items {
+            // (an item taken out of the list is over)
+            let it = s.export_queue.items.iter().find(|it| it.id == *id);
+            match it.map(|it| (it, it.status)) {
+                Some((it, QueueStatus::Encoding)) => {
+                    open = true;
+                    now = Some(it.sequence_name.clone());
+                    let part = it.job.and_then(|id| s.jobs.iter().find(|j| j.id == id)).map_or(0.0, |j| j.progress.fraction());
+                    done = done.saturating_add((f64::from(part.clamp(0.0, 1.0)) * FOLLOW_STEPS as f64) as u64);
+                }
+                Some((_, QueueStatus::Ready)) => open |= s.export_queue.running,
+                _ => {
+                    over += 1;
+                    done = done.saturating_add(FOLLOW_STEPS);
+                }
+            }
+        }
+        let (prog, res) = (job.progress.clone(), job.result.clone());
+        prog.done.store(done, Ordering::Relaxed);
+        if open {
+            if let Some(name) = now {
+                *prog.status.lock().unwrap_or_else(|e| e.into_inner()) = format!("{name} ({} of {})", over + 1, f.items.len());
+            }
+            i += 1;
+            continue;
+        }
+        let stopped = prog.cancel.load(Ordering::Relaxed);
+        let f = s.export_queue.follows.remove(i);
+        let answer = json!({"running": s.export_queue.running, "items": queue_list_json(s)});
+        s.export_queue.followed.insert(f.job, answer);
+        while s.export_queue.followed.len() > MAX_FOLLOWED {
+            s.export_queue.followed.pop_first();
+        }
+        let r = if stopped { Err("cancelled".to_string()) } else { Ok(format!("{over} of {} exports are over", f.items.len())) };
+        crate::narration::finish(&prog, &res, r, f.started);
+    }
+}
+
+/// The start of `out`'s wait for the queue: exports everything now with `wait`, or with `job`
+/// names a job that follows it.
+fn wait_for_queue(s: &mut Session, p: &Value, out: &mut Value) {
+    let wait = bool_p(p, "wait").unwrap_or(false);
+    if !wait
+        && bool_p(p, "job").unwrap_or(false)
+        && let Some(job) = follow_queue(s)
+    {
+        out["job"] = json!(job);
+    }
+    pump_queue(s, wait);
+}
+
+fn advance_queue(s: &mut Session, wait: bool) {
     loop {
         // settle; `unsettled`: an encode this pass saw still running
         let mut finished_any = false;
@@ -1105,11 +1238,13 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
         });
         ids.push(id);
     }
+    let mut out = json!({"added": ids});
     if bool_p(p, "start").unwrap_or(false) {
         s.export_queue.running = true;
-        pump_queue(s, bool_p(p, "wait").unwrap_or(false));
+        wait_for_queue(s, p, &mut out);
     }
-    Ok(json!({"added": ids, "items": queue_list_json(s)}))
+    out["items"] = queue_list_json(s);
+    Ok(out)
 }
 
 fn queue_list_json(s: &Session) -> Value {
@@ -1126,8 +1261,11 @@ fn queue_start(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("export.queue.start", "nothing to export: the queue has no ready items"));
     }
     s.export_queue.running = true;
-    pump_queue(s, bool_p(p, "wait").unwrap_or(false));
-    Ok(json!({"running": s.export_queue.running, "items": queue_list_json(s)}))
+    let mut out = json!({});
+    wait_for_queue(s, p, &mut out);
+    out["running"] = json!(s.export_queue.running);
+    out["items"] = queue_list_json(s);
+    Ok(out)
 }
 
 fn queue_stop(s: &mut Session, _: &Value) -> Result<Value> {
@@ -1195,11 +1333,13 @@ fn queue_retry(s: &mut Session, p: &Value) -> Result<Value> {
     it.status = QueueStatus::Ready;
     it.error = None;
     it.job = None;
+    let mut out = json!({});
     if bool_p(p, "start").unwrap_or(false) {
         s.export_queue.running = true;
-        pump_queue(s, bool_p(p, "wait").unwrap_or(false));
+        wait_for_queue(s, p, &mut out);
     }
-    Ok(json!({"items": queue_list_json(s)}))
+    out["items"] = queue_list_json(s);
+    Ok(out)
 }
 
 fn queue_remove(s: &mut Session, p: &Value) -> Result<Value> {
@@ -1259,6 +1399,9 @@ fn quick(s: &mut Session, p: &Value) -> Result<Value> {
     s.export_writes.push((id, writes.at(&path)));
     let used = preset.map(|x| x.name).unwrap_or(name);
     s.export_queue.quick_preset = Some(used.clone());
+    if let Some(e) = crate::proxies::failure(s, id).filter(|_| wait) {
+        return Err(EngineError::Other(format!("export failed: {e}")));
+    }
     Ok(json!({"job": id, "path": path, "preset": used}))
 }
 
@@ -1498,16 +1641,16 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec(
             "export.queue.add",
             "Send to Export Queue",
-            r#"{…settings params,"path":str|dir?,"uniqueName":bool?,"sequences":[id]?,"ranges":[range]?,"start":bool?,"wait":bool?}"#,
+            r#"{…settings params,"path":str|dir?,"uniqueName":bool?,"sequences":[id]?,"ranges":[range]?,"start":bool?,"wait":bool?,"job":bool? (with start, not wait: a job that ends when the exports do)}"#,
             has_seq,
             queue_add,
             true,
         ),
         spec("export.queue.list", "List Export Queue", "{}", always, queue_list, false),
-        spec("export.queue.start", "Start Export Queue", r#"{"wait":bool=false}"#, always, queue_start, true),
+        spec("export.queue.start", "Start Export Queue", r#"{"wait":bool=false,"job":bool? (a job that ends when the exports do)}"#, always, queue_start, true),
         spec("export.queue.stop", "Stop Export Queue", "{}", always, queue_stop, true),
         spec("export.queue.cancel", "Cancel Queued Export", r#"{"id":id?,"wait":bool?}"#, always, queue_cancel, true),
-        spec("export.queue.retry", "Retry Queued Export", r#"{"id":id,"start":bool?,"wait":bool?}"#, always, queue_retry, true),
+        spec("export.queue.retry", "Retry Queued Export", r#"{"id":id,"start":bool?,"wait":bool?,"job":bool?}"#, always, queue_retry, true),
         spec("export.queue.remove", "Remove Queued Export", r#"{"id":id}"#, always, queue_remove, true),
         spec("export.queue.move", "Reorder Queued Export", r#"{"id":id,"to":index?,"by":int?}"#, always, queue_move, true),
         spec("export.queue.clear", "Clear Finished Exports", r#"{"all":bool=false}"#, always, queue_clear, true),

@@ -224,17 +224,27 @@ progress and stop it:
 - `file.import {wait: true}` runs the same way when the project's ingest settings make transcodes or
   proxies: the call returns when they are attached. The files are imported either way, so a failed
   ingest is in the answer's `errors`.
-- The 360° analyses (`clip.stabilize360`, `clip.follow360`, `clip.hyperlapse360`), `media.upscale`,
-  `media.interpolate`, the motion tracks (`track.create`, `track.refine`, `track.label`,
-  `track.blurObject`, `track.spotlight`), `clip.cutOut` and `insta360.download` run the same way.
-  Their `wait: true` answers have a form of their own (`result`, `outcome`, `track`, `outlines`,
-  `recordings`), and stay the same: `filmcraft_engine::waited` knows where the job leaves each part.
-  A command that turns out to have nothing to do (`off: true`) answers at once, without a job. As a
+- So does every other command with a `wait`: the 360° analyses, tracking and masks, scene detection,
+  proxies, render previews, Project Manager, the audio repairs, the voice lab, model downloads,
+  `provenance.restore`, `photos.fetch` and `photos.locations`, the export queue, … (`insta360.import`
+  waits unless given `wait: false`). Many `wait: true` answers have a form of their own (`result`,
+  `outcome`, `track`, `outlines`, `recordings`), and stay the same: `filmcraft_engine::waited` knows
+  where the job leaves each part. Only `export.queue.cancel` waits on the app's own thread, for the
+  moment a cancelled export takes to stop.
+- What a job made is in its `jobs.list` entry, for a caller that doesn't wait: `sceneCuts`
+  (`clip.sceneEditDetection`), `fetch` (`photos.fetch`), `locations` and `applied`
+  (`photos.locations`, which without `wait` stores the places only with `apply: true`), `voice` (the
+  voice lab), … `export.queue.start {job: true}` (also `add` with `start`, and `retry`) names a job
+  that follows the exports: it ends when they do (`exportQueue`: `running`, `items`), and
+  `jobs.cancel` on it cancels them. An export of the queue that fails is in its item, as with `wait`.
+- A command that turns out to have nothing to do (`off: true`) answers at once, without a job. As a
   job, `clip.cutOut` makes two undo steps: the mask, then its movement.
-- `insta360.download` without `wait` only downloads, unless `import: true` is given: the recordings
-  are then imported when they are there, one at a time, in one undo step. Its `jobs.list` entry says
-  what it did under `insta360`: `importing` (how many are left), then `downloads` and `recordings`,
-  or `error`. If another project was opened meanwhile, nothing is imported into it.
+- `insta360.download` without `wait` only downloads, unless `import: true` is given: the job then goes
+  on until the recordings are imported, one at a time, in one undo step (`done` of `total` counts
+  them, and their lenses are lined up on a thread of their own). `insta360.import {wait: false}` does
+  the same with recordings that are there. The finished job's `jobs.list` entry says what it did under
+  `insta360`: `downloads`, `recordings`, `error`. A cancelled one keeps what it had imported. If
+  another project was opened meanwhile, nothing is imported into it.
 - `review.inbox {wait: true, timeout?}` (a wait for the user's next review comment, see
   [local-pipeline-upgrades.md](local-pipeline-upgrades.md#review-pointed-at-frames)) runs the same
   way: a job that waits for a new open comment or the timeout, its answer under `review`. So does

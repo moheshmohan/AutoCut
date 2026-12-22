@@ -774,6 +774,8 @@ pub struct Session {
     pub mask_jobs: Vec<masks::PendingTrack>,
     /// Scene Edit Detection jobs whose results are applied when they finish.
     pub scene_jobs: Vec<scene_detect::PendingScene>,
+    /// Scene Edit Detection job → the cuts it found (`sceneCuts` in `jobs.list`).
+    pub(crate) scene_cuts: std::collections::BTreeMap<u64, serde_json::Value>,
     /// Auto Reframe analyses whose keyframes are written when they finish (`sequence.autoReframe`,
     /// `clip.autoReframe`), and what the finished ones made.
     pub reframes: reframe::Reframes,
@@ -857,7 +859,7 @@ pub struct Session {
     /// available: the commands are disabled; hosts install filmcraft-insta360's, tests a fake).
     pub insta360: Option<Arc<dyn insta360::Insta360Host>>,
     /// Its running downloads and what the finished ones fetched.
-    pub insta360_downloads: insta360::Downloads,
+    pub insta360_jobs: insta360::Jobs,
     /// Where provenance looks for what the project lost and what it can ask (`provenance.*`):
     /// FrameAtlas's catalogue (None: not connected), the picker's download cache.
     pub provenance: provenance_scan::ProvenanceState,
@@ -867,6 +869,10 @@ pub struct Session {
     /// available: the command is disabled; hosts install filmcraft-automation's, tests a fake)
     /// and what its jobs answered (`locations` in `jobs.list`).
     pub photo_locations: photo_locations::LocationsState,
+    /// `photos.fetch` job → what it downloaded (`fetch` in `jobs.list`).
+    pub(crate) photo_fetches: std::collections::BTreeMap<u64, photos_readback::FetchOutcome>,
+    /// Voice lab job → what it found (`voice` in `jobs.list`).
+    pub(crate) voice_tests: std::collections::BTreeMap<u64, Arc<std::sync::Mutex<Option<serde_json::Value>>>>,
     /// YouTube (`youtube.*`): the host's publisher (None = not available: the commands are
     /// disabled; hosts install filmcraft-youtube's, tests a fake) and what its jobs answered.
     pub youtube: youtube::YouTubeState,
@@ -998,6 +1004,7 @@ impl Session {
             media_jobs: Vec::new(),
             mask_jobs: Vec::new(),
             scene_jobs: Vec::new(),
+            scene_cuts: Default::default(),
             reframes: Default::default(),
             vr360: Default::default(),
             upscales: Default::default(),
@@ -1031,10 +1038,12 @@ impl Session {
             narration_voice: None,
             photos: None,
             insta360: None,
-            insta360_downloads: Default::default(),
+            insta360_jobs: Default::default(),
             provenance: Default::default(),
             photo_uploads: Default::default(),
             photo_locations: Default::default(),
+            photo_fetches: Default::default(),
+            voice_tests: Default::default(),
             youtube: Default::default(),
             instagram: Default::default(),
             publish: Default::default(),
@@ -1178,6 +1187,7 @@ impl Session {
         generate::poll(self);
         motion_graphics::poll(self);
         provenance_restore::poll(self);
+        photo_locations::poll(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
         if self.persistence.is_none() {

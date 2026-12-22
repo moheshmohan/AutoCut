@@ -846,47 +846,65 @@ fn seam(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// Frames `media.align360` looks at unless asked otherwise.
+pub(crate) const ALIGN_FRAMES: u64 = 3;
+
+/// What lining an item's two lenses up takes: its picture and how it maps onto the sphere now, or
+/// why there is nothing to line up.
+pub(crate) fn lenses_of(s: &Session, id: ItemId) -> std::result::Result<(filmcraft_media::SharedSource, Spherical), &'static str> {
+    let vr = s.project.vr_of(id).cloned().filter(|v| !v.is_equirect()).ok_or("not dual-fisheye 360° media")?;
+    let src = s.media.full_res_source(&s.project, id, &*s.services).ok_or("the media is offline")?;
+    Ok((src, vr))
+}
+
+/// Lines the lenses up over a few pictures: what `media.align360` reports of the item, and how it
+/// maps onto the sphere then. A second or two of decoding and comparing that changes nothing, so
+/// any thread may do it ([`keep_lenses`] is for the session's).
+pub(crate) fn measure_lenses(id: ItemId, src: &filmcraft_media::SharedSource, vr: &Spherical, frames: u64) -> (Value, Option<Spherical>) {
+    let pics = sample_frames(src, frames);
+    let Some(a) = filmcraft_render::vr::align_lenses(&pics, vr) else {
+        return (json!({"item": id.0, "aligned": false, "why": "the lenses share no picture to compare"}), None);
+    };
+    let mut row = json!({"item": id.0, "aligned": true, "seamBefore": a.before, "seamAfter": a.after, "lensModel": vr.lens_model().map(LensModel::name)});
+    if let (Some(was), Some(is)) = (seam_mismatch(&pics, vr), seam_mismatch(&pics, &a.spherical)) {
+        row["mismatchBefore"] = json!(was.mismatch);
+        row["mismatchAfter"] = json!(is.mismatch);
+        row["seen"] = json!((is.seen * 1000.0).round() / 1000.0);
+    }
+    (row, Some(a.spherical))
+}
+
+/// Keeps what [`measure_lenses`] found, in one undo step.
+pub(crate) fn keep_lenses(s: &mut Session, found: &[(ItemId, Spherical)]) -> Result<()> {
+    if found.is_empty() {
+        return Ok(());
+    }
+    s.edit("Align 360 Lenses", |pr, _| {
+        for (id, v) in found {
+            if let Some(ItemKind::Media(m)) = pr.item_mut(*id).map(|i| &mut i.kind) {
+                m.interpret.vr = Some(v.clone());
+            }
+        }
+        Ok(())
+    })
+}
+
 fn align(s: &mut Session, p: &Value) -> Result<Value> {
-    let cmd = ALIGN_CMD;
-    let items = media_items(s, &items_p(s, p), cmd)?;
-    let frames = u64_p(p, "frames").unwrap_or(3);
+    let items = media_items(s, &items_p(s, p), ALIGN_CMD)?;
+    let frames = u64_p(p, "frames").unwrap_or(ALIGN_FRAMES);
     let mut found = Vec::new();
     let mut report = Vec::new();
     for id in items {
-        let Some(vr) = s.project.vr_of(id).cloned().filter(|v| !v.is_equirect()) else {
-            report.push(json!({"item": id.0, "aligned": false, "why": "not dual-fisheye 360° media"}));
-            continue;
-        };
-        let Some(src) = s.media.full_res_source(&s.project, id, &*s.services) else {
-            report.push(json!({"item": id.0, "aligned": false, "why": "the media is offline"}));
-            continue;
-        };
-        let pics = sample_frames(&src, frames);
-        match filmcraft_render::vr::align_lenses(&pics, &vr) {
-            Some(a) => {
-                let mut row =
-                    json!({"item": id.0, "aligned": true, "seamBefore": a.before, "seamAfter": a.after, "lensModel": vr.lens_model().map(LensModel::name)});
-                if let (Some(was), Some(is)) = (seam_mismatch(&pics, &vr), seam_mismatch(&pics, &a.spherical)) {
-                    row["mismatchBefore"] = json!(was.mismatch);
-                    row["mismatchAfter"] = json!(is.mismatch);
-                    row["seen"] = json!((is.seen * 1000.0).round() / 1000.0);
-                }
+        match lenses_of(s, id) {
+            Ok((src, vr)) => {
+                let (row, lined_up) = measure_lenses(id, &src, &vr, frames);
                 report.push(row);
-                found.push((id, a.spherical));
+                found.extend(lined_up.map(|v| (id, v)));
             }
-            None => report.push(json!({"item": id.0, "aligned": false, "why": "the lenses share no picture to compare"})),
+            Err(why) => report.push(json!({"item": id.0, "aligned": false, "why": why})),
         }
     }
-    if !found.is_empty() {
-        s.edit("Align 360 Lenses", |pr, _| {
-            for (id, v) in &found {
-                if let Some(ItemKind::Media(m)) = pr.item_mut(*id).map(|i| &mut i.kind) {
-                    m.interpret.vr = Some(v.clone());
-                }
-            }
-            Ok(())
-        })?;
-    }
+    keep_lenses(s, &found)?;
     Ok(json!({"items": report}))
 }
 

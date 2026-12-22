@@ -2549,8 +2549,12 @@ impl FilmcraftMcp {
         description = "Import Insta360 recordings (names, or since/until, or all) as 360° media: VR Properties from the file (dual fisheye: both lenses decoded side by side), the camera's .lrv attached as the proxy, the two lenses aligned along their seam. Files the project already holds are reused. Then `clip.reframe360` (command_run) looks into them with a virtual camera: yaw/pitch/roll/fov/distance, keyframes, presets natural|wide|tinyPlanet|rabbitHole|sphere; `clip.stabilize360` steadies the view; `clip.follow360` follows a subject.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
-    async fn insta360_import(&self, Parameters(p): Parameters<Insta360Params>) -> Result<CallToolResult, McpError> {
-        wrap(self.run("insta360.import", insta360_params(&p)).await)
+    async fn insta360_import(
+        &self,
+        Parameters(p): Parameters<Insta360Params>,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        Ok(self.run_long("insta360.import", insta360_params(&p), &context).await)
     }
 
     #[tool(
@@ -2558,13 +2562,15 @@ impl FilmcraftMcp {
         description = "Download recordings (names: full stems like VID_20260913_114003_00_093, or Studio's short VID_093) from the user's Insta360 cloud through Insta360 Studio, which must be open and signed in: the local screen agent (Qwen2.5-VL via Ollama, Screen Recording and Accessibility granted) opens Studio's Cloud Media in List View, right-clicks each recording, chooses Download, checks the dialog's file name and presses OK (Studio's own download folder); then it waits for each file to finish and imports it as insta360_import does. It moves the mouse in Studio's window (the `chrome` lock: one agent at a time) — tell the user before running it. Long: progress comes as MCP progress notifications.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = true)
     )]
-    async fn insta360_download(&self, Parameters(p): Parameters<Insta360Params>) -> Result<CallToolResult, McpError> {
+    async fn insta360_download(
+        &self,
+        Parameters(p): Parameters<Insta360Params>,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
         if p.names.is_empty() {
             return Ok(fail("no names given: the recordings to download (insta360_list shows what is already here)"));
         }
-        let mut v = insta360_params(&p);
-        v["wait"] = json!(true);
-        wrap(self.run("insta360.download", v).await)
+        Ok(self.run_long("insta360.download", insta360_params(&p), &context).await)
     }
 
     #[tool(

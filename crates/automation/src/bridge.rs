@@ -197,7 +197,7 @@ impl BridgeClient {
                 crate::long_job::add_error(&mut start, &format!("ingest: {e}"));
                 return Ok(start);
             }
-            let what = if id == "file.exportMedia" { "export".to_string() } else { format!("`{id}`") };
+            let what = if crate::long_job::exports(id) { "export".to_string() } else { format!("`{id}`") };
             return Err(AutomationError::App(format!("{what} failed: {e}")));
         }
         if let Some(o) = start.as_object_mut() {

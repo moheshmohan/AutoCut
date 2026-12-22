@@ -245,3 +245,13 @@ fn a_failed_blocking_fetch_is_the_commands_error() {
     let j = s.execute("jobs.list", json!({})).unwrap();
     assert_eq!(j[0]["result"]["error"], why, "{j}");
 }
+
+/// Who doesn't block still gets what was downloaded, from the finished job.
+#[test]
+fn a_finished_fetch_says_what_it_downloaded() {
+    let (mut s, _) = session(Fake::default());
+    let p = json!({"mediaItemIds": ["AF1QipItem1", "AF1QipItem2"], "out": "/data/readback"});
+    let r = crate::waited::tests::polled(&mut s, "photos.fetch", p).unwrap();
+    assert_eq!(r["fetch"]["items"].as_array().map(Vec::len), Some(2), "{r}");
+    assert_eq!(r["result"]["path"], "/data/readback", "{r}");
+}

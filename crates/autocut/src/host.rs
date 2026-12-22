@@ -46,7 +46,7 @@ use crate::{AutoCutError, ExecFuture, Executor, RenderFuture};
 /// Shots an entry keeps when others are merged into it (as many as a grouped entry shows).
 const MERGED_SHOTS: usize = 3;
 /// Engine commands that block until their job is done when called with `wait: true` (as
-/// `filmcraft_automation::long_job::LONG_COMMANDS`, plus `tts.render`) and answer with the job's
+/// `filmcraft_automation::long_job::LONG_COMMANDS`) and answer with the job's
 /// `result` and its own part of `jobs.list`. Those that answer in another way are the engine's to
 /// know ([`waited::takes`]).
 const LONG_COMMANDS: &[&str] = &[
@@ -55,14 +55,10 @@ const LONG_COMMANDS: &[&str] = &[
     "tts.downloadVoices",
     "tts.downloadCloneModel",
     "photos.upload",
-    "tts.render",
     "sequence.autoReframe",
     "clip.autoReframe",
     "youtube.upload",
     "media.understandSpeech",
-    "media.analyzeScenes",
-    "media.checkText",
-    "scenes.downloadModel",
     "clip.autoRedact",
     "sequence.autoRedact",
     "redact.downloadModels",
@@ -348,7 +344,7 @@ impl Executor for PortExecutor {
 
 /// Run `id` over the port, so that nothing long runs on the port's owner (see the module docs).
 fn call(port: &CommandPort, id: &str, params: Value) -> Result<Value, String> {
-    if (LONG_COMMANDS.contains(&id) || waited::takes(id)) && params.get("wait").and_then(Value::as_bool) == Some(true) {
+    if (LONG_COMMANDS.contains(&id) || waited::takes(id)) && waited::asks_to_wait(id, &params) {
         return long(port, id, params);
     }
     if id == "tts.create" {

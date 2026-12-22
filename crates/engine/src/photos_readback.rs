@@ -8,7 +8,7 @@
 //! - `photos.fetch {"mediaItemIds", "out"?, "wait"?}` downloads those items into the folder
 //!   `out` (a new folder under the data folder without it), each under its file name and never
 //!   over an existing file, as a background job like `photos.upload` (`jobs.list`,
-//!   `jobs.cancel`). With `wait: true` the answer has `fetch`: `{folder, items: [{id, path,
+//!   `jobs.cancel`). With `wait: true` the answer (else the finished job) has `fetch`: `{folder, items: [{id, path,
 //!   bytes, mimeType, contentType}], failed: [{id, error}]}`.
 //!
 //! Google lets an app read only the albums it made and the items it uploaded itself: never the
@@ -161,8 +161,16 @@ fn uploaded(s: &mut Session, p: &Value) -> Result<Value> {
     reader.uploaded(&album).map_err(|e| EngineError::Other(format!("{cmd}: {e}")))
 }
 
-/// What a fetch job's host answered, kept for `wait: true`.
-type FetchOutcome = Arc<Mutex<Option<Value>>>;
+/// What a fetch job's host answered, kept for `wait: true` and `jobs.list`.
+pub(crate) type FetchOutcome = Arc<Mutex<Option<Value>>>;
+
+/// Fetch jobs whose answer is kept.
+const MAX_KEPT: usize = 32;
+
+/// What `photos.fetch` job `job` downloaded (`fetch` in `jobs.list`), once it has.
+pub(crate) fn outcome_json(s: &Session, job: u64) -> Option<Value> {
+    s.photo_fetches.get(&job)?.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
 
 fn fetch(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "photos.fetch";
@@ -176,6 +184,10 @@ fn fetch(s: &mut Session, p: &Value) -> Result<Value> {
     let (prog, res) = (job.progress.clone(), job.result.clone());
     let outcome = FetchOutcome::default();
     let kept = outcome.clone();
+    s.photo_fetches.insert(job.id, outcome.clone());
+    while s.photo_fetches.len() > MAX_KEPT {
+        s.photo_fetches.pop_first();
+    }
     let id = crate::narration::spawn(s, job, wait, "filmcraft-photos-fetch", move || {
         let t0 = web_time::Instant::now();
         let r = match up.readback() {

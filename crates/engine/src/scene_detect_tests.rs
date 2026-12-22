@@ -278,3 +278,17 @@ fn results_of_a_replaced_project_are_not_applied() {
     crate::scene_detect::poll(&mut s);
     assert_eq!(count(&s), before + 1, "the current project's result applies");
 }
+
+/// As a job, the answer has the cuts found too, and the same edit is made.
+#[test]
+fn cuts_are_answered_the_same_as_a_job() {
+    let path = tmp_dir("scene-job").join("cuts.mov");
+    make_cut_movie(&path, &[(DemoScene::OceanSunset, 20), (DemoScene::Forest, 14)], 160, 90);
+    let make = || {
+        let (mut s, _, _) = session_with(&[&path]);
+        select_v1(&mut s);
+        s
+    };
+    let r = crate::waited::tests::both_ways(make, "clip.sceneEditDetection", &json!({"applyCuts": true}));
+    assert_eq!(r["clips"][0]["cuts"].as_array().map(Vec::len), Some(1), "{r}");
+}

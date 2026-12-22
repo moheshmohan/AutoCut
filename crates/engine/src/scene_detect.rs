@@ -139,6 +139,22 @@ fn unanalysed_warning(results: &[ClipScenes]) -> Option<String> {
     })
 }
 
+/// The cuts found, as the command answers them.
+fn cuts_json(results: &[ClipScenes]) -> Value {
+    let clips: Vec<Value> = results
+        .iter()
+        .map(|c| json!({"clip": c.clip.0, "cuts": c.cuts.iter().map(|x| x.0.0).collect::<Vec<_>>(), "mediaCuts": c.cuts.iter().map(|x| x.1.0).collect::<Vec<_>>()}))
+        .collect();
+    let mut v = json!({"clips": clips});
+    if let Some(w) = unanalysed_warning(results) {
+        v["warnings"] = json!([w]);
+    }
+    v
+}
+
+/// Finished jobs whose cuts are kept for `jobs.list`.
+const MAX_KEPT: usize = 32;
+
 fn detect(s: &mut Session, p: &Value) -> Result<Value> {
     let seq_id = s.state.active_sequence.ok_or(EngineError::NoSequence)?;
     let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
@@ -261,16 +277,9 @@ fn detect(s: &mut Session, p: &Value) -> Result<Value> {
     let mut out = json!({"job": id, "frames": total});
     if wait || cfg!(target_arch = "wasm32") {
         run();
-        if let Some(r) = lock(&results).as_ref() {
-            out["clips"] = json!(
-                r.iter()
-                    .map(|c| json!({"clip": c.clip.0, "cuts": c.cuts.iter().map(|x| x.0.0).collect::<Vec<_>>(), "mediaCuts": c.cuts.iter().map(|x| x.1.0).collect::<Vec<_>>()}))
-                    .collect::<Vec<_>>()
-            );
-            // poll applies the results and drops them, so its own warning list never reaches this reply
-            if let Some(w) = unanalysed_warning(r) {
-                out["warnings"] = json!([w]);
-            }
+        // (poll applies the results and drops them)
+        if let (Some(o), Some(Value::Object(found))) = (out.as_object_mut(), lock(&results).as_deref().map(cuts_json)) {
+            o.extend(found);
         }
         poll(s);
     } else {
@@ -297,8 +306,21 @@ pub fn poll(s: &mut Session) {
             continue;
         }
         let pj = s.scene_jobs.remove(i);
-        let Some(results) = lock(&pj.results).take().filter(|_| !cancelled) else { continue };
-        if pj.epoch != s.document_epoch {
+        let Some(results) = lock(&pj.results).take() else { continue };
+        let replaced = pj.epoch != s.document_epoch;
+        let found = match (cancelled, replaced) {
+            (true, _) => json!({"error": "stopped: nothing was changed"}),
+            (_, true) => json!({"error": "the project was replaced; nothing was changed"}),
+            _ => cuts_json(&results),
+        };
+        s.scene_cuts.insert(pj.job, found);
+        while s.scene_cuts.len() > MAX_KEPT {
+            s.scene_cuts.pop_first();
+        }
+        if cancelled {
+            continue;
+        }
+        if replaced {
             s.error_toast("clip.sceneEditDetection", "Scene Edit Detection: the project was replaced; nothing was changed");
             continue;
         }
