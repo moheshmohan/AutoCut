@@ -41,6 +41,9 @@ pub struct GeneralPrefs {
     pub at_startup: String,
     /// "When Opening a Project": `showOpenDialog` | `showHome`.
     pub when_opening_project: String,
+    /// Default Output Folder: where Export, Quick Export and Export Frame go when no folder was
+    /// chosen (`~/` is the home folder; empty, or not a whole path: beside the project as ever).
+    pub default_output_folder: String,
     /// Bins ▸ Double-click / + Cmd / + Opt: `openInPlace` | `openNewTab` | `openNewWindow`.
     pub bins_double_click: String,
     pub bins_cmd_double_click: String,
@@ -66,6 +69,7 @@ impl Default for GeneralPrefs {
             interface_language: "system".into(),
             at_startup: "showHome".into(),
             when_opening_project: "showOpenDialog".into(),
+            default_output_folder: String::new(),
             bins_double_click: "openInPlace".into(),
             bins_cmd_double_click: "openNewTab".into(),
             bins_opt_double_click: "openNewWindow".into(),
@@ -1034,6 +1038,8 @@ static CATEGORIES: &[Category] = &[
             ),
             f("general.atStartup", "At Startup", Kind::Choice(STARTUP), true),
             f("general.whenOpeningProject", "When Opening a Project", Kind::Choice(OPENING), false),
+            #[cfg(not(target_arch = "wasm32"))]
+            f("general.defaultOutputFolder", "Default Output Folder", Kind::Path, true),
             Row::Group(
                 "Bins",
                 &[

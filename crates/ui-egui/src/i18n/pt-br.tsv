@@ -4725,3 +4725,4 @@ speech	Language	Idioma
 	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	Sobrescrever substitui essas alterações pelas suas. Salvar uma cópia mantém as duas: as suas vão para um novo arquivo.
 	That is the changed project file itself. Choose another name for the copy.	Esse é o próprio arquivo de projeto alterado. Escolha outro nome para a cópia.
 	Saved a copy: {path}	Cópia salva: {path}
+	Default Output Folder	Pasta de saída padrão

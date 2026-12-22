@@ -4723,3 +4723,4 @@ speech	Language	Lingua
 	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	Sovrascrivi sostituisce quelle modifiche con le tue. Salva una copia conserva entrambe: le tue vanno in un nuovo file.
 	That is the changed project file itself. Choose another name for the copy.	È proprio il file di progetto modificato. Scegli un altro nome per la copia.
 	Saved a copy: {path}	Copia salvata: {path}
+	Default Output Folder	Cartella di output predefinita

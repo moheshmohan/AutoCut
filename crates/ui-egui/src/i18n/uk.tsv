@@ -1492,3 +1492,4 @@ speech	Language	Мова
 	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	«Перезаписати» замінить ці зміни вашими. «Зберегти копію» залишить і ті, і інші: ваші потраплять у новий файл.
 	That is the changed project file itself. Choose another name for the copy.	Це і є змінений файл проєкту. Виберіть іншу назву для копії.
 	Saved a copy: {path}	Копію збережено: {path}
+	Default Output Folder	Типова папка виводу

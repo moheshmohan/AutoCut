@@ -4697,3 +4697,4 @@ speech	Language	Bahasa
 	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	Timpa mengganti perubahan itu dengan milik Anda. Simpan Salinan mempertahankan keduanya: milik Anda masuk ke berkas baru.
 	That is the changed project file itself. Choose another name for the copy.	Itu berkas proyek yang berubah itu sendiri. Pilih nama lain untuk salinannya.
 	Saved a copy: {path}	Salinan disimpan: {path}
+	Default Output Folder	Folder Keluaran Bawaan

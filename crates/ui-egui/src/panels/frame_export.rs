@@ -16,6 +16,8 @@ struct Draft {
     format: StillFormat,
     depth: u8,
     folder: String,
+    /// The Default Output Folder preference `folder` was filled in under; None once one was chosen.
+    folder_from: Option<String>,
     import: bool,
     replace: Option<String>,
 }
@@ -41,23 +43,38 @@ pub fn open(app: &mut FilmcraftApp, ctx: &egui::Context, params: &Value) -> Resu
     } else if app.playback.playing {
         app.stop();
     }
-    let folder = ctx.data(|m| m.get_temp::<String>(egui::Id::new("frame-export-folder"))).unwrap_or_else(|| {
-        if cfg!(target_arch = "wasm32") {
-            return "/exports".into();
-        }
-        app.session.path.as_deref().and_then(|p| std::path::Path::new(p).parent()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into())
-    });
+    // the last folder of this session, or none yet ([`fill_folder`])
+    let (folder, folder_from) = ctx.data(|m| m.get_temp::<(String, Option<String>)>(egui::Id::new("frame-export-folder"))).unwrap_or_default();
     let name = if target.source { std::path::Path::new(&target.name).file_stem().and_then(|s| s.to_str()).unwrap_or(&target.name) } else { &target.name };
     let name = clean(name);
-    ctx.data_mut(|m| {
-        m.insert_temp(draft_id(), Some(Draft { target, timecode, name, format: StillFormat::Png, depth: 8, folder, import: false, replace: None }))
-    });
+    let mut draft = Draft { target, timecode, name, format: StillFormat::Png, depth: 8, folder, folder_from, import: false, replace: None };
+    if draft.folder.is_empty() {
+        fill_folder(app, &mut draft);
+    }
+    ctx.data_mut(|m| m.insert_temp(draft_id(), Some(draft)));
     ctx.request_repaint();
     Ok(json!({"dialog":"exportFrame"}))
 }
 
+/// Fill in the folder nobody chose: the Default Output Folder of Settings ▸ General, else the
+/// project's own.
+fn fill_folder(app: &FilmcraftApp, d: &mut Draft) {
+    d.folder = if cfg!(target_arch = "wasm32") {
+        "/exports".into()
+    } else {
+        filmcraft_engine::export_tools::configured_export_dir(&app.session)
+            .or_else(|| app.session.path.as_deref().and_then(|p| std::path::Path::new(p).parent()).map(std::path::Path::to_path_buf))
+            .map_or_else(|| ".".into(), |p| p.to_string_lossy().into_owned())
+    };
+    d.folder_from = Some(app.session.prefs.general.default_output_folder.clone());
+}
+
 pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let Some(Some(mut d)) = ctx.data(|m| m.get_temp::<Option<Draft>>(draft_id())) else { return };
+    if super::export_mode::default_changed(app, &d.folder_from) {
+        fill_folder(app, &mut d);
+        d.replace = None;
+    }
     let mut close = false;
     let mut apply = false;
     let mut browse = false;
@@ -145,6 +162,9 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 ui.end_row();
                 ui.label("Path:");
                 let r = ui.add(egui::TextEdit::singleline(&mut d.folder).desired_width(300.0));
+                if r.changed() {
+                    d.folder_from = None;
+                }
                 elems.push(("exportFrame.path".into(), r.rect, d.folder.clone()));
                 ui.end_row();
             });
@@ -218,6 +238,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
             let Some(path) = paths.into_iter().next() else { return };
             if let Some(Some(mut d)) = ctx.data(|m| m.get_temp::<Option<Draft>>(draft_id())) {
                 d.folder = path;
+                d.folder_from = None;
                 d.replace = None;
                 ctx.data_mut(|m| m.insert_temp(draft_id(), Some(d)));
             }
@@ -255,7 +276,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
             match app.session.execute("file.exportFrame", params) {
                 Ok(result) => {
                     app.ui.status = format!("Exported frame to {}", result["path"].as_str().unwrap_or_default());
-                    ctx.data_mut(|m| m.insert_temp(egui::Id::new("frame-export-folder"), d.folder.clone()));
+                    ctx.data_mut(|m| m.insert_temp(egui::Id::new("frame-export-folder"), (d.folder.clone(), d.folder_from.clone())));
                     close = true;
                 }
                 Err(e) => app.ui.status = e.to_string(),

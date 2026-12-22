@@ -57,6 +57,10 @@ pub struct ExportUi {
     /// File name without extension, and the folder.
     pub file_name: String,
     pub location: String,
+    /// The Default Output Folder preference `location` was filled in under; None once a folder was
+    /// chosen. Another preference fills it in again ([`default_dir`]).
+    #[serde(skip)]
+    pub(crate) location_from: Option<String>,
     /// `entire` | `inOut` | `workArea` | `custom`.
     pub range: String,
     pub custom_start: f64,
@@ -70,6 +74,9 @@ pub struct ExportUi {
     /// Quick Export popup.
     pub quick_open: bool,
     pub quick_path: String,
+    /// As `location_from`, for the folder of `quick_path`.
+    #[serde(skip)]
+    pub(crate) quick_from: Option<String>,
     pub quick_preset: String,
     /// AutoCut's part: the destination picked and the platform form (`destination`, `publish`),
     /// and the Google Photos and YouTube uploads after an export (`uploadJob`, `youtubeChannel`,
@@ -86,6 +93,7 @@ impl Default for ExportUi {
             settings: preset,
             file_name: String::new(),
             location: String::new(),
+            location_from: None,
             range: "entire".into(),
             custom_start: 0.0,
             custom_end: 10.0,
@@ -94,6 +102,7 @@ impl Default for ExportUi {
             manager: None,
             quick_open: false,
             quick_path: String::new(),
+            quick_from: None,
             quick_preset: String::new(),
             publishing: Default::default(),
         }
@@ -183,9 +192,23 @@ fn sync_sequence(app: &mut FilmcraftApp) {
         app.ui.export.file_name = suggested_name(app, seq);
         app.ui.export.for_sequence = Some(seq.0);
     }
-    if app.ui.export.location.is_empty() {
-        app.ui.export.location = filmcraft_engine::export_tools::default_export_dir(&app.session).to_string_lossy().to_string();
+    if app.ui.export.location.is_empty() || default_changed(app, &app.ui.export.location_from) {
+        let (dir, from) = default_dir(app);
+        app.ui.export.location = dir.to_string_lossy().to_string();
+        app.ui.export.location_from = Some(from);
     }
+}
+
+/// The folder exports are offered when none was chosen, with the Default Output Folder preference
+/// it came from. It may look at the disk, so the panels keep the answer until the preference
+/// changes ([`default_changed`]).
+fn default_dir(app: &FilmcraftApp) -> (std::path::PathBuf, String) {
+    (filmcraft_engine::export_tools::default_export_dir(&app.session), app.session.prefs.general.default_output_folder.clone())
+}
+
+/// Whether a folder filled in under preference `from` is out of date (a chosen one never is).
+pub(super) fn default_changed(app: &FilmcraftApp, from: &Option<String>) -> bool {
+    from.as_ref().is_some_and(|p| *p != app.session.prefs.general.default_output_folder)
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
@@ -566,6 +589,7 @@ fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             pick_folder = r.clicked();
             if let Some(v) = draft_text(ui, &mut reg, "export.location", &ex.location, tl!("Folder")) {
                 ex.location = v;
+                ex.location_from = None;
             }
         });
         // Preset: favourites, then every preset by category, then More presets…
@@ -734,6 +758,7 @@ fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         app.pick_ui(FileDialog::Folder { at: None }, |app, paths| {
             if let Some(d) = paths.into_iter().next() {
                 app.ui.export.location = d;
+                app.ui.export.location_from = None;
             }
         });
     }
@@ -1782,11 +1807,12 @@ fn quick_presets(app: &FilmcraftApp) -> Vec<String> {
 
 /// The Quick Export path for the preset's extension `ext`, or None when `path` already fits. No
 /// folder means the default one and no file name the sequence's; another format's extension is
-/// swapped and any other kept, so a typed or chosen name survives a preset change.
-fn quick_file(app: &FilmcraftApp, path: &str, seq_name: &str, ext: &str) -> Option<String> {
+/// swapped and any other kept, so a typed or chosen name survives a preset change. With it, whether
+/// the folder is the default one: also in place of a default that is out of date.
+fn quick_file(app: &FilmcraftApp, path: &str, seq_name: &str, ext: &str) -> Option<(String, bool)> {
     let p = std::path::Path::new(path);
     let folder = path.ends_with(['/', '\\']);
-    let dir = if folder { Some(p) } else { p.parent() }.filter(|d| !d.as_os_str().is_empty());
+    let dir = if folder { Some(p) } else { p.parent() }.filter(|d| !d.as_os_str().is_empty() && !default_changed(app, &app.ui.export.quick_from));
     let name = if folder { None } else { p.file_name().and_then(|n| n.to_str()) }.filter(|n| !n.trim().is_empty());
     let cur = name.and_then(|n| std::path::Path::new(n).extension()).and_then(|e| e.to_str()).unwrap_or("");
     if dir.is_some() && name.is_some() && cur.eq_ignore_ascii_case(ext) {
@@ -1802,8 +1828,9 @@ fn quick_file(app: &FilmcraftApp, path: &str, seq_name: &str, ext: &str) -> Opti
         }
         Some(n) => format!("{n}.{ext}"),
     };
-    let dir = dir.map(std::path::Path::to_path_buf).unwrap_or_else(|| filmcraft_engine::export_tools::default_export_dir(&app.session));
-    Some(dir.join(file).to_string_lossy().to_string())
+    let default = dir.is_none();
+    let dir = dir.map_or_else(|| default_dir(app).0, std::path::Path::to_path_buf);
+    Some((dir.join(file).to_string_lossy().to_string(), default))
 }
 
 /// The Quick Export popup under the header button at `anchor`.
@@ -1824,8 +1851,11 @@ pub fn quick_export(app: &mut FilmcraftApp, ctx: &egui::Context, anchor: egui::P
     let ext = preset.as_ref().map(|p| p.settings.extension()).unwrap_or("mp4");
     let format = preset.as_ref().map(|p| p.settings.format.label()).unwrap_or("MP4");
     let seq_name = app.session.project.item(seq).map(|i| i.name.clone()).unwrap_or_else(|| "Sequence".into());
-    if let Some(p) = quick_file(app, &app.ui.export.quick_path, &seq_name, ext) {
+    if let Some((p, default)) = quick_file(app, &app.ui.export.quick_path, &seq_name, ext) {
         app.ui.export.quick_path = p;
+        if default {
+            app.ui.export.quick_from = Some(app.session.prefs.general.default_output_folder.clone());
+        }
     }
     let path = std::path::Path::new(&app.ui.export.quick_path);
     let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -1886,7 +1916,12 @@ pub fn quick_export(app: &mut FilmcraftApp, ctx: &egui::Context, anchor: egui::P
     reg.flush(app);
     if let Some(v) = typed {
         // a file name goes in the shown folder; a typed or pasted path replaces both
-        app.ui.export.quick_path = if v.contains(['/', '\\']) { v } else { std::path::Path::new(&folder).join(v.trim()).to_string_lossy().to_string() };
+        app.ui.export.quick_path = if v.contains(['/', '\\']) {
+            app.ui.export.quick_from = None;
+            v
+        } else {
+            std::path::Path::new(&folder).join(v.trim()).to_string_lossy().to_string()
+        };
     }
     // Browse… through the async dialog: a synchronous picker here ran the panel modally inside
     // the UI pass, and a Finder drag onto it re-entered the event handler and aborted (upstream
@@ -1895,11 +1930,13 @@ pub fn quick_export(app: &mut FilmcraftApp, ctx: &egui::Context, anchor: egui::P
         app.pick_ui(FileDialog::save_as(format, &[ext], &app.ui.export.quick_path), |app, paths| {
             if let Some(p) = paths.first() {
                 app.ui.export.quick_path = p.clone();
+                app.ui.export.quick_from = None;
             }
         });
     }
     if go {
-        let filled_in = std::path::Path::new(&file_name).with_extension("").to_string_lossy() == suggested_name(app, seq);
+        // (a file picked in the save dialog was chosen, whatever its name)
+        let filled_in = app.ui.export.quick_from.is_some() && std::path::Path::new(&file_name).with_extension("").to_string_lossy() == suggested_name(app, seq);
         let p = json!({"preset": app.ui.export.quick_preset, "path": app.ui.export.quick_path, "uniqueName": filled_in});
         match app.session.execute("export.quick", p) {
             Ok(v) => app.ui.status = tlf!("Quick Export: {path}", path = v["path"].as_str().unwrap_or("")),

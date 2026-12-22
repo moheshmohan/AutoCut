@@ -58,6 +58,57 @@ fn has(h: &Harness<'static, FilmcraftApp>, id: &str) -> bool {
     h.state().auto.elements.iter().any(|e| e.id == id)
 }
 
+/// AV552: Export Frame shows the Default Output Folder of Settings ▸ General until a folder is
+/// chosen, and with none set stays in the folder it used last this session.
+#[test]
+fn frame_dialog_follows_the_preference_until_a_folder_is_chosen() {
+    let mut h = harness();
+    let key = "general.defaultOutputFolder";
+    let folder = |h: &Harness<'static, FilmcraftApp>| h.state().auto.find_current("exportFrame.path").unwrap().label.clone();
+    let root = std::env::temp_dir().join(format!("fc-frame-default-output-ui-{}", std::process::id()));
+    let project = root.join("project");
+    let first = root.join("first renders");
+    let second = root.join("second renders");
+    let explicit = root.join("chosen");
+    for dir in [&project, &first, &second, &explicit] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let ctx = h.ctx.clone();
+    let open = |h: &mut Harness<'static, FilmcraftApp>| {
+        menus::invoke(h.state_mut(), &ctx, "file.exportFrame", json!({"monitor": "program"})).unwrap();
+        step_repaint(h);
+    };
+    let prefer = |h: &mut Harness<'static, FilmcraftApp>, dir: &str| {
+        h.state_mut().session.execute("prefs.set", json!({"key": key, "value": dir})).unwrap();
+        step_repaint(h);
+    };
+    // no preference: beside the project, and there again after another project was opened
+    h.state_mut().session.path = Some(project.join("edit.fcproj").to_string_lossy().into_owned());
+    open(&mut h);
+    click(&mut h, "exportFrame.export");
+    assert!(project.join("Program clip.png").is_file());
+    h.state_mut().session.path = Some(second.join("edit.fcproj").to_string_lossy().into_owned());
+    open(&mut h);
+    assert_eq!(folder(&h), project.to_string_lossy());
+    // set while the dialog is open
+    prefer(&mut h, &first.to_string_lossy());
+    assert_eq!(folder(&h), first.to_string_lossy());
+    click(&mut h, "exportFrame.export");
+    assert!(first.join("Program clip.png").is_file());
+
+    prefer(&mut h, &second.to_string_lossy());
+    open(&mut h);
+    assert_eq!(folder(&h), second.to_string_lossy());
+    let picked = explicit.to_string_lossy().into_owned();
+    h.state_mut().hooks.pick_folder = Some(Box::new(move || Some(picked.clone())));
+    click(&mut h, "exportFrame.browse");
+    prefer(&mut h, &first.to_string_lossy());
+    assert_eq!(folder(&h), explicit.to_string_lossy());
+    click(&mut h, "exportFrame.export");
+    assert!(explicit.join("Program clip.png").is_file());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn both_camera_buttons_open_the_dialog_and_cancel_writes_nothing() {
     for monitor in ["source", "program"] {

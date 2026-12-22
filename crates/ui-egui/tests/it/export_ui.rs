@@ -8,7 +8,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 
+use egui::accesskit::Role;
 use egui_kittest::Harness;
+use egui_kittest::kittest::{By, NodeT, Queryable};
 use filmcraft_engine::Session;
 use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
@@ -350,6 +352,65 @@ fn queued_exports_never_share_a_file() {
     assert_eq!(names(&mut d).len(), 3, "the second `delivery` would write over the first");
     let status = d.app().ui.status.clone();
     assert!(status.contains("delivery.wav") && status.contains("queued export 3"), "{status}");
+}
+
+/// AV552 (upstream FilmCraft #5536): Export mode and Quick Export show the Default Output Folder
+/// of Settings ▸ General, and follow it until a folder is chosen in them.
+#[test]
+fn export_panels_follow_the_preference_until_each_folder_is_chosen() {
+    let mut d = Driver::new("default-output-folder");
+    d.ok("ui.set", json!({"mode": "export", "export": {"fileName": "delivery"}}));
+    d.frames(3);
+    let fallback = d.app().ui.export.location.clone();
+    let first = d.path("first renders");
+    let picked = first.clone();
+    d.app().hooks.pick_folder = Some(Box::new(move || Some(picked.clone())));
+    d.ok("ui.menu.invoke", json!({"id": "app.settings.general"}));
+    d.frames(4);
+    assert!(d.harness.query_all(By::new().role(Role::TextInput)).any(|node| node.accesskit_node().label().as_deref() == Some("Default Output Folder")));
+    d.click("settings.general.defaultOutputFolder.browse");
+    assert_eq!(d.app().ui.export.location, fallback, "Settings still holds a draft");
+    d.click("settings.ok");
+    assert_eq!(d.app().ui.export.location, first);
+    d.click("export.sendToQueue");
+    let queued = d.queue();
+    assert_eq!(Path::new(queued[0]["path"].as_str().unwrap()).parent(), Some(Path::new(&first)));
+
+    d.click("header.quickExport");
+    d.ok("ui.set", json!({"export": {"quickPath": "teaser", "quickPreset": "Waveform Audio 48 kHz 16-bit"}}));
+    d.frames(2);
+    assert_eq!(PathBuf::from(&d.app().ui.export.quick_path), Path::new(&first).join("teaser.wav"));
+    let second = d.path("second renders");
+    let key = "general.defaultOutputFolder";
+    d.exec("prefs.set", json!({"key": key, "value": second}));
+    d.frames(3);
+    assert_eq!(d.app().ui.export.location, second);
+    assert_eq!(PathBuf::from(&d.app().ui.export.quick_path), Path::new(&second).join("teaser.wav"));
+
+    let explicit = d.path("chosen");
+    let quick = Path::new(&explicit).join("trailer.wav");
+    d.ok("ui.set", json!({"export": {"location": explicit, "quickPath": quick}}));
+    d.exec("prefs.set", json!({"key": key, "value": ""}));
+    d.frames(3);
+    assert_eq!(d.app().ui.export.location, explicit);
+    assert_eq!(PathBuf::from(&d.app().ui.export.quick_path), quick);
+}
+
+/// AV552: with the preference empty the folder is worked out once, as before: opening another
+/// project does not move it.
+#[test]
+fn an_empty_default_output_folder_leaves_the_location_alone() {
+    let mut d = Driver::new("no-default-output-folder");
+    let project = |d: &Driver, name: &str| Some(Path::new(&d.path(name)).join("edit.fcproj").to_string_lossy().to_string());
+    let one = d.path("one");
+    d.app().session.path = project(&d, "one");
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.frames(3);
+    assert_eq!(d.app().ui.export.location, one);
+    d.app().session.path = project(&d, "two");
+    d.ok("ui.set", json!({"export": {"fileName": "other"}}));
+    d.frames(3);
+    assert_eq!(d.app().ui.export.location, one);
 }
 
 #[test]

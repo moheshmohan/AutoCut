@@ -5204,3 +5204,4 @@ speech	Language	言語
 	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	「上書き」は、その変更をこちらの内容で置き換えます。「コピーを保存」は両方を残し、こちらの内容を新しいファイルに保存します。
 	That is the changed project file itself. Choose another name for the copy.	それは変更されたプロジェクトファイルそのものです。コピーには別の名前を選んでください。
 	Saved a copy: {path}	コピーを保存しました: {path}
+	Default Output Folder	既定の出力フォルダー

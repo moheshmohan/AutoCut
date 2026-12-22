@@ -4720,3 +4720,4 @@ speech	Language	Langue
 	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	Écraser remplace ces modifications par les vôtres. Enregistrer une copie conserve les deux : les vôtres vont dans un nouveau fichier.
 	That is the changed project file itself. Choose another name for the copy.	C’est le fichier de projet modifié lui-même. Choisissez un autre nom pour la copie.
 	Saved a copy: {path}	Copie enregistrée : {path}
+	Default Output Folder	Dossier de sortie par défaut

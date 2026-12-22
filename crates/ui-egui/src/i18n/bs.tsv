@@ -4691,3 +4691,4 @@ speech	Language	Jezik
 	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	Prepiši zamjenjuje te promjene vašim. Sačuvaj kopiju zadržava oboje: vaše idu u novu datoteku.
 	That is the changed project file itself. Choose another name for the copy.	To je upravo promijenjena datoteka projekta. Odaberite drugo ime za kopiju.
 	Saved a copy: {path}	Kopija sačuvana: {path}
+	Default Output Folder	Zadani izlazni folder

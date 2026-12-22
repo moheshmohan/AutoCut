@@ -17,7 +17,8 @@
 //!   write one file: a name taken from the sequence is numbered (`Cut_2.mp4`), a file the caller
 //!   named is refused while another export will write it (`export_outputs`).
 //! - **Quick Export** (`export.quick`): the active sequence with a preset (the last one used,
-//!   initially Match Source – Adaptive High Bitrate) to a default path next to the project.
+//!   initially Match Source – Adaptive High Bitrate) to a default path: the Default Output Folder of
+//!   Settings ▸ General (`general.defaultOutputFolder`) when set, else next to the project.
 //!
 //! Commands: `export.presets.{list,get,save,delete,favorite,import,export}`, `export.formats`,
 //! `export.resolve`, `export.queue.{add,list,start,stop,cancel,retry,remove,move,clear}`,
@@ -406,9 +407,29 @@ pub fn range_param(s: &Session, project: &Project, seq: ItemId, v: Option<&Value
     Ok(Some(range))
 }
 
-/// Where exports go when no path is given: next to the saved project, else ~/Movies, else the
-/// home directory, else the temporary directory.
+/// Settings ▸ General ▸ Default Output Folder (`general.defaultOutputFolder`), when there is one to
+/// use: `~` and `~/x` (`~\x` on Windows) are the home folder's. A folder that is not a whole path
+/// is ignored, so exports never land in whatever directory the app runs in. No disk access: it is
+/// asked for on every frame. The web build keeps its virtual destinations.
+pub fn configured_export_dir(s: &Session) -> Option<PathBuf> {
+    let folder = s.prefs.general.default_output_folder.trim();
+    if cfg!(target_arch = "wasm32") || folder.is_empty() {
+        return None;
+    }
+    let folder = match folder.strip_prefix("~\\") {
+        Some(rest) if cfg!(windows) => expand_home(&format!("~/{rest}")),
+        _ => expand_home(folder),
+    };
+    Some(PathBuf::from(folder)).filter(|d| d.is_absolute())
+}
+
+/// Where exports go when no path is given: the Default Output Folder of Settings ▸ General when
+/// set, else next to the saved project, else ~/Movies, else the home directory, else the temporary
+/// directory.
 pub fn default_export_dir(s: &Session) -> PathBuf {
+    if let Some(d) = configured_export_dir(s) {
+        return d;
+    }
     if let Some(d) = s.path.as_deref().and_then(|p| Path::new(p).parent()).filter(|d| !d.as_os_str().is_empty()) {
         return d.to_path_buf();
     }

@@ -1035,6 +1035,56 @@ fn an_export_that_starts_past_the_media_runs_to_the_captions_end() {
     assert!(frames(&mut s, json!({"preset": "PNG Sequence"})) > 1, "a sequence of only captions exports them");
 }
 
+#[test]
+fn default_output_folder_persists_and_explicit_export_paths_take_precedence() {
+    let mut s = demo();
+    let dir = Scratch::new("default-output-folder");
+    let preferred = dir.path("Shared Renders");
+    let project = dir.path("Project");
+    let explicit = dir.path("Explicit");
+    std::fs::create_dir(&preferred).unwrap();
+    s.path = Some(Path::new(&project).join("edit.fcproj").to_string_lossy().into_owned());
+    let prefs_path = dir.0.join("preferences.json");
+    s.prefs_path = Some(prefs_path.clone());
+    let key = "general.defaultOutputFolder";
+    s.execute("prefs.set", json!({"key": key, "value": format!(" {preferred} ")})).unwrap();
+    s.prefs = crate::autosave::Preferences::load(&prefs_path);
+
+    let resolve = |s: &mut Session, params: Value| {
+        let output = s.execute("export.resolve", params).unwrap();
+        PathBuf::from(output["settings"]["path"].as_str().unwrap())
+    };
+    assert_eq!(resolve(&mut s, json!({})).parent(), Some(Path::new(&preferred)));
+    let explicit_path = Path::new(&explicit).join("cut.wav");
+    assert_eq!(resolve(&mut s, json!({"path": explicit_path, "format": "wav"})), explicit_path);
+
+    let quick = s.execute("export.quick", json!({"preset": "Waveform Audio 48 kHz 16-bit", "startSeconds": 0, "endSeconds": 0.1, "wait": true})).unwrap();
+    let quick_path = Path::new(quick["path"].as_str().unwrap());
+    assert_eq!(quick_path.parent(), Some(Path::new(&preferred)));
+    assert!(quick_path.is_file());
+
+    s.execute("prefs.set", json!({"key": key, "value": ""})).unwrap();
+    assert_eq!(resolve(&mut s, json!({})).parent(), Some(Path::new(&project)));
+}
+
+/// `~` is the home folder; a folder that would depend on where the app was started is ignored.
+#[test]
+fn default_output_folder_expands_home_and_ignores_a_relative_one() {
+    use crate::export_tools::{configured_export_dir, default_export_dir};
+    let mut s = Session { path: Some("/projects/show/edit.fcproj".into()), ..Default::default() };
+    for value in ["", "  ", "renders", "./renders", "~renders"] {
+        s.execute("prefs.set", json!({"key": "general.defaultOutputFolder", "value": value})).unwrap();
+        assert_eq!(configured_export_dir(&s), None, "{value:?}");
+        assert_eq!(default_export_dir(&s), PathBuf::from("/projects/show"), "{value:?}");
+    }
+    if let Some(home) = crate::media_browser::std_home_dir() {
+        for (value, dir) in [("~", PathBuf::from(&home)), ("~/Renders", Path::new(&home).join("Renders"))] {
+            s.execute("prefs.set", json!({"key": "general.defaultOutputFolder", "value": value})).unwrap();
+            assert_eq!(default_export_dir(&s), dir);
+        }
+    }
+}
+
 /// Export mode asks for a default folder as soon as it opens. With no saved project and no
 /// HOME (the web build) this used to reach `std::env::temp_dir()`, which panics on wasm32 and
 /// killed the web app whenever the Export tab was clicked.

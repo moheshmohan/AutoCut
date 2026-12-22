@@ -8,13 +8,17 @@
 //! - A file the caller named is never moved: it is an error while a waiting or encoding item, or a
 //!   running export, will write it. Once that export is done, naming the file again replaces it.
 //!
+//! The Default Output Folder is shared by every project, so a made-up name there also keeps off the
+//! files already in it: another project's export may have that name. Beside its own project, an
+//! export replaces the one made there before, as ever.
+//!
 //! Names are compared as the disk that merges the most would: upper and lower case and the two ways
 //! to write an accented letter are one name (macOS, Windows), and the existing part of a folder is
 //! followed through its links. An export's files are its output, its numbered stills, the sound
 //! files of an MXF OP-Atom export and its caption sidecar.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use filmcraft_export::{ExportSettings, Format};
@@ -23,7 +27,7 @@ use filmcraft_time::{FrameRate, TimeRange};
 
 use crate::commands::bad;
 use crate::export_tools::QueueStatus;
-use crate::{Result, Session};
+use crate::{Result, Services, Session};
 
 /// Most items the export queue holds: far past any real one, so that a command's `sequences` ×
 /// `ranges` can't ask for an unbounded list.
@@ -207,6 +211,9 @@ pub(crate) struct Names {
     /// Output path → the last number tried after its name, so that many exports of one name don't
     /// each start again from `_2`.
     tried: HashMap<String, usize>,
+    /// The Default Output Folder ([`crate::export_tools::configured_export_dir`]), as a name to
+    /// compare, and how to ask for a file in it.
+    shared: Option<(PathBuf, Arc<dyn Services>)>,
 }
 
 impl Names {
@@ -231,7 +238,8 @@ impl Names {
             pending: true,
             outputs: w.clone(),
         }));
-        Names { taken, tried: HashMap::new() }
+        let shared = crate::export_tools::configured_export_dir(s).map(|d| (PathBuf::from(file_key(&d.to_string_lossy())), s.services.clone()));
+        Names { taken, tried: HashMap::new(), shared }
     }
 
     /// Give an export the file its caller named: an error while another export will write it, or
@@ -252,7 +260,7 @@ impl Names {
         let first = self.tried.get(path).map_or(from, |n| n.saturating_add(1).max(from));
         for n in first..first.saturating_add(MAX_TRIES) {
             let outputs = writes.at(&with_number(path, n));
-            if !self.taken.iter().any(|t| (listed || t.pending) && t.outputs.collide(&outputs)) {
+            if !self.taken.iter().any(|t| (listed || t.pending) && t.outputs.collide(&outputs)) && !(listed && self.on_shared_disk(&outputs)) {
                 self.tried.insert(path.to_string(), n);
                 let given = outputs.path.clone();
                 self.take(outputs);
@@ -260,6 +268,18 @@ impl Names {
             }
         }
         Err(bad(cmd, format!("no free file name like {path}; choose another path")))
+    }
+
+    /// Whether the export would be written over a file that is already in the Default Output Folder.
+    fn on_shared_disk(&self, o: &Outputs) -> bool {
+        let Some((dir, services)) = &self.shared else { return false };
+        if Path::new(&file_key(&o.path)).parent() != Some(dir) {
+            return false;
+        }
+        // (the first numbered still stands for all of them)
+        let first = o.stills.as_ref().map_or_else(|| o.path.clone(), |s| filmcraft_export::image_sequence_path(&o.path, 0, s.count));
+        let sidecar = o.sidecar.as_ref().map(|(_, s)| crate::export_tools::sidecar_path(&o.path, &s.ext));
+        services.file_size(&first).is_ok() || sidecar.is_some_and(|p| services.file_size(&p).is_ok())
     }
 
     fn take(&mut self, outputs: Outputs) {

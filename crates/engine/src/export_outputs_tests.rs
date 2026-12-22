@@ -231,3 +231,42 @@ fn quick_export_leaves_the_queues_and_a_running_exports_file_alone() {
     // over, so the name is free again
     assert_eq!(name(&add(&mut s, ids[0], long(json!({"path": first}))).unwrap()), "Cut.mov");
 }
+
+/// AV552: every project exports to the Default Output Folder, so a name FilmCraft fills in there is
+/// not another project's file. Beside its own project an export replaces the one before, as ever.
+#[test]
+fn the_default_output_folder_keeps_each_projects_export() {
+    let dir = Scratch::new("shared-folder");
+    let shared = dir.path("Renders");
+    let quarter = |p: Value| {
+        let mut q = json!({"preset": WAV, "range": "custom", "startSeconds": 0, "endSeconds": 0.25, "wait": true});
+        for (k, v) in p.as_object().unwrap() {
+            q[k] = v.clone();
+        }
+        q
+    };
+    let quick = |s: &mut Session, p: Value| s.execute("export.quick", quarter(p)).map(|r| r["path"].as_str().unwrap().to_string()).unwrap();
+    let project = |setting: &str| {
+        let (mut s, _) = sequences(&["Sequence 01"]);
+        s.path = Some(dir.path("edit.fcproj"));
+        s.execute("prefs.set", json!({"key": "general.defaultOutputFolder", "value": setting})).unwrap();
+        s
+    };
+    let mut a = project(&shared);
+    assert_eq!(quick(&mut a, json!({})), Path::new(&shared).join("Sequence 01.wav").to_string_lossy());
+    // another project, another day: nothing is queued or running
+    let mut b = project(&shared);
+    assert_eq!(name(&quick(&mut b, json!({"endSeconds": 0.5}))), "Sequence 01_2.wav");
+    // a form's own suggestion is not a choice, a path is
+    let shown = Path::new(&shared).join("Sequence 01.wav").to_string_lossy().to_string();
+    let queued = b.execute("export.queue.add", quarter(json!({"path": shown, "uniqueName": true}))).unwrap();
+    assert_eq!(name(queued["items"][0]["path"].as_str().unwrap()), "Sequence 01_3.wav");
+    assert_eq!(std::fs::metadata(&shown).unwrap().len(), 44 + 12_000 * 4, "the first project's file is untouched");
+    assert_eq!(quick(&mut b, json!({"path": shown, "endSeconds": 0.5})), shown);
+    assert_eq!(std::fs::metadata(&shown).unwrap().len(), 44 + 24_000 * 4);
+    // with no folder set
+    let mut c = project("");
+    for _ in 0..2 {
+        assert_eq!(quick(&mut c, json!({})), dir.path("Sequence 01.wav"));
+    }
+}
