@@ -256,6 +256,9 @@ pub fn run(s: &mut Session, p: &Value) -> Result<Value> {
     s.jobs.push(job);
     if bool_p(p, "wait").unwrap_or(false) || cfg!(target_arch = "wasm32") {
         run();
+        if let Some(e) = crate::proxies::failure(s, id) {
+            return Err(EngineError::Other(format!("file.projectManager: {e}")));
+        }
     } else {
         crate::export_tools::spawn_job(s, id, "filmcraft-project-manager", run)?;
     }

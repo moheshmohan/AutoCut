@@ -361,9 +361,9 @@ fn preview_files_are_streamed_not_read_whole() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-fn job_error(s: &Session, v: &Value) -> String {
-    let id = v["job"].as_u64().expect("a job was started");
-    let j = s.jobs.iter().find(|j| j.id == id).unwrap().to_json();
+/// Why the last job failed.
+fn last_job_error(s: &Session) -> String {
+    let j = s.jobs.last().expect("a job was started").to_json();
     assert!(j["finished"].as_bool().unwrap(), "{j}");
     j["result"]["error"].as_str().unwrap_or_else(|| panic!("the job should have failed: {j}")).to_string()
 }
@@ -377,8 +377,8 @@ fn an_audio_segment_too_long_for_a_wav_fails_the_job() {
         Ok(())
     })
     .unwrap();
-    let v = s.execute("sequence.renderAudio", json!({"wait": true})).unwrap();
-    assert!(job_error(&s, &v).contains("too long"));
+    let e = s.execute("sequence.renderAudio", json!({"wait": true})).unwrap_err().to_string();
+    assert!(e.contains("too long") && e.contains(&last_job_error(&s)), "{e}");
     let _ = std::fs::remove_dir_all(s.previews.dir().unwrap());
 }
 
@@ -396,8 +396,9 @@ fn an_unwritable_preview_folder_fails_the_audio_job() {
         let _ = std::fs::remove_dir_all(&dir);
         return;
     }
-    let v = s.execute("sequence.renderAudio", json!({"wait": true})).unwrap();
-    let e = job_error(&s, &v);
+    let waited = s.execute("sequence.renderAudio", json!({"wait": true})).unwrap_err().to_string();
+    let e = last_job_error(&s);
+    assert!(waited.contains(&e), "{waited}");
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(!e.is_empty());
     assert!(!s.previews.audio_segments(&s.project, s.state.active_sequence.unwrap()).iter().any(|g| s.previews.has_audio(&g.hash)));

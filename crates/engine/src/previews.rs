@@ -738,6 +738,9 @@ pub fn render(s: &mut Session, mode: RenderMode, p: &Value) -> Result<Value> {
     let wait = p.get("wait").and_then(Value::as_bool).unwrap_or(false);
     if wait || cfg!(target_arch = "wasm32") {
         run();
+        if let Some(e) = crate::proxies::failure(s, id) {
+            return Err(EngineError::Other(format!("rendering previews failed: {e}")));
+        }
     } else {
         crate::export_tools::spawn_job(s, id, "filmcraft-render-previews", run)?;
     }
@@ -854,6 +857,9 @@ pub fn render_audio(s: &mut Session, p: &Value) -> Result<Value> {
     s.jobs.push(job);
     if p.get("wait").and_then(Value::as_bool).unwrap_or(false) || cfg!(target_arch = "wasm32") {
         run();
+        if let Some(e) = crate::proxies::failure(s, id) {
+            return Err(EngineError::Other(format!("rendering audio previews failed: {e}")));
+        }
     } else {
         crate::export_tools::spawn_job(s, id, "filmcraft-render-audio", run)?;
     }
