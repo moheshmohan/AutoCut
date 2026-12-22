@@ -96,7 +96,7 @@ claude mcp add filmcraft -- filmcraft-cli mcp
 | `ui_drag` | bridge | press–move–release between points or element ids |
 | `ui_key` | bridge | key or shortcut: `Space`, `Cmd+K`, `Shift+Delete` |
 | `ui_type` | bridge | type text into the focused field |
-| `ui_screenshot` | bridge | PNG of the window or one `panel` |
+| `ui_screenshot` | bridge | PNG of the window or one `panel`, shrunk to `max_side` (1600 by default). Beside it, one line of JSON: `picture` and `window` sizes, `scale` and `origin`. What is at (x, y) in the picture is at (`origin[0]` + x·`scale`, `origin[1]` + y·`scale`) for `ui_click` and `ui_drag`; the picture's own coordinates miss |
 | `ui_control` | bridge | call any control-channel method directly (`ui.set`, `ui.scroll`, `ui.timeline.locate`, …) |
 | `showcase_analyze` | both | AutoCut showcase, step 1: find every clip that shows a `subject` (of `items`, filmed `since` a date) with the local vision model; `plan: true` goes on to step 2. A long job (`autocut.analyze` / `autocut.makeShowcase`) |
 | `showcase_plan` | both | step 2: group the analysed clips into entries and write the voice-over, or write it for reviewed `entries` (`include`, `mergePrevious`, labels); returns the plan to review with the user (`autocut.showcasePlan`) |

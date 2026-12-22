@@ -36,12 +36,21 @@ pub enum AutomationError {
     Other(String),
 }
 
+/// The size of a `w` × `h` picture made to fit `max_side` on its longest side (0 = no limit; never larger).
+pub(crate) fn shrunk(w: u32, h: u32, max_side: u32) -> (u32, u32) {
+    if max_side == 0 || w.max(h) <= max_side {
+        return (w, h);
+    }
+    let s = max_side as f32 / w.max(h) as f32;
+    (((w as f32 * s) as u32).max(1), ((h as f32 * s) as u32).max(1))
+}
+
 /// Encode RGBA8 as PNG, downscaled so the longest side is at most `max_side` (0 = no limit).
 pub fn png_rgba(w: u32, h: u32, rgba: Vec<u8>, max_side: u32) -> Result<Vec<u8>, AutomationError> {
     let mut img = image::RgbaImage::from_raw(w, h, rgba).ok_or_else(|| AutomationError::Other("bad image".into()))?;
-    if max_side > 0 && w.max(h) > max_side {
-        let s = max_side as f32 / w.max(h) as f32;
-        img = image::imageops::resize(&img, ((w as f32 * s) as u32).max(1), ((h as f32 * s) as u32).max(1), image::imageops::FilterType::Triangle);
+    let (sw, sh) = shrunk(w, h, max_side);
+    if (sw, sh) != (w, h) {
+        img = image::imageops::resize(&img, sw, sh, image::imageops::FilterType::Triangle);
     }
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| AutomationError::Other(e.to_string()))?;

@@ -33,7 +33,8 @@
 //!   time) and `kind`, the trim a press of the current tool with `modifiers` starts there
 //! - `ui.timeline.locate {clip, edge?}`: screen point of a clip body/edge (for drags)
 //! - `ui.playback {action: play|stop|toggle, speed?}`
-//! - `ui.screenshot {path?, panel?}`: PNG of the window (or one panel)
+//! - `ui.screenshot {path?, panel?}`: PNG of the window (or one panel), in pixels; the reply has the
+//!   `window`'s size and the `rect` of it the PNG shows, in the points `ui.click` takes
 //! - `ui.resize {width, height}` / `ui.focus` / `app.quit`
 //! - `ui.dialog.set {dialog?, field, value | fields}` / `ui.dialog.confirm {dialog?, choice?}` /
 //!   `ui.dialog.cancel {dialog?}`: upstream's dialog methods over the Quick Short, Dub Pack, Clip and
@@ -636,6 +637,7 @@ pub fn inspect(app: &FilmcraftApp, ctx: &egui::Context) -> Value {
 /// Save a screenshot (optionally cropped to a rect in points) as PNG; returns the reply JSON.
 pub fn save_screenshot(ctx: &egui::Context, image: &egui::ColorImage, path: Option<&str>, crop: Option<[f32; 4]>) -> Value {
     let ppp = ctx.pixels_per_point();
+    let window = ctx.content_rect().size();
     let [w, h] = image.size;
     let (x0, y0, cw, ch) = match crop {
         Some([x, y, cw, ch]) => {
@@ -652,10 +654,18 @@ pub fn save_screenshot(ctx: &egui::Context, image: &egui::ColorImage, path: Opti
             rgba.extend_from_slice(&[c.r(), c.g(), c.b(), 255]);
         }
     }
+    // The picture is in pixels, `ui.click` in points: what of the window it shows, in points.
+    let points = |px: usize| if ppp.is_finite() && ppp > 0.0 { px as f32 / ppp } else { px as f32 };
+    let shown = json!({"width": cw, "height": ch, "window": [window.x, window.y], "rect": [points(x0), points(y0), points(cw), points(ch)]});
+    let reply = |key: &str, v: String| {
+        let mut r = shown.clone();
+        r[key] = json!(v);
+        json!({"ok": true, "result": r})
+    };
     if cfg!(target_arch = "wasm32") {
         // No filesystem on the web: the PNG comes back in the reply.
         return match encode_png(&rgba, cw as u32, ch as u32) {
-            Ok(png) => json!({"ok": true, "result": {"pngBase64": base64(&png), "width": cw, "height": ch}}),
+            Ok(png) => reply("pngBase64", base64(&png)),
             Err(e) => json!({"ok": false, "error": e}),
         };
     }
@@ -668,7 +678,7 @@ pub fn save_screenshot(ctx: &egui::Context, image: &egui::ColorImage, path: Opti
     };
     match encode_png(&rgba, cw as u32, ch as u32) {
         Ok(png) => match std::fs::write(&path, png) {
-            Ok(()) => json!({"ok": true, "result": {"path": path, "width": cw, "height": ch}}),
+            Ok(()) => reply("path", path),
             Err(e) => json!({"ok": false, "error": e.to_string()}),
         },
         Err(e) => json!({"ok": false, "error": e}),
@@ -879,5 +889,34 @@ mod base64_tests {
         assert_eq!(super::bounded_repetitions(&json!({"steps": 1}), "steps", 12, 2, super::MAX_DRAG_STEPS).unwrap(), 2);
         assert!(super::bounded_repetitions(&json!({"count": u64::MAX}), "count", 1, 0, super::MAX_CLICK_COUNT).is_err());
         assert!(super::bounded_repetitions(&json!({"steps": "many"}), "steps", 12, 2, super::MAX_DRAG_STEPS).is_err());
+    }
+}
+
+#[cfg(test)]
+mod screenshot_tests {
+    use serde_json::json;
+
+    /// A screenshot is in pixels, `ui.click` in points: the reply says which part of the window the
+    /// picture shows, in points, so a point of it can be clicked.
+    #[test]
+    fn a_screenshot_says_where_it_is_on_the_window() {
+        let ctx = egui::Context::default();
+        ctx.set_pixels_per_point(2.0);
+        let raw = || egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 50.0))), ..Default::default() };
+        for _ in 0..2 {
+            ctx.run_ui(raw(), |_| {}).textures_delta.clear();
+        }
+        assert_eq!(ctx.pixels_per_point(), 2.0);
+        let size = ctx.content_rect().size();
+        let [w, h] = [(size.x * 2.0) as usize, (size.y * 2.0) as usize];
+        let image = egui::ColorImage::new([w, h], vec![egui::Color32::RED; w * h]);
+        let dir = std::env::temp_dir().join(format!("fc-shot-reply-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shot.png").to_string_lossy().into_owned();
+        let whole = super::save_screenshot(&ctx, &image, Some(&path), None);
+        assert_eq!(whole["result"], json!({"path": path, "width": w, "height": h, "window": [size.x, size.y], "rect": [0.0, 0.0, size.x, size.y]}));
+        let panel = super::save_screenshot(&ctx, &image, Some(&path), Some([10.0, 5.0, 20.0, 8.0]));
+        assert_eq!(panel["result"], json!({"path": path, "width": 40, "height": 16, "window": [size.x, size.y], "rect": [10.0, 5.0, 20.0, 8.0]}));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

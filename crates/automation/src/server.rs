@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{AutomationError, BridgeClient, png_rgba};
+use crate::{AutomationError, BridgeClient, png_rgba, shrunk};
 
 /// Maximum parse-error replies waiting for an MCP client to read them.
 const MAX_QUEUED_PARSE_ERRORS: usize = 64;
@@ -3248,7 +3248,7 @@ impl FilmcraftMcp {
                 // Keep seek, screenshot and playhead restoration together across cloned servers.
                 let _turn = self.render_lock.lock().await;
                 let Some(sec) = p.seconds else {
-                    return self.screenshot(&b.clone(), Some("Program".into()), max).await;
+                    return Ok(self.program_monitor(b, max).await);
                 };
                 // The Program monitor shows the playhead's frame, so the live playhead has to move
                 // for the screenshot; put it (and the selection, which may follow it) back after,
@@ -3260,7 +3260,7 @@ impl FilmcraftMcp {
                 if let Err(e) = self.run("playhead.set", json!({"seconds": sec})).await {
                     return Ok(fail(e));
                 }
-                let shot = self.screenshot(&b.clone(), Some("Program".into()), max).await;
+                let shot = self.program_monitor(b, max).await;
                 if let Some(t) = before.get("playhead").and_then(Value::as_i64) {
                     let _ = self.run("playhead.set", json!({"time": t})).await;
                 }
@@ -3271,7 +3271,7 @@ impl FilmcraftMcp {
                 {
                     let _ = self.run("timeline.select", json!({"clips": sel})).await;
                 }
-                shot
+                Ok(shot)
             }
         }
     }
@@ -3341,12 +3341,19 @@ impl FilmcraftMcp {
 
     #[tool(
         title = "Live app: screenshot",
-        description = "Live app: screenshot of the window or one panel (PNG).",
+        description = "Live app: screenshot of the window or one panel (PNG), shrunk to `max_side` (1600). A picture is rarely the window's own size, so its coordinates are not ui_click's: beside the image comes a line of JSON with the `picture` and `window` sizes, the `scale` and the `origin`; what is at (x, y) in the picture is at (origin[0] + x * scale, origin[1] + y * scale) for ui_click and ui_drag. Clicking by id (`ui_elements`) needs no coordinates.",
         annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     async fn ui_screenshot(&self, Parameters(p): Parameters<ShotParams>) -> Result<CallToolResult, McpError> {
         match self.bridge_client() {
-            Some(b) => self.screenshot(&b, p.panel, p.max_side.unwrap_or(1600)).await,
+            Some(b) => Ok(match self.screenshot(&b, p.panel, p.max_side.unwrap_or(1600)).await {
+                Ok(shot) => {
+                    // an app from before the reply said where the picture is on the window
+                    let window = if shot.reply.get("rect").is_none() { b.call("ui.inspect", json!({})).await.unwrap_or_default() } else { Value::Null };
+                    png_result(&shot.png, &shot.note(&window))
+                }
+                Err(e) => fail(e),
+            }),
             None => Ok(fail("ui_screenshot needs bridge mode")),
         }
     }
@@ -3361,36 +3368,86 @@ impl FilmcraftMcp {
     }
 }
 
-impl FilmcraftMcp {
-    async fn screenshot(&self, b: &BridgeClient, panel: Option<String>, max: u32) -> Result<CallToolResult, McpError> {
-        // The desktop bridge needs a pathname, so use a freshly-created,
-        // owner-only directory rather than exposing image bytes at a
-        // predictable shared-temp filename.
-        let dir = match tempfile::tempdir() {
-            Ok(dir) => dir,
-            Err(e) => return Ok(fail(format!("screenshot: {e}"))),
-        };
-        let path = dir.path().join("screenshot.png");
-        if let Err(e) = b.call("ui.screenshot", json!({"path": path.to_string_lossy(), "panel": panel})).await {
-            return Ok(fail(e));
+/// A picture of the live app's window, or of a part of it.
+struct Shot {
+    png: Vec<u8>,
+    /// Its size, and the size the app took it at (more, when it was shrunk).
+    size: (u32, u32),
+    taken: (u32, u32),
+    /// What `ui.screenshot` answered.
+    reply: Value,
+}
+
+impl Shot {
+    /// The text beside the picture: its size, the window's, and how to get from a point of it to
+    /// the coordinates `ui_click` takes. `window` is `ui.inspect`, for a `reply` without a `rect`.
+    fn note(&self, window: &Value) -> String {
+        const WHAT: &str = "screenshot of the live FilmCraft window";
+        let (w, h) = self.size;
+        if w == 0 || h == 0 {
+            return WHAT.to_string();
         }
-        let bytes = match tokio::fs::read(&path).await {
-            Ok(b) => b,
-            Err(e) => return Ok(fail(format!("screenshot: {e}"))),
+        let Some((size, rect)) = self.on_window(window) else {
+            return format!("{WHAT}\n{}", json!({"picture": [w, h], "taken": [self.taken.0, self.taken.1]}));
         };
-        let bytes = match image::load_from_memory(&bytes) {
-            Ok(img) => {
-                let rgba = img.to_rgba8();
-                let (w, h) = rgba.dimensions();
-                png_rgba(w, h, rgba.into_raw(), max).unwrap_or(bytes)
-            }
-            Err(_) => bytes,
-        };
-        Ok(png_result(&bytes, "screenshot of the live FilmCraft window"))
+        // the longer side: a shrunk picture's sides are whole pixels, and the shorter is further off
+        let scale = if w >= h { rect[2] / f64::from(w) } else { rect[3] / f64::from(h) };
+        let round = |v: f64| (v * 1e4).round() / 1e4;
+        format!(
+            "{WHAT}\n{}\nWhat is at (x, y) in this picture is at ({x} + x * {s}, {y} + y * {s}) for ui_click and ui_drag.",
+            json!({"picture": [w, h], "window": size.map(round), "scale": round(scale), "origin": [round(rect[0]), round(rect[1])]}),
+            x = round(rect[0]),
+            y = round(rect[1]),
+            s = round(scale),
+        )
+    }
+
+    /// The window's size and the rect of it the picture shows, in points. An app that does not say
+    /// is asked for its window ([`Self::note`]), which places a picture of the whole of it.
+    fn on_window(&self, window: &Value) -> Option<([f64; 2], [f64; 4])> {
+        fn numbers<const N: usize>(v: Option<&Value>) -> Option<[f64; N]> {
+            let list: Vec<f64> = v?.as_array()?.iter().filter_map(Value::as_f64).filter(|f| f.is_finite()).collect();
+            list.try_into().ok()
+        }
+        if let (Some(size), Some(rect)) = (numbers::<2>(self.reply.get("window")), numbers::<4>(self.reply.get("rect"))) {
+            return Some((size, rect));
+        }
+        let size = numbers::<2>(window.get("window"))?;
+        let ppp = window.get("pixelsPerPoint").and_then(Value::as_f64).filter(|p| p.is_finite() && *p > 0.0)?;
+        let whole = |taken: u32, points: f64| (f64::from(taken) - points * ppp).abs() < 2.0;
+        (whole(self.taken.0, size[0]) && whole(self.taken.1, size[1])).then_some((size, [0.0, 0.0, size[0], size[1]]))
     }
 }
 
 impl FilmcraftMcp {
+    async fn screenshot(&self, b: &BridgeClient, panel: Option<String>, max: u32) -> Result<Shot, String> {
+        // The desktop bridge needs a pathname, so use a freshly-created,
+        // owner-only directory rather than exposing image bytes at a
+        // predictable shared-temp filename.
+        let dir = tempfile::tempdir().map_err(|e| format!("screenshot: {e}"))?;
+        let path = dir.path().join("screenshot.png");
+        let reply = b.call("ui.screenshot", json!({"path": path.to_string_lossy(), "panel": panel})).await.map_err(|e| e.to_string())?;
+        let png = tokio::fs::read(&path).await.map_err(|e| format!("screenshot: {e}"))?;
+        // (a picture that can't be read here goes on as it is, of unknown size)
+        let Ok(img) = image::load_from_memory(&png) else { return Ok(Shot { png, size: (0, 0), taken: (0, 0), reply }) };
+        let rgba = img.to_rgba8();
+        let taken = rgba.dimensions();
+        Ok(match png_rgba(taken.0, taken.1, rgba.into_raw(), max) {
+            Ok(small) => Shot { size: shrunk(taken.0, taken.1, max), png: small, taken, reply },
+            Err(_) => Shot { size: taken, png, taken, reply },
+        })
+    }
+}
+
+impl FilmcraftMcp {
+    /// The live Program monitor as a picture.
+    async fn program_monitor(&self, b: &BridgeClient, max: u32) -> CallToolResult {
+        match self.screenshot(b, Some("Program".into()), max).await {
+            Ok(shot) => png_result(&shot.png, "screenshot of the live FilmCraft window"),
+            Err(e) => fail(e),
+        }
+    }
+
     /// The first argument `tool` doesn't take, as a message naming the ones it does.
     fn unknown_arg(&self, tool: &str, args: Option<&rmcp::model::JsonObject>) -> Option<String> {
         let def = self.tool_router.get(tool)?;
@@ -4627,6 +4684,93 @@ mod upstream_bridge_tests {
             assert_eq!(px[0], want, "frame at {want} s came from another call's playhead");
         }
         assert_eq!(playhead.load(std::sync::atomic::Ordering::SeqCst), 200, "the playhead must end where it started");
+    }
+}
+
+#[cfg(test)]
+mod screenshot_tests {
+    use super::*;
+
+    /// A live app whose window is 2000 x 1250 points at two pixels a point. `new` ones say what of
+    /// it a picture shows; the Timeline panel is 1000 x 400 points at (500, 800).
+    async fn app(new: bool) -> FilmcraftMcp {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let (r, mut w) = s.into_split();
+                    let mut lines = tokio::io::BufReader::new(r).lines();
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let req: Value = serde_json::from_str(&line).unwrap();
+                        let result = match req["method"].as_str().unwrap_or_default() {
+                            "ui.screenshot" => {
+                                let path = req["params"]["path"].as_str().unwrap();
+                                let rect = if req["params"]["panel"] == "Timeline" { [500, 800, 1000, 400] } else { [0, 0, 2000, 1250] };
+                                let (pw, ph) = (rect[2] as u32 * 2, rect[3] as u32 * 2);
+                                image::RgbaImage::from_pixel(pw, ph, image::Rgba([9, 9, 9, 255])).save(path).unwrap();
+                                let mut reply = json!({"path": path, "width": pw, "height": ph});
+                                if new {
+                                    reply["window"] = json!([2000.0, 1250.0]);
+                                    reply["rect"] = json!(rect);
+                                }
+                                reply
+                            }
+                            "ui.inspect" => json!({"window": [2000.0, 1250.0], "pixelsPerPoint": 2.0}),
+                            _ => json!({"authenticated": true}),
+                        };
+                        let line = format!("{}\n", json!({"id": req["id"], "ok": true, "result": result}));
+                        w.write_all(line.as_bytes()).await.unwrap();
+                    }
+                });
+            }
+        });
+        FilmcraftMcp::bridge(&addr).unwrap()
+    }
+
+    /// The picture's real size, the JSON beside it and the sentence after that.
+    async fn shot(m: &FilmcraftMcp, panel: Option<&str>, max_side: Option<u32>) -> ((u32, u32), Value, String) {
+        use base64::Engine as _;
+        let r = m.ui_screenshot(Parameters(ShotParams { panel: panel.map(str::to_string), max_side })).await.unwrap();
+        let v = serde_json::to_value(r).unwrap();
+        assert_ne!(v["isError"], true, "{v}");
+        let png = base64::engine::general_purpose::STANDARD.decode(v["content"][0]["data"].as_str().unwrap()).unwrap();
+        let mut text = v["content"][1]["text"].as_str().unwrap().lines().skip(1).map(str::to_string);
+        let json = serde_json::from_str(&text.next().unwrap()).unwrap();
+        (image::load_from_memory(&png).unwrap().to_rgba8().dimensions(), json, text.next().unwrap_or_default())
+    }
+
+    /// The picture is shrunk (4000 pixels to 1600) and the clicks are in points, so an agent that
+    /// clicks at the picture's own coordinates misses: the answer says how to get from one to the other.
+    #[tokio::test]
+    async fn a_screenshot_says_how_to_click_what_it_shows() {
+        let m = app(true).await;
+        let (size, json, say) = shot(&m, None, None).await;
+        assert_eq!(size, (1600, 1000));
+        assert_eq!(json, json!({"picture": [1600, 1000], "window": [2000.0, 1250.0], "scale": 1.25, "origin": [0.0, 0.0]}));
+        assert!(say.contains("(0 + x * 1.25, 0 + y * 1.25)") && say.contains("ui_click"), "{say}");
+        // a panel's picture starts where the panel does
+        let (size, json, say) = shot(&m, Some("Timeline"), Some(500)).await;
+        assert_eq!(size, (500, 200));
+        assert_eq!(json, json!({"picture": [500, 200], "window": [2000.0, 1250.0], "scale": 2.0, "origin": [500.0, 800.0]}));
+        assert!(say.contains("(500 + x * 2, 800 + y * 2)"), "{say}");
+        // not shrunk: still two pixels a point
+        let (size, json, _) = shot(&m, None, Some(0)).await;
+        assert_eq!((size, &json["scale"]), ((4000, 2500), &json!(0.5)));
+        let description = m.tool_router.get("ui_screenshot").and_then(|t| t.description.clone()).unwrap_or_default();
+        assert!(description.contains("`scale`") && description.contains("ui_click"), "{description}");
+    }
+
+    /// An app that predates the reply's `rect`: its window places a picture of the whole of it, and
+    /// nothing is claimed about a panel's.
+    #[tokio::test]
+    async fn an_older_apps_window_is_asked_for() {
+        let m = app(false).await;
+        let (_, json, _) = shot(&m, None, None).await;
+        assert_eq!(json, json!({"picture": [1600, 1000], "window": [2000.0, 1250.0], "scale": 1.25, "origin": [0.0, 0.0]}));
+        let (_, json, say) = shot(&m, Some("Timeline"), Some(500)).await;
+        assert_eq!((json, say.as_str()), (json!({"picture": [500, 200], "taken": [2000, 800]}), ""));
     }
 }
 
