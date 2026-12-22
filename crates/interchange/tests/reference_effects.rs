@@ -179,6 +179,56 @@ fn dynamics_held_level_survives_xml_and_files_without_it_keep_the_earlier_detect
     }
 }
 
+/// The review of #6463 (upstream FilmCraft 051c32444), for every effect whose starting values moved
+/// and for both XML formats. A file that leaves values out (AutoCut's FCPXML had no on/off switches
+/// once; a saved project's missing field is not written) reads with the values the effect had
+/// then: a Dynamics without switches has its compressor on, and a Notch Filter its notches off.
+#[test]
+fn values_an_xml_file_leaves_out_read_as_they_did_when_it_was_written() {
+    // (effect, values left out, what they read as)
+    let earlier: &[(&str, &[(&str, ParamValue)])] = &[
+        (
+            "dynamics_rack",
+            &[
+                ("gate_on", ParamValue::Bool(false)),
+                ("gate_threshold", ParamValue::Float(-50.0)),
+                ("gate_attack", ParamValue::Float(2.0)),
+                ("gate_hold", ParamValue::Float(50.0)),
+                ("comp_on", ParamValue::Bool(true)),
+                ("comp_ratio", ParamValue::Float(2.0)),
+                ("comp_attack", ParamValue::Float(10.0)),
+                ("comp_release", ParamValue::Float(100.0)),
+                ("exp_threshold", ParamValue::Float(-60.0)),
+                ("exp_ratio", ParamValue::Float(2.0)),
+            ],
+        ),
+        ("deesser", &[("frequency", ParamValue::Float(6000.0)), ("threshold", ParamValue::Float(-12.0))]),
+        ("notch", &[("n1_on", ParamValue::Bool(false)), ("n2_freq", ParamValue::Float(120.0)), ("n6_gain", ParamValue::Float(-30.0))]),
+        ("scientific_filter", &[("order", ParamValue::Float(6.0)), ("cutoff", ParamValue::Float(1000.0)), ("gain", ParamValue::Float(0.0))]),
+        ("chorus_flanger", &[("speed", ParamValue::Float(0.8)), ("transience", ParamValue::Float(0.0))]),
+        ("flanger", &[("sinusoidal", ParamValue::Bool(true)), ("rate", ParamValue::Float(0.5)), ("mix", ParamValue::Float(50.0))]),
+        ("phaser", &[("stages", ParamValue::Float(4.0)), ("upper_freq", ParamValue::Float(2500.0))]),
+    ];
+    // an instance as an old project holds it (no hidden flag), without those values and without any;
+    // FCP7 XML only the second, as its reader falls back on labels, which Dynamics' sections share
+    for (format, bare) in [(Format::Fcpxml, false), (Format::Fcpxml, true), (Format::Fcp7Xml, true)] {
+        for (effect, values) in earlier {
+            let def = filmcraft_project::find_effect(effect).unwrap();
+            let mut old = def.instance();
+            old.params.retain(|k, _| !bare && def.param(k).is_some() && values.iter().all(|(id, _)| id != k));
+            let (mut p, s) = project();
+            let a1 = p.sequence(s).unwrap().audio_tracks[0].items[0].id;
+            p.sequence_mut(s).unwrap().find_item_mut(a1).unwrap().1.effects.push(old);
+            let (imp, text, _) = roundtrip(&p, s, format, &ExportOptions::default());
+            let after = effects_of(&imp.project, only_seq(&imp), TrackKind::Audio, effect);
+            assert_eq!(after.len(), 1, "{effect} {format:?}: {text}");
+            for (id, v) in *values {
+                assert_eq!(after[0].param(id).map(|p| &p.value), Some(v), "{effect}.{id} {format:?}: {text}");
+            }
+        }
+    }
+}
+
 /// A Lens Distortion through FCP7 XML and FCPXML (upstream FilmCraft 6c9c19c1f to 7b9453faa,
 /// #6510). A new one comes back with its Fill Alpha and Fill Color (AutoCut's FCPXML keeps static
 /// values of every type). A saved one (no flag, no Fill fields) is written with Fill Alpha off, as

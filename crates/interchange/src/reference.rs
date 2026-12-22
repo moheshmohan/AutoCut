@@ -36,12 +36,27 @@ pub(crate) fn carried_flag(effect: &str) -> Option<&'static str> {
     }
 }
 
+/// The audio effects whose starting values moved (#6402, #6411, #6500) after files that leave
+/// values out were written: AutoCut's FCPXML had no on/off switches once, a project saved without a
+/// field is written without it, and other applications write what they like.
+const MOVED_DEFAULTS: &[&str] = &["dynamics_rack", "deesser", "notch", "scientific_filter", "chorus_flanger", "flanger", "phaser"];
+
 /// The instance an effect read from FCP7 XML or FCPXML starts from, before the file's own values go
-/// in: a new one, without its [`carried_flag`] unless the file has it (`flag_in_file`).
+/// in: a new one, without its [`carried_flag`] unless the file has it (`flag_in_file`). For the
+/// effects [`MOVED_DEFAULTS`] names, a value the file leaves out is the one a saved instance without
+/// it has ([`EffectInstance::missing_value`]), so the file sounds as it did, not as a new effect.
 pub(crate) fn as_read(d: &EffectDef, flag_in_file: bool) -> EffectInstance {
     let mut inst = d.instance();
     if !flag_in_file && let Some(flag) = carried_flag(d.id) {
         inst.params.remove(flag);
+    }
+    if MOVED_DEFAULTS.contains(&d.id) {
+        for pd in &d.params {
+            let v = inst.missing_value(pd).clone();
+            if let Some(p) = inst.params.get_mut(pd.id) {
+                p.value = v;
+            }
+        }
     }
     inst
 }
