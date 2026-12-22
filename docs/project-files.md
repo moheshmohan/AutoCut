@@ -214,8 +214,9 @@ is there now, **nothing is saved**, the project keeps its unsaved changes, and:
   another project, Overwrite and Save a Copy go on with that and Cancel stops it;
 - commands (`engine.execute`, `command_run`, scripts) get an error starting with `projectFileChanged:`.
   `overwrite: true` saves anyway, `file.saveCopy` or `file.saveAs` with another path keeps both;
-- `filmcraft-cli --save` (and `--save-as` naming the same file) reports that error and exits 1;
-  `--overwrite` saves anyway;
+- `filmcraft-cli --save` (and `--save-as` naming the same file) reports that error, writes what the run
+  made to `<name> (not saved).fcproj` beside the project (never over an earlier copy) and exits 1;
+  `--overwrite` saves anyway. Over the bridge the app keeps the changes, and no copy is made;
 - Auto Save's "also saves the current project" leaves the file alone and says so once. Its copies in the
   `Auto-Save` folder and the recovery journal go on as before.
 

@@ -358,9 +358,9 @@ filmcraft-cli --bridge 127.0.0.1:9877 feedback   # the running app's, with its p
 strings; dotted keys nest (`color.r=1`). `run` prints one JSON line per command
 (`{"line","id","ok","result"|"error"}`) and stops at the first failure unless `--keep-going`.
 `--save` writes back to `--project`; `--save-as path` writes elsewhere. If another session (the
-desktop app, say) saved the project after this run opened it, `--save` writes nothing and reports
-`projectFileChanged: …` with exit 1; run it again to edit what is there now, or add `--overwrite` to
-replace it ([project-files.md](project-files.md#when-the-file-changed-on-disk)). A run that stops at a failed
+desktop app, say) saved the project after this run opened it, `--save` leaves the file alone and reports
+`projectFileChanged: …` with exit 1. What this run made is kept beside it in `<name> (not saved).fcproj`,
+which the message names; run it again to edit what is there now, or add `--overwrite` to replace it ([project-files.md](project-files.md#when-the-file-changed-on-disk)). A run that stops at a failed
 line skips that save, so the lines that passed aren't saved either; it says so on stderr and exits 1.
 With `--keep-going`, the lines that pass are saved and the exit status is still 1. Every line is read
 before any runs, so a malformed line is a usage error (exit 2) with nothing run. `export --queue`

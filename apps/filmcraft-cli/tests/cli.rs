@@ -449,7 +449,8 @@ fn parallel_saves_keep_every_edit() {
 }
 
 /// `--save` over a project that another session (the app, say) saved while this run had it open
-/// writes nothing and says why; `--overwrite` replaces it.
+/// leaves that file alone and says why, and keeps the run's edits in a copy beside it (another one
+/// each time); `--overwrite` replaces it.
 #[test]
 fn a_save_over_a_changed_project_needs_overwrite() {
     use std::io::{BufRead, Read};
@@ -478,9 +479,22 @@ fn a_save_over_a_changed_project_needs_overwrite() {
     let (code, err) = run(&[]);
     assert_eq!(code, Some(1), "{err}");
     assert!(err.contains("projectFileChanged") && err.contains("--overwrite"), "{err}");
-    assert_eq!(std::fs::read(&proj).unwrap(), theirs, "nothing was written");
+    assert_eq!(std::fs::read(&proj).unwrap(), theirs, "the project was written");
+    let copies = || {
+        let mut c: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains("(not saved)")).collect();
+        c.sort_by_key(|p| p.as_os_str().len());
+        c
+    };
+    let kept = copies();
+    assert!(kept.len() == 1 && err.contains(&*kept[0].to_string_lossy()), "{kept:?}: {err}");
+    let tree = json_out(&cli(&["--project", kept[0].to_str().unwrap(), "inspect", "project"])).to_string();
+    assert!(tree.contains("\"ours-2999\"") && !tree.contains("\"theirs\""), "the copy holds this run's edits");
+    let first = std::fs::read(&kept[0]).unwrap();
+    assert_eq!(run(&[]).0, Some(1));
+    assert!(copies().len() == 2 && std::fs::read(&kept[0]).unwrap() == first, "an earlier copy was replaced");
     let (code, err) = run(&["--overwrite"]);
     assert_eq!(code, Some(0), "{err}");
+    assert_eq!(copies().len(), 2, "a save that worked needs no copy");
     let tree = json_out(&cli(&["--project", &proj, "inspect", "project"])).to_string();
     assert!(tree.contains("\"ours-2999\"") && !tree.contains("\"theirs\""));
     let _ = std::fs::remove_dir_all(&dir);

@@ -992,6 +992,7 @@ OPTIONS
   --save-as <p.fcproj>          save the project to this path when done
   --overwrite                   save even if another program (the app, say) changed the project
                                 file since this run opened it; without it that save is refused
+                                and the run's version kept beside it, as `<name> (not saved)`
   --bridge <127.0.0.1:PORT>     send commands to the running app (`filmcraft --control PORT`); its
                                 token is FILMCRAFT_CONTROL_TOKEN, else the one the app wrote for PORT
   --data-dir <dir>              FilmCraft data directory for user export presets (headless;
@@ -1178,7 +1179,32 @@ impl Backend {
             None
         };
         if let Some(Err(e)) = r {
-            fail(format!("saving: {e}"));
+            match self.keep_edits(a, &e).await {
+                Some(copy) => fail(format!("saving: {e}\nThis run's version is kept in {copy}")),
+                None => fail(format!("saving: {e}")),
+            }
+        }
+    }
+
+    /// A save refused because the project file changed meanwhile leaves this run's edits nowhere:
+    /// the process ends, and its session with it. They are written beside the project instead,
+    /// under a name of their own (nothing is replaced); the copy's path. (Over the bridge the app
+    /// still has them.)
+    async fn keep_edits(&mut self, a: &Args, refusal: &str) -> Option<String> {
+        if !matches!(self, Backend::Local(_)) || !refusal.contains(filmcraft_engine::PROJECT_FILE_CHANGED) {
+            return None;
+        }
+        let project = filmcraft_engine::export_tools::expand_home(a.opt("--save-as").or_else(|| a.opt("--project"))?);
+        let project = std::path::Path::new(&project);
+        let dir = project.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let copy = filmcraft_engine::proxies::unique_path(dir, &project.file_stem()?.to_string_lossy(), " (not saved)", "fcproj", &[]);
+        let copy = copy.to_string_lossy().into_owned();
+        match self.exec("file.saveCopy", json!({"path": copy})).await {
+            Ok(_) => Some(copy),
+            Err(e) => {
+                diag(format_args!("filmcraft-cli: this run's version could not be kept in {copy}: {e}"));
+                None
+            }
         }
     }
 }
