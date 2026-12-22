@@ -93,9 +93,13 @@ a sudden change; an equirectangular 360° file may be an edit and is looked at l
 - **Lens model**: equidistant fisheye, 97.5° from the axis to the image circle's edge (measured
   on X5 footage: where the two lenses' pictures agree best), image circles from the calibration;
   `media.align360` refines the angle and the lenses' relative turn per clip.
-  **The camera's factory calibration is there to switch to** (`media.vrProperties` ▸ `lensModel:
-  "factory"`; new imports are `"equidistant"` until the calibration is shown to match real pictures
-  better). It is a fuller model of each lens (field 54 of the metadata, the unified or MEI model:
+  **The camera's factory calibration can be switched to, but it stitches worse** (`media.vrProperties`
+  ▸ `lensModel: "factory"`; new imports are `"equidistant"`). Measured on 19 X5 recordings of one
+  camera, each aligned by `media.align360` over 9 frames with either model: the seam was worse with the
+  calibration in all 19 (the median `seamAfter` went from 0.012 to 0.021, `mismatchAfter` from 0.48 to
+  0.80). It puts the edge of the image circle about 2.5° further out than the pictures do, so something
+  in how it is read here is still not understood; the switch is for finding out, not for editing. It is
+  a fuller model of each lens (field 54 of the metadata, the unified or MEI model:
   `insta360::parse_factory_lens`). Its lenses are in the order of the `offset` calibration, checked
   on X5 recordings (same centres and angles): the first is our left half, the recording's first
   video track, the lens that looks back. (Upstream calls that one the front; it is only another
