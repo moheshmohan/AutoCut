@@ -1278,10 +1278,15 @@ fn esds_object_type(raw: &[u8]) -> Option<u8> {
     raw.get(p).copied()
 }
 
-/// Uncompressed QuickTime / MP4 video (`raw ` 24-bit RGB, `2vuy`, `v210`, #2340).
+/// The layout of an uncompressed QuickTime / MP4 sample entry, `None` for any other codec.
+pub(crate) fn raw_mov_format(e: &SampleEntry) -> Option<RawFormat> {
+    RawFormat::from_mov(e.format.0, e.video.as_ref()?.depth)
+}
+
+/// Uncompressed QuickTime / MP4 video (`raw ` 24-bit RGB or 32-bit ARGB, `2vuy`, `v210`, #2340).
 pub fn raw_factory(e: &SampleEntry) -> Option<Result<Box<dyn VideoDecoder>>> {
     let v = e.video.as_ref()?;
-    let format = RawFormat::from_mov(e.format.0, v.depth)?;
+    let format = raw_mov_format(e)?;
     Some(RawVideoDecoder::new(format, u32::from(v.width), u32::from(v.height), false).map(|d| Box::new(d) as Box<dyn VideoDecoder>))
 }
 
@@ -1362,6 +1367,9 @@ pub enum RawFormat {
     /// 24-bit R, G, B; rows padded to an even byte count (QuickTime `raw ` at depth 24). The last
     /// row's pad byte may be missing.
     Rgb24,
+    /// 32-bit A, R, G, B, the alpha straight (QuickTime `raw ` at depth 32): the one layout here
+    /// that keeps an alpha channel.
+    Argb32,
     /// 10-bit 4:2:2 Y'CbCr, six pixels in four little-endian words, rows padded to 128 bytes
     /// (QuickTime `v210`); shown at 8 bits.
     V210,
@@ -1398,18 +1406,26 @@ impl RawFormat {
         (bit_count == 32 && (r, g, b) == (0x00ff_0000, 0x0000_ff00, 0x0000_00ff)).then_some(RawFormat::Bgrx32)
     }
 
-    /// The layout of a QuickTime / MP4 video sample entry (`raw ` RGB at depth 24, `2vuy`, `v210`).
+    /// The layout of a QuickTime / MP4 video sample entry (`raw ` RGB at depth 24 or
+    /// ARGB at depth 32, `2vuy`, `v210`).
     pub fn from_mov(fourcc: [u8; 4], depth: u16) -> Option<RawFormat> {
         match (&fourcc, depth) {
             (b"raw ", 24) => Some(RawFormat::Rgb24),
+            (b"raw ", 32) => Some(RawFormat::Argb32),
             (b"2vuy", _) => Some(RawFormat::Uyvy),
             (b"v210", _) => Some(RawFormat::V210),
             _ => None,
         }
     }
 
+    /// Whether the pictures carry an alpha channel (AVI's 32-bit RGB has a spare byte, not alpha).
+    pub fn has_alpha(self) -> bool {
+        self == RawFormat::Argb32
+    }
+
     pub fn label(self) -> &'static str {
         match self {
+            RawFormat::Argb32 => "Uncompressed ARGB 32-bit",
             RawFormat::Bgr24 | RawFormat::Rgb24 => "Uncompressed RGB 24-bit",
             RawFormat::Bgrx32 => "Uncompressed RGB 32-bit",
             RawFormat::Yuy2 | RawFormat::Uyvy => "Uncompressed YUV 4:2:2",
@@ -1588,6 +1604,21 @@ mod raw_format_tests {
         Ok(())
     }
 
+    /// QuickTime `raw ` at depth 32 is A, R, G, B: the alpha is kept as it is, and rows need no
+    /// padding at any width. A short frame is an error.
+    #[test]
+    fn quicktime_argb32_keeps_its_alpha() -> Result<()> {
+        assert_eq!(RawFormat::from_mov(*b"raw ", 32), Some(RawFormat::Argb32));
+        assert_eq!(RawFormat::from_mov(*b"raw ", 16), None);
+        let s = [0, 1, 2, 3, 128, 4, 5, 6, 255, 7, 8, 9];
+        let want = [1, 2, 3, 0, 4, 5, 6, 128, 7, 8, 9, 255];
+        assert_eq!(rgba(RawFormat::Argb32, 3, 1, &s)?, want);
+        assert_eq!(rgba(RawFormat::Argb32, 1, 3, &s)?, want);
+        assert!(rgba(RawFormat::Argb32, 3, 1, &s[..11]).is_err(), "a short frame");
+        assert!(RawFormat::Argb32.has_alpha() && !RawFormat::Bgrx32.has_alpha());
+        Ok(())
+    }
+
     #[test]
     fn bitfields_need_their_masks() {
         assert_eq!(RawFormat::from_avi(3u32.to_le_bytes(), 32), None);
@@ -1662,6 +1693,11 @@ impl RawVideoDecoder {
                         rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
                     }
                 }
+                VideoFrame::rgba8(self.width, self.height, rgba)
+            }
+            RawFormat::Argb32 => {
+                let px = s.get(..w * h * 4).ok_or_else(short)?;
+                let rgba = px.as_chunks::<4>().0.iter().flat_map(|&[a, r, g, b]| [r, g, b, a]).collect();
                 VideoFrame::rgba8(self.width, self.height, rgba)
             }
             RawFormat::V210 => {

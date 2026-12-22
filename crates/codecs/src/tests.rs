@@ -340,6 +340,29 @@ fn quicktime_rgb24_with_an_odd_width_matches_its_source() {
     }
 }
 
+/// QuickTime `raw ` at depth 32 (A, R, G, B), as ffmpeg writes it, with an alpha that changes across
+/// the picture and over time and an odd width: every frame equals the source picture exactly, colour
+/// under transparent pixels included, and the clip says it has alpha.
+#[test]
+fn quicktime_argb32_matches_its_source() {
+    let source = ["-f", "lavfi", "-i", "testsrc=s=63x35:r=24:d=0.25,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='mod(X*4+Y*3+N*9\\,256)'"];
+    let args: Vec<&str> = source.iter().copied().chain(["-c:v", "rawvideo", "-pix_fmt", "argb", "-an"]).collect();
+    let Some(path) = fixture_path("raw_argb32_odd.mov", &args) else { return };
+    let args: Vec<&str> = source.iter().copied().chain(["-f", "rawvideo", "-pix_fmt", "rgba"]).collect();
+    let Some(reference) = fixture("raw_argb32_odd.source.rgba", &args) else { return };
+    let bytes: std::sync::Arc<[u8]> = std::fs::read(&path).unwrap().into();
+    let src = crate::open_bytes("raw_argb32_odd.mov", bytes).unwrap();
+    assert!(src.info().video.as_ref().is_some_and(|v| v.has_alpha && v.codec.starts_with("Uncompressed")), "{:?}", src.info().video);
+    let rate = src.info().frame_rate();
+    let frame = 63 * 35 * 4;
+    assert_eq!(reference.len(), 6 * frame);
+    for k in 0..6 {
+        let f = src.video_frame(FrameRequest::full(rate.tick_of(k as i64))).unwrap();
+        let filmcraft_frame::PixelData::Rgba8(got) = &f.data else { panic!("frame {k}: {}", f.format_label()) };
+        assert!(got.as_slice() == &reference[k * frame..(k + 1) * frame], "frame {k} differs from the source picture");
+    }
+}
+
 #[test]
 fn matroska_prores_pcm() {
     check_mkv("blue_prores_pcm.mkv", &["-c:v", "prores_ks", "-profile:v", "2"], &["-c:a", "pcm_s16le"]);
