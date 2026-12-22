@@ -197,23 +197,36 @@ fn clip_edges(q: &Sequence, clips: &[ClipId]) -> Vec<(TrackKind, ClipId, &'stati
 
 /// Apply a transition at each (track kind, clip, edge) with `settings`, as one undo step `label`.
 fn apply_at_edges(s: &mut Session, edges: Vec<(TrackKind, ClipId, &'static str)>, settings: &Value, label: &str) -> Result<Value> {
-    let n0 = s.history.undo.len();
-    let mut ids = Vec::new();
+    // Every edge is planned against the sequence as it is, then all are committed in one
+    // `edit_sequence`: one copy of the project for a large selection, not one per edge (upstream
+    // #4825). A failed edge is skipped and does not roll back the others; an error is returned
+    // only when no transition could be applied.
+    let nothing =
+        |errors: Vec<String>| EngineError::Other(errors.into_iter().next().unwrap_or_else(|| "no transition could be applied to the selection".into()));
+    let mut planned = Vec::new();
     let mut errors = Vec::new();
     for (kind, clip, edge) in edges {
-        let cmd = if kind == TrackKind::Video { "sequence.applyVideoTransition" } else { "sequence.applyAudioTransition" };
         let mut args = settings.as_object().cloned().unwrap_or_default();
         args.insert("clip".into(), json!(clip.0));
         args.insert("edge".into(), json!(edge));
-        match s.execute(cmd, Value::Object(args)) {
-            Ok(r) => ids.push(r["transition"].clone()),
+        match crate::commands::preview_transition(s, &Value::Object(args), kind) {
+            Ok(plan) => planned.push(plan),
             Err(e) => errors.push(e.to_string()),
         }
     }
-    crate::clip_ops::collapse_history(s, n0, label);
-    if ids.is_empty() {
-        return Err(EngineError::Other(errors.into_iter().next().unwrap_or_else(|| "no transition could be applied to the selection".into())));
+    if planned.is_empty() {
+        return Err(nothing(errors));
     }
+    let ids = s.edit_sequence(label, |q, ctx, _| {
+        let mut ids = Vec::new();
+        for (track, tr) in planned {
+            match edit::add_transition(q, track, tr, ctx) {
+                Ok(id) => ids.push(json!(id.0)),
+                Err(e) => errors.push(e.to_string()),
+            }
+        }
+        if ids.is_empty() { Err(nothing(errors)) } else { Ok(ids) }
+    })?;
     Ok(json!({"transitions": ids}))
 }
 

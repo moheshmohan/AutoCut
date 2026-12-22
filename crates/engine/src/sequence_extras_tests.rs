@@ -140,6 +140,50 @@ fn apply_video_transition_goes_to_the_selection_not_the_playhead() {
     assert!(q.audio_tracks[0].transitions.len() > before_a);
 }
 
+/// Upstream #4825 (be744b55f): a bulk selection's transitions are planned, then committed in one
+/// edit. More edges than the undo history holds are still one step, and the edges that can't take
+/// one don't stop the others.
+#[test]
+fn transitions_on_a_large_selection_are_one_edit() {
+    let mut s = demo();
+    s.history.limit = 2;
+    while s.history.undo.len() < s.history.limit {
+        s.edit("Filler", |_, _| Ok(())).unwrap();
+    }
+    let clips: Vec<u64> = s.active_sequence().unwrap().video_tracks[0].items.iter().map(|c| c.id.0).collect();
+    s.execute("timeline.select", json!({"clips": clips})).unwrap();
+    let before = s.project.clone();
+    let (rev, journal) = (s.revision, s.journal.len());
+    let r = s.execute("sequence.applyVideoTransition", json!({})).unwrap();
+    assert!(r["transitions"].as_array().map_or(0, Vec::len) > s.history.limit, "{r}");
+    assert_eq!(s.revision, rev + 1, "all transitions commit in one project edit");
+    assert_eq!(s.journal.len(), journal + 1, "no per-edge subcommands are journaled");
+    assert_eq!(s.history.undo.len(), s.history.limit, "the history stays within its limit");
+    assert_eq!(s.history.undo.last().unwrap().0, "Apply Video Transition");
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(Arc::ptr_eq(&s.project, &before), "one undo removes every transition");
+
+    // a clip shorter than a frame has no room for one: it is skipped, the other clip gets its own
+    let mut s = demo();
+    let seq = s.state.active_sequence.unwrap();
+    let (good, short) = {
+        let q = s.active_sequence().unwrap();
+        (q.video_tracks[0].items[2].id, q.video_tracks[1].items[0].id)
+    };
+    Arc::make_mut(&mut s.project).sequence_mut(seq).unwrap().video_tracks[1].items[0].duration = Tick(1);
+    let (project, undo, rev) = (s.project.clone(), s.history.undo.len(), s.revision);
+    s.execute("timeline.select", json!({"clips": [short.0]})).unwrap();
+    let e = s.execute("sequence.applyVideoTransition", json!({})).unwrap_err();
+    assert!(e.to_string().contains("no room for a transition"), "{e}");
+    assert!(Arc::ptr_eq(&s.project, &project), "nothing changed");
+    assert_eq!((s.history.undo.len(), s.revision), (undo, rev));
+    s.execute("timeline.select", json!({"clips": [good.0, short.0]})).unwrap();
+    let r = s.execute("sequence.applyVideoTransition", json!({})).unwrap();
+    assert_eq!(r["transitions"].as_array().map(Vec::len), Some(1), "{r}");
+    assert_eq!((s.history.undo.len(), s.revision), (undo + 1, rev + 1));
+    assert!(s.active_sequence().unwrap().video_tracks[1].transitions.is_empty());
+}
+
 /// `cmd` is refused by a locked track and leaves the project, the history and the selection as
 /// they were: the unlocked part of the selection gets nothing either (#1124).
 fn refused_by_lock(s: &mut Session, cmd: &str) {
