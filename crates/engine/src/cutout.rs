@@ -460,8 +460,8 @@ pub(crate) fn outline_params(p: &Value, cmd: &str, every_default: Option<f64>, p
 }
 
 /// A job outlining something in clip `it` every `every` seconds with `find` (`points` points),
-/// written as its Opacity mask `o.mask` (switched off) as the outlines come: one undo step when
-/// waited for.
+/// written as its Opacity mask `o.mask` (switched off) as the outlines come: one undo step, unless
+/// something else is edited meanwhile.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn outline_job(
     s: &mut Session,
@@ -493,7 +493,8 @@ pub(crate) fn outline_job(
     let name = o.mask.clone();
     let (lo, hi) = times.iter().fold((Tick(i64::MAX), Tick(i64::MIN)), |(a, b), (t, _)| (a.min(*t), b.max(*t)));
     let (want, into, mode, inverted, method) = (o.effect, o.into, o.mode, o.inverted, o.method);
-    let (effect, mask_index) = s.edit_sequence(o.undo, |q, _, _| {
+    let id = s.next_job_id();
+    let (effect, mask_index) = s.edit_sequence_as(o.undo, Some(&crate::masks::merge_key(id)), |q, _, _| {
         let (_, item) = q.find_item_mut(clip).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
         let ei = match want {
             Some(i) => i,
@@ -522,7 +523,6 @@ pub(crate) fn outline_job(
         e.masks.push(m);
         Ok((ei, e.masks.len() - 1))
     })?;
-    let id = s.next_job_id();
     let job = crate::Job { id, label: format!("Outline {} ({} frames)", o.what, times.len()), progress: Default::default(), result: Default::default() };
     job.progress.total.store(times.len() as u64, std::sync::atomic::Ordering::Relaxed);
     let keys: Arc<Mutex<Vec<(Tick, MaskPath)>>> = Arc::default();
@@ -606,7 +606,7 @@ pub(crate) fn outline_job(
     };
     let run = crate::export_tools::guard_job(job.progress.clone(), job.result.clone(), run);
     s.jobs.push(job);
-    s.mask_jobs.push(crate::masks::pending_track(id, crate::masks::MaskSel { clip, effect, mask: mask_index }, seq_id, keys, s.document_epoch));
+    s.mask_jobs.push(crate::masks::pending_track(id, crate::masks::MaskSel { clip, effect, mask: mask_index }, seq_id, keys, o.undo, s.document_epoch));
     if wait || cfg!(target_arch = "wasm32") {
         run();
         crate::masks::poll(s);

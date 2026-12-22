@@ -76,6 +76,20 @@ fn the_person_is_outlined_as_a_switched_off_mask() {
     assert!(person_mask(&clip(&s, c)).is_none());
 }
 
+/// As a job (how the app and AutoCut run it) the empty mask was one undo step and its outlines
+/// another: undoing once left a clip with an empty mask.
+#[test]
+fn as_a_job_it_is_one_undo_step_too() {
+    let (mut s, c) = session();
+    let before = s.history.undo.len();
+    let r = crate::waited::tests::polled(&mut s, "clip.cutOut", json!({"clip": c.0})).unwrap();
+    assert!(r["outlines"].as_u64().unwrap() >= 8, "{r}");
+    assert_eq!(s.history.undo.len(), before + 1);
+    assert_eq!(s.history.undo.last().map(|u| u.0.as_str()), Some("Cut Out the Person"));
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(person_mask(&clip(&s, c)).is_none());
+}
+
 #[test]
 fn the_effects_need_the_person_first_and_refuse_bad_parameters() {
     let (mut s, c) = session();

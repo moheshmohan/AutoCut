@@ -860,14 +860,30 @@ pub struct PendingTrack {
     pub seq: filmcraft_project::ItemId,
     /// (media time, path) in tracking order.
     pub keys: Arc<Mutex<Vec<(Tick, MaskPath)>>>,
+    /// The undo step the keyframes go into.
+    undo: &'static str,
     applied: usize,
     /// `Session::document_epoch` when the job started; a different value means the project was replaced.
     epoch: u64,
 }
 
-/// A tracking job's keyframes to write into `target` as they come (`keys`: media time, path).
-pub(crate) fn pending_track(job: u64, target: MaskSel, seq: filmcraft_project::ItemId, keys: Arc<Mutex<Vec<(Tick, MaskPath)>>>, epoch: u64) -> PendingTrack {
-    PendingTrack { job, target, seq, keys, applied: 0, epoch }
+/// The key the edits of job `job` share an undo step by ([`Session::edit_merged`]).
+pub(crate) fn merge_key(job: u64) -> String {
+    format!("mask-track-{job}")
+}
+
+/// A tracking job's keyframes to write into `target` as they come (`keys`: media time, path), in
+/// the undo step `undo`: the one the mask was made in, when that has the same name and
+/// [`merge_key`].
+pub(crate) fn pending_track(
+    job: u64,
+    target: MaskSel,
+    seq: filmcraft_project::ItemId,
+    keys: Arc<Mutex<Vec<(Tick, MaskPath)>>>,
+    undo: &'static str,
+    epoch: u64,
+) -> PendingTrack {
+    PendingTrack { job, target, seq, keys, undo, applied: 0, epoch }
 }
 
 /// Longest side of the frames the tracker works on (speed; the result is in clip pixels).
@@ -1001,7 +1017,7 @@ fn track(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let run = crate::export_tools::guard_job(job.progress.clone(), job.result.clone(), run);
     s.jobs.push(job);
-    s.mask_jobs.push(PendingTrack { job: id, target: MaskSel { clip, effect: ei, mask: mi }, seq: seq_id, keys, applied: 0, epoch: s.document_epoch });
+    s.mask_jobs.push(pending_track(id, MaskSel { clip, effect: ei, mask: mi }, seq_id, keys, "Track Mask", s.document_epoch));
     let wait = crate::commands::bool_p(p, "wait").unwrap_or(false);
     if wait || cfg!(target_arch = "wasm32") {
         run();
@@ -1052,8 +1068,8 @@ pub fn poll(s: &mut Session) {
         if !new.is_empty() {
             let n_new = new.len();
             let pj = &s.mask_jobs[i];
-            let (target, seq_id, key) = (pj.target, pj.seq, format!("mask-track-{}", pj.job));
-            let r = s.edit_merged("Track Mask", &key, move |pr, _| {
+            let (target, seq_id, key, undo) = (pj.target, pj.seq, merge_key(pj.job), pj.undo);
+            let r = s.edit_merged(undo, &key, move |pr, _| {
                 let q = pr.sequence_mut(seq_id).ok_or(EngineError::NoSequence)?;
                 let (_, it) = q.find_item_mut(target.clip).ok_or(filmcraft_edit::EditError::NoItem(target.clip))?;
                 let m = it.effects.get_mut(target.effect).and_then(|e| e.masks.get_mut(target.mask)).ok_or_else(|| bad("masks.track", "the mask is gone"))?;
