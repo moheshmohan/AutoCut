@@ -5,16 +5,20 @@
 //! full-scale squares, wasted bits and a music-like mix, at 8/12/16/24/32 bits, 1 to 4 channels,
 //! several block sizes (with a short final frame), and levels 0 to 8.
 //!
-//! The hashes were captured from this fork's encoder before the per-order predictor kernels and
-//! merged partition sums were ported (upstream FilmCraft 5eaff794; the fork codes wasted bits, so
-//! its output differs from upstream's table). Signals use integer arithmetic only. The encoder
+//! The hashes were captured from this fork's encoder when it began to code only the linear
+//! prediction orders with the best estimates (craft-libs 422e1cf308, 5c172c2afa), once
+//! `every_golden_case_decodes_to_its_input` had passed; the fork codes wasted bits, so its output
+//! differs from upstream's table. Signals use integer arithmetic only. The encoder
 //! itself uses `f64` (window, autocorrelation), so a platform whose libm rounds `cos` differently
 //! could in principle differ; the hashes were made on aarch64 macOS.
 //!
 //! An intentional change of the output (for example a different LPC order choice) regenerates the
 //! table with `cargo test -p filmcraft-flac --test golden_output -- --ignored --nocapture print`.
 
-use filmcraft_flac::{Encoder, EncoderConfig};
+use filmcraft_flac::{Encoder, EncoderConfig, STREAMINFO_OFFSET};
+
+#[path = "support/decode.rs"]
+mod decode;
 
 struct Rng(u64);
 impl Rng {
@@ -103,9 +107,12 @@ impl Case {
         format!("{}-{}b-{}ch-bs{}-L{}-n{}-c{}", self.kind, self.bps, self.channels, self.block, self.level, self.samples, self.chunk)
     }
 
-    /// Hash of every frame and the final STREAMINFO (the file header carries the crate version).
-    fn hash(&self) -> u64 {
-        let planar: Vec<Vec<i32>> = (0..self.channels).map(|c| signal(self.kind, self.samples, self.bps, 0x9E37_79B9 + u64::from(c) * 7919)).collect();
+    fn input(&self) -> Vec<Vec<i32>> {
+        (0..self.channels).map(|c| signal(self.kind, self.samples, self.bps, 0x9E37_79B9 + u64::from(c) * 7919)).collect()
+    }
+
+    /// The header with the final STREAMINFO, and every frame.
+    fn encode(&self, planar: &[Vec<i32>]) -> (Vec<u8>, Vec<u8>) {
         let mut cfg = EncoderConfig::new(44_100, self.channels, self.bps);
         cfg.block_size = self.block;
         cfg.level = self.level;
@@ -119,7 +126,17 @@ impl Case {
             at = end;
         }
         out.extend(enc.finish());
-        out.extend_from_slice(&enc.streaminfo());
+        let mut header = enc.header();
+        let at = STREAMINFO_OFFSET as usize;
+        header[at..at + 34].copy_from_slice(&enc.streaminfo());
+        (header, out)
+    }
+
+    /// Hash of every frame and the final STREAMINFO (the file header carries the crate version).
+    fn hash(&self) -> u64 {
+        let (header, mut out) = self.encode(&self.input());
+        let at = STREAMINFO_OFFSET as usize;
+        out.extend_from_slice(&header[at..at + 34]);
         fnv(&out)
     }
 }
@@ -159,21 +176,21 @@ fn cases() -> Vec<Case> {
     v
 }
 
-/// (case name, hash), captured from the encoder before the speed-up.
+/// (case name, hash), captured from the encoder when it began to code only the best estimated orders.
 const GOLDEN: &[(&str, u64)] = &[
     ("noise-8b-1ch-bs16-L0-n69-c1", 0x69cba522cd83247a),
     ("noise-12b-2ch-bs1000-L3-n2050-c312", 0xbd8aa93b40b5b078),
     ("noise-16b-3ch-bs4608-L6-n9279-c623", 0xe1969205fcfb7d74),
     ("noise-24b-4ch-bs576-L0-n1228-c934", 0xd444404f16d70169),
     ("noise-32b-1ch-bs4096-L3-n8281-c1245", 0x45ca92f380216922),
-    ("sine-8b-2ch-bs576-L5-n1290-c978", 0x135ff72f3b74e284),
-    ("sine-12b-3ch-bs4096-L8-n8343-c1289", 0x95c4d0720e59d826),
+    ("sine-8b-2ch-bs576-L5-n1290-c978", 0x587b02ca9f0c7ac3),
+    ("sine-12b-3ch-bs4096-L8-n8343-c1289", 0x041c2a35d2cd60a2),
     ("sine-16b-4ch-bs16-L2-n196-c1600", 0x84bf0b50ef111b77),
-    ("sine-24b-1ch-bs1000-L5-n2177-c1911", 0xf4cb2b792c100e1c),
-    ("sine-32b-2ch-bs4608-L8-n9406-c2222", 0x45aaf5d6091ecc85),
+    ("sine-24b-1ch-bs1000-L5-n2177-c1911", 0x59bdcbd5c048ae22),
+    ("sine-32b-2ch-bs4608-L8-n9406-c2222", 0xcd78b6b4f38dfd5a),
     ("music-8b-3ch-bs1000-L1-n2239-c1955", 0x3540af737b613e03),
     ("music-12b-4ch-bs4608-L4-n9468-c2266", 0x07d8c76385536b70),
-    ("music-16b-1ch-bs576-L7-n1417-c2577", 0x1b5300d81d3a8eac),
+    ("music-16b-1ch-bs576-L7-n1417-c2577", 0x30c3cf8270d02480),
     ("music-24b-2ch-bs4096-L1-n8470-c2888", 0x570f7821161e7932),
     ("music-32b-3ch-bs16-L4-n323-c3199", 0xb720fd6b9fb8d7c9),
     ("square-8b-4ch-bs4096-L6-n8532-c2932", 0xf1e702077432c346),
@@ -182,10 +199,10 @@ const GOLDEN: &[(&str, u64)] = &[
     ("square-24b-3ch-bs4608-L6-n9595-c3865", 0x88b6af280896f131),
     ("square-32b-4ch-bs576-L0-n1544-c4176", 0x8a72918d0834a2f1),
     ("wasted-8b-1ch-bs4608-L2-n9657-c3909", 0xa7516cdcf761110e),
-    ("wasted-12b-2ch-bs576-L5-n1606-c4220", 0xf1894eef730d7546),
-    ("wasted-16b-3ch-bs4096-L8-n8659-c4531", 0x39d34c6ea3569b7c),
+    ("wasted-12b-2ch-bs576-L5-n1606-c4220", 0x5e0361f5deeaba5b),
+    ("wasted-16b-3ch-bs4096-L8-n8659-c4531", 0x303b04f13b41c708),
     ("wasted-24b-4ch-bs16-L2-n512-c4842", 0xfa3786f5b0f1004d),
-    ("wasted-32b-1ch-bs1000-L5-n2493-c153", 0x00934303beb10016),
+    ("wasted-32b-1ch-bs1000-L5-n2493-c153", 0x93a228ed632eb19e),
     ("click-8b-2ch-bs16-L7-n574-c4886", 0x54b956cd16590b80),
     ("click-12b-3ch-bs1000-L1-n2555-c197", 0x5b5c00ba683e16fb),
     ("click-16b-4ch-bs4608-L4-n9784-c508", 0x906ae4960be0eb16),
@@ -210,12 +227,12 @@ const GOLDEN: &[(&str, u64)] = &[
     ("music-16b-2ch-bs4096-L3-n9000-c4096", 0xf948f408d6ea5f90),
     ("music-24b-2ch-bs4096-L3-n9000-c4096", 0xc448a8514df4434d),
     ("music-16b-2ch-bs4096-L4-n9000-c4096", 0xd6524def929fdb8e),
-    ("music-24b-2ch-bs4096-L4-n9000-c4096", 0xf8f9ddf3036880be),
+    ("music-24b-2ch-bs4096-L4-n9000-c4096", 0x09ad085ec4e8d343),
     ("music-16b-2ch-bs4096-L5-n9000-c4096", 0xd6524def929fdb8e),
-    ("music-24b-2ch-bs4096-L5-n9000-c4096", 0xf8f9ddf3036880be),
+    ("music-24b-2ch-bs4096-L5-n9000-c4096", 0x09ad085ec4e8d343),
     ("music-16b-2ch-bs4096-L6-n9000-c4096", 0xd6524def929fdb8e),
-    ("music-24b-2ch-bs4096-L6-n9000-c4096", 0xf8f9ddf3036880be),
-    ("music-16b-2ch-bs4096-L7-n9000-c4096", 0x5be70a6777d3303e),
+    ("music-24b-2ch-bs4096-L6-n9000-c4096", 0x09ad085ec4e8d343),
+    ("music-16b-2ch-bs4096-L7-n9000-c4096", 0x8d7b1b83a0677cfb),
     ("music-24b-2ch-bs4096-L7-n9000-c4096", 0x70773b947683c189),
     ("music-16b-2ch-bs4096-L8-n9000-c4096", 0x5be70a6777d3303e),
     ("music-24b-2ch-bs4096-L8-n9000-c4096", 0x70773b947683c189),
@@ -237,10 +254,22 @@ fn encoder_output_matches_golden_hashes() {
     }
 }
 
+/// Whatever the bytes, every case decodes to exactly the samples that went in: what a new golden
+/// table has to show first.
+#[test]
+fn every_golden_case_decodes_to_its_input() {
+    for c in cases() {
+        let input = c.input();
+        let (mut file, frames) = c.encode(&input);
+        file.extend(frames);
+        assert!(decode::decode(&file) == input, "{} does not decode to its input", c.name());
+    }
+}
+
 #[test]
 #[ignore = "prints the golden table"]
 fn print() {
     for c in cases() {
-        println!("    (\"{}\", {:#018x}),", c.name(), c.hash());
+        println!("    (\"{}\", {:#018x}), // {} bytes", c.name(), c.hash(), c.encode(&c.input()).1.len());
     }
 }

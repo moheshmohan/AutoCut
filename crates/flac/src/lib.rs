@@ -6,7 +6,9 @@
 //!   decoders would assume another), then frames of
 //!   a fixed block size. Each channel of each frame is coded as constant, verbatim, a fixed
 //!   polynomial predictor or linear prediction, whichever is smallest, with partitioned Rice codes;
-//!   stereo frames also try left/side, side/right and mid/side.
+//!   of the linear prediction orders, only the one whose Levinson–Durbin error promises the fewest
+//!   bits is coded (up to five at level 8). Stereo frames also try left/side, side/right and
+//!   mid/side.
 //! - The STREAMINFO sizes and MD5 are only known at the end: write the header first, then overwrite
 //!   [`STREAMINFO_OFFSET`] with [`Encoder::streaminfo`] once [`Encoder::finish`] has run (or keep
 //!   the placeholder, whose zeros mean "unknown" and decode fine).
@@ -154,6 +156,13 @@ impl Encoder {
             md5: md5::Md5::default(), // NOSONAR
             window: Vec::new(),
         })
+    }
+
+    /// Code every linear prediction order fully instead of the best estimated ones: the reference
+    /// the size test compares with.
+    #[cfg(test)]
+    fn code_every_order(&mut self) {
+        self.effort.lpc_coded = usize::MAX;
     }
 
     /// `fLaC`, the STREAMINFO block (sizes and MD5 unknown yet: see [`Encoder::streaminfo`]) and a
@@ -318,8 +327,90 @@ impl Encoder {
 }
 
 #[cfg(test)]
+#[path = "../tests/support/decode.rs"]
+mod decode;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two seconds of speech-like sound over a plucked string, 44.1 kHz 16-bit stereo: glottal
+    /// pulses and breath through gliding formants, at syllable rate, and a decaying Karplus-Strong
+    /// string on every half second, panned apart, with a little room noise.
+    fn clip() -> Vec<Vec<i32>> {
+        const SR: f64 = 44_100.0;
+        const TAU: f64 = std::f64::consts::TAU;
+        let mut state = 0x9E37_79B9u32;
+        let mut noise = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(state >> 8) / f64::from(1u32 << 23) - 1.0
+        };
+        let mut string = vec![0.0f64; 200];
+        let mut formants = [[0.0f64; 2]; 4];
+        let (mut glottis, mut out) = (0.0f64, vec![Vec::new(), Vec::new()]);
+        for i in 0..88_200usize {
+            let t = i as f64 / SR;
+            // the voice: a falling pitch, voiced and unvoiced syllables, silence between phrases
+            glottis = (glottis + (130.0 - 20.0 * t + 6.0 * (TAU * 5.0 * t).sin()) / SR).fract();
+            let syllable = (TAU * 2.0 * t).sin().max(0.0).powf(0.6);
+            let unvoiced = (t * 4.0) as usize % 5 == 2;
+            let source = if unvoiced { 0.25 * noise() } else { (1.0 - glottis).powi(6) - 0.14 + 0.01 * noise() };
+            let glide = (TAU * 1.3 * t).sin();
+            let mut voice = 0.0;
+            for (k, (y, (hz, width))) in formants.iter_mut().zip([(550.0, 80.0), (1500.0, 110.0), (2500.0, 160.0), (3700.0, 250.0)]).enumerate() {
+                let hz = hz * (1.0 + 0.25 * glide / (k + 1) as f64) + if unvoiced { 1800.0 } else { 0.0 };
+                let r = (-TAU / 2.0 * width / SR).exp();
+                let v = source * syllable * (1.0 - r) * 8.0 + 2.0 * r * (TAU * hz / SR).cos() * y[0] - r * r * y[1];
+                *y = [v, y[0]];
+                voice += v / (k + 1) as f64;
+            }
+            // the string: a burst of noise going round a delay line, low-passed each time
+            if i % 22_050 == 0 {
+                string.iter_mut().for_each(|s| *s = 0.5 * noise());
+            }
+            let at = i % string.len();
+            string[at] = 0.4985 * (string[at] + string[(at + 1) % string.len()]);
+            for (c, (pan, o)) in [0.8, 0.45].iter().zip(&mut out).enumerate() {
+                let v = 0.35 * voice + pan * string[(at + 3 * c) % string.len()] + 0.0006 * noise();
+                o.push((v * 24_000.0).clamp(-32_768.0, 32_767.0) as i32);
+            }
+        }
+        out
+    }
+
+    fn encode(planar: &[Vec<i32>], level: u8, every_order: bool) -> Vec<u8> {
+        let mut enc = Encoder::new(EncoderConfig { level, ..EncoderConfig::new(44_100, 2, 16) }).unwrap();
+        if every_order {
+            enc.code_every_order();
+        }
+        let mut file = enc.header();
+        let refs: Vec<&[i32]> = planar.iter().map(Vec::as_slice).collect();
+        file.extend(enc.encode(&refs).unwrap());
+        file.extend(enc.finish());
+        let at = STREAMINFO_OFFSET as usize;
+        file[at..at + 34].copy_from_slice(&enc.streaminfo());
+        file
+    }
+
+    /// Coding only the best estimated linear prediction orders makes files at most 0.1% larger
+    /// than coding every order, at each level that searches orders; they still decode to the clip,
+    /// and level 8 stays the smallest level.
+    #[test]
+    fn estimated_orders_cost_at_most_a_tenth_of_a_percent() {
+        let clip = clip();
+        assert!(clip.iter().all(|c| c.iter().any(|v| v.abs() > 4_000)), "a clip too quiet to tell");
+        let mut sizes = Vec::new();
+        for level in 0..=8 {
+            let file = encode(&clip, level, false);
+            let every = encode(&clip, level, true).len();
+            println!("level {level}: {} bytes, {every} coding every order ({:+.4} %)", file.len(), 100.0 * (file.len() as f64 / every as f64 - 1.0));
+            assert!(file.len() * 1000 <= every * 1001, "level {level}: {} bytes, {every} coding every order", file.len());
+            assert!(super::decode::decode(&file) == clip, "level {level} does not decode to the clip");
+            sizes.push(file.len());
+        }
+        assert!(sizes.iter().all(|&s| sizes[8] <= s), "level 8 is not the smallest: sizes of levels 0-8 {sizes:?}");
+        assert!(sizes[5] < sizes[2], "linear prediction does nothing for this clip: {sizes:?}");
+    }
 
     /// The VORBIS_COMMENT block of a header: (vendor, comments).
     fn comments(header: &[u8]) -> (String, Vec<String>) {

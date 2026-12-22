@@ -47,7 +47,7 @@ still decoded by symphonia.
 | Speaker layout | `channel_mask_comment(channels, mask)` gives the `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` comment (RFC 9639 §8.6.2) when the layout differs from what decoders assume (`assumed_channel_mask`: RFC 9639 §9.1.3, with 5 and 6 channels read as side surrounds, as libFLAC and ffmpeg do). FilmCraft's 5.1 FLAC export records the WAV export's back-surround `0x3F` this way |
 | Frames | fixed block size (4096 by default), frame numbers, sample rate and size codes, CRC-8 header and CRC-16 frame checksums |
 | Subframes | constant, verbatim, fixed predictors (order 0–4) and linear prediction (up to order 12), whichever is smallest |
-| Linear prediction | Tukey(0.5) windowed autocorrelation, Levinson–Durbin, 12/15-bit quantised coefficients with error feedback |
+| Linear prediction | Tukey(0.5) windowed autocorrelation, Levinson–Durbin, 12/15-bit quantised coefficients with error feedback; the orders are ranked by the bits their prediction error promises and only the best are coded (one at levels 3–7, up to five at level 8) |
 | Residual | partitioned Rice codes (4- or 5-bit parameters), the partition order chosen per subframe |
 | Stereo | independent, left/side, side/right or mid/side per frame, whichever is smallest (32-bit: independent only, a side channel would need 33 bits) |
 
@@ -58,7 +58,10 @@ Speed: residuals are folded straight into `u32` by one kernel per predictor orde
 writing, the LPC window is cached per block length, the Rice partition order is chosen from
 partition sums merged pairwise, and a long batch is consumed by offset (from upstream FilmCraft;
 the output bytes are unchanged). 60 s of 24-bit stereo at level 5 encodes in about 0.39 s on an
-Apple M3 Max (~150x realtime), 1.7x faster than before.
+Apple M3 Max (~150x realtime), 1.7x faster than before. Coding only the best estimated orders
+(craft-libs 422e1cf308, 5c172c2afa) makes levels 5 and 8 another 1.6x faster. Speech and music grow by
+less than 0.1 % (level 8 by less than 0.001 %); a pure synthetic tone, which one exact low order
+predicts almost to nothing, can grow several times over, since the estimates can't tell the orders apart.
 32-bit samples (frame headers point at STREAMINFO for the size) decode only in recent decoders (libFLAC 1.4+,
 ffmpeg 6+).
 
@@ -70,7 +73,8 @@ ffmpeg 6+).
 | 4 | ≤ 8 | ≤ 4 | yes |
 | 5 (default) | ≤ 8 | ≤ 5 | yes |
 | 6 | ≤ 8 | ≤ 6 | yes |
-| 7–8 | ≤ 12 | ≤ 6 | yes |
+| 7 | ≤ 12 | ≤ 6 | yes |
+| 8 | ≤ 12, up to five orders coded | ≤ 6 | yes |
 
 ## Tests
 
@@ -80,5 +84,6 @@ requires every sample back exactly, no decoder errors, and the STREAMINFO MD5 eq
 hash of the decoded audio. It covers music-like, sweep, noise, full-scale square, silence and click
 signals; 8/16/20/24-bit; mono, stereo and 5.1; common and odd sample rates; block sizes 16 to 65535;
 and every level. Skipped (with a `SKIPPED` line) without ffmpeg. `tests/golden_output.rs` pins the
-encoded bytes of 64 synthetic cases (FNV-1a hashes captured before the speed-ups), so an encoder
-change that moves a single byte fails.
+encoded bytes of 64 synthetic cases (FNV-1a hashes), so an encoder change that moves a single byte
+fails, and decodes each of them with a small decoder of its own (`tests/support/decode.rs`), so a new
+table can only hold streams that give their input back.
