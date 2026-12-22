@@ -7,9 +7,9 @@
 //! A job runs on its own thread with a small async runtime, and every engine command goes over
 //! the session's command port ([`PortExecutor`]), so the UI stays responsive and every edit is an
 //! ordinary command. Two kinds of command would hold up whoever runs the port, so they don't run
-//! on it as asked: a long command with `wait: true` (an export, an upload) is started without
-//! waiting and its job polled, and a narration line (`tts.create`) is synthesized first as a
-//! background job (`tts.render`), so placing it takes the cached audio.
+//! on it as asked: a long command with `wait: true` (an export, an upload, a 360° analysis) is
+//! started without waiting and its job polled, and a narration line (`tts.create`) is synthesized
+//! first as a background job (`tts.render`), so placing it takes the cached audio.
 //!
 //! With `album`, an analysis takes its clips from a Google Photos album ([`crate::album`]): the
 //! host's [`AlbumSource`] picks all of it (after the subject is known, so a prompt that cannot
@@ -30,6 +30,7 @@ use std::time::Duration;
 
 use filmcraft_engine::autocut::{AutoCutHost, CommandPort, Task, TaskKind};
 use filmcraft_engine::export::Progress;
+use filmcraft_engine::waited::{self, Waiter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -45,7 +46,9 @@ use crate::{AutoCutError, ExecFuture, Executor, RenderFuture};
 /// Shots an entry keeps when others are merged into it (as many as a grouped entry shows).
 const MERGED_SHOTS: usize = 3;
 /// Engine commands that block until their job is done when called with `wait: true` (as
-/// `filmcraft_automation::long_job::LONG_COMMANDS`, plus `tts.render`).
+/// `filmcraft_automation::long_job::LONG_COMMANDS`, plus `tts.render`) and answer with the job's
+/// `result` and its own part of `jobs.list`. Those that answer in another way are the engine's to
+/// know ([`waited::takes`]).
 const LONG_COMMANDS: &[&str] = &[
     "file.exportMedia",
     "tts.cloneVoice",
@@ -345,7 +348,7 @@ impl Executor for PortExecutor {
 
 /// Run `id` over the port, so that nothing long runs on the port's owner (see the module docs).
 fn call(port: &CommandPort, id: &str, params: Value) -> Result<Value, String> {
-    if LONG_COMMANDS.contains(&id) && params.get("wait").and_then(Value::as_bool) == Some(true) {
+    if (LONG_COMMANDS.contains(&id) || waited::takes(id)) && params.get("wait").and_then(Value::as_bool) == Some(true) {
         return long(port, id, params);
     }
     if id == "tts.create" {
@@ -357,11 +360,34 @@ fn call(port: &CommandPort, id: &str, params: Value) -> Result<Value, String> {
 /// A long command started without waiting, its job polled until it finishes (cancelled with
 /// this job): the answer the engine gives with `wait: true`.
 fn long(port: &CommandPort, id: &str, mut params: Value) -> Result<Value, String> {
-    if let Some(o) = params.as_object_mut() {
-        o.insert("wait".into(), json!(false));
-    }
+    waited::as_job(id, &mut params);
     let mut out = port.call(id, params)?;
+    if waited::takes(id) {
+        return match Waiter::new(id, out) {
+            Ok(mut w) => poll(port, id, w.job(), |j| w.see(j)),
+            Err(done) => Ok(done),
+        };
+    }
     let Some(job) = out.get("job").and_then(Value::as_u64) else { return Ok(out) };
+    poll(port, id, job, |j| {
+        if j["finished"].as_bool() != Some(true) {
+            return None;
+        }
+        if let Some(e) = j["result"]["error"].as_str() {
+            return Some(Err(if id == "file.exportMedia" { format!("export failed: {e}") } else { format!("{id} failed: {e}") }));
+        }
+        out["result"] = j["result"].clone();
+        for k in ["offlineMedia", "upload", "reframe", "youtube", "speech", "scenes", "redact"] {
+            if let Some(v) = j.get(k) {
+                out[k] = v.clone();
+            }
+        }
+        Some(Ok(out.clone()))
+    })
+}
+
+/// Looks at job `job` until `done` has an answer from its `jobs.list` entry.
+fn poll(port: &CommandPort, id: &str, job: u64, mut done: impl FnMut(&Value) -> Option<Result<Value, String>>) -> Result<Value, String> {
     loop {
         std::thread::sleep(POLL);
         let jobs = match port.call("jobs.list", json!({})) {
@@ -373,18 +399,9 @@ fn long(port: &CommandPort, id: &str, mut params: Value) -> Result<Value, String
                 return Err(e);
             }
         };
-        let j = jobs.as_array().and_then(|a| a.iter().find(|j| j["id"].as_u64() == Some(job))).cloned().ok_or_else(|| format!("{id}: job {job} is gone"))?;
-        if j["finished"].as_bool() == Some(true) {
-            if let Some(e) = j["result"]["error"].as_str() {
-                return Err(if id == "file.exportMedia" { format!("export failed: {e}") } else { format!("{id} failed: {e}") });
-            }
-            out["result"] = j["result"].clone();
-            for k in ["offlineMedia", "upload", "reframe", "youtube", "speech", "scenes", "redact"] {
-                if let Some(v) = j.get(k) {
-                    out[k] = v.clone();
-                }
-            }
-            return Ok(out);
+        let j = jobs.as_array().and_then(|a| a.iter().find(|j| j["id"].as_u64() == Some(job))).ok_or_else(|| format!("{id}: job {job} is gone"))?;
+        if let Some(r) = done(j) {
+            return r;
         }
     }
 }
@@ -1212,6 +1229,30 @@ async fn build_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every command this crate names that can wait for a job is one [`call`] never lets the
+    /// port's owner wait for: a new one belongs in [`LONG_COMMANDS`], or in the engine's `waited`
+    /// when its answer has a form of its own.
+    #[test]
+    fn no_command_a_job_sends_waits_on_the_ports_owner() {
+        // (a job's own command, never sent by one; an import is quick, and is sent without `wait`)
+        let not_waited = ["autocut.makeShowcase", "file.import"];
+        let mut seen = 0;
+        for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let path = f.unwrap().path();
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            // (not what the tests in the file run)
+            let text = text.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
+            for id in text.split('"').filter(|t| t.contains('.')) {
+                let waits = filmcraft_engine::find_command(id).is_some_and(|c| c.params.contains("\"wait\""));
+                if waits && !not_waited.contains(&id) {
+                    assert!(LONG_COMMANDS.contains(&id) || waited::takes(id), "{id} ({}) would hold up the window", path.display());
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 20, "{seen}: the source was not read");
+    }
 
     fn shot(item: u64, seconds: f64, seen: usize, unseen: usize) -> Shot {
         Shot {
