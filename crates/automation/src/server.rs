@@ -229,6 +229,10 @@ pub struct MediaImportParams {
     /// Source frame rate (1–240) for an explicit image sequence import.
     #[serde(default)]
     pub fps: Option<f64>,
+    /// Wait for the transcodes or proxies the project's ingest settings make of the files
+    /// (optional, default false: they are made by the job in `ingest.job.job`).
+    #[serde(default)]
+    pub wait: Option<bool>,
 }
 
 /// `file.import` params for a `media_import` call.
@@ -242,6 +246,9 @@ fn media_import_params(p: MediaImportParams) -> Value {
     }
     if let Some(fps) = p.fps {
         params["fps"] = json!(fps);
+    }
+    if let Some(wait) = p.wait {
+        params["wait"] = json!(wait);
     }
     params
 }
@@ -2321,11 +2328,19 @@ impl FilmcraftMcp {
 
     #[tool(
         title = "Import media",
-        description = "Import media files by absolute path (MP4/MOV, WAV/MP3/FLAC/AIFF/Ogg, PNG/JPEG/…).",
+        description = "Import media files by absolute path (MP4/MOV, WAV/MP3/FLAC/AIFF/Ogg, PNG/JPEG/…). When the project's ingest settings make transcodes or proxies of what is imported, `wait: true` returns once they are in use; without it their job is `ingest.job.job`, and polling `jobs.list` until it has finished puts them in place.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false)
     )]
-    async fn media_import(&self, Parameters(p): Parameters<MediaImportParams>) -> Result<CallToolResult, McpError> {
-        wrap(self.run("file.import", media_import_params(p)).await)
+    async fn media_import(
+        &self,
+        Parameters(p): Parameters<MediaImportParams>,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        let params = media_import_params(p);
+        if crate::long_job::is_long("file.import", &params) {
+            return Ok(self.run_long("file.import", params, &context).await);
+        }
+        wrap(self.run("file.import", params).await)
     }
 
     #[tool(
@@ -4171,6 +4186,9 @@ mod tests {
         let secs = from as f64 / filmcraft_time::TICKS_PER_SECOND as f64;
         let open = tool_json(&c.call(4, "sequence_inspect", json!({"from": {"seconds": secs}})).await);
         assert!(open["window"]["from"].as_i64().is_some_and(|t| t.abs_diff(from) <= 1), "{open}");
+        let p: MediaImportParams = serde_json::from_value(json!({"paths": ["/a.wav"], "wait": true})).unwrap();
+        let waited = media_import_params(p);
+        assert!(waited == json!({"paths": ["/a.wav"], "wait": true}) && crate::long_job::is_long("file.import", &waited));
         let bad = c.call(5, "sequence_inspect", json!({"from": to, "to": from})).await;
         assert_eq!(bad["result"]["isError"], true, "{bad}");
     }

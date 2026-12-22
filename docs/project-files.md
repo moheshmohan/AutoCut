@@ -565,7 +565,12 @@ extension (`A001 2.mov`) and never replace an existing file. Transcodes reserve 
 names for every clip in the import batch. Copies keep their source fingerprint, and each proxy
 stays attached to its corresponding take.
 
-`file.import` reports this under `ingest`.
+`file.import` reports this under `ingest`: the copies, and the job that makes the transcodes or
+proxies (`ingest.job.job`). With `wait: true` it returns when they are made and in use, in the import's
+own undo step; a job that failed is then in `ingest.error` and among the `errors`, and the import
+stands. Without it the job runs on, and the app, or a client's `jobs.list`, puts its results in place
+once it ends. `filmcraft-cli` without `--bridge` always waits, also for the files another command
+imports (`mediaBrowser.import`, `insta360.import`, a template's media), unless told `"wait": false`.
 
 `file.import {reuse: true}` (what Google Photos picks use) does not import a file the project
 already holds — at the same path, or the same content elsewhere (an ingest copy keeps its source

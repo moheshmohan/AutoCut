@@ -155,6 +155,65 @@ fn ingest_copies_and_creates_proxies_on_import() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `file.import {wait: true}` returns once the project's ingest settings are met: the proxies are
+/// attached, or the transcodes are what the clips play, in the import's own undo step.
+#[test]
+fn an_import_can_wait_for_its_ingest() {
+    use filmcraft_project::MediaRef;
+    for (action, preset) in [("createProxies", "h264_quarter"), ("transcode", "prores_lt")] {
+        let root = tmp_dir(&format!("ingest-wait-{action}"));
+        let a = root.join("A001.mov");
+        make_movie(&a, DemoScene::Forest, W, H, 8);
+        let mut s = Session::default();
+        s.execute("project.ingestSettings", json!({"enabled": true, "action": action, "preset": preset})).unwrap();
+        let steps = s.history.undo.len();
+        let r = s.execute("file.import", json!({"paths": [a.to_string_lossy()], "wait": true})).unwrap();
+        assert!(r["errors"] == json!([]) && r["ingest"].get("error").is_none() && r["ingest"]["job"]["job"].is_u64(), "{action}: {r}");
+        let item = filmcraft_project::ItemId(r["items"][0].as_u64().unwrap());
+        let m = s.project.item(item).unwrap().as_media().unwrap().clone();
+        let made = |r: &MediaRef| matches!(r, MediaRef::File { path } if std::path::Path::new(path) != a && std::path::Path::new(path).is_file());
+        assert!(if action == "transcode" { made(&m.media) } else { m.proxy.as_ref().is_some_and(made) }, "{action}: {m:?}");
+        assert_eq!(s.history.undo.len(), steps + 1, "{action}: one step to undo");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// What a waited ingest reports: why its job failed, and nothing for one that worked or runs on.
+#[test]
+fn a_job_says_why_it_failed() {
+    let mut s = Session::default();
+    let results = [Some(Err("A001.mov: disk full".to_string())), Some(Ok(filmcraft_export::Report::default())), None];
+    for (id, result) in (1..).zip(results) {
+        s.jobs.push(crate::Job { id, label: String::new(), progress: Default::default(), result: std::sync::Arc::new(std::sync::Mutex::new(result)) });
+    }
+    let said: Vec<Option<String>> = (1..=4).map(|id| crate::proxies::failure(&s, id)).collect();
+    assert_eq!(said, [Some("A001.mov: disk full".to_string()), None, None, None]);
+}
+
+/// Without a window (`filmcraft-cli mcp`) nothing but `jobs.list` applies what a media job made:
+/// a client that polls it for the job's end has the proxies attached by then.
+#[test]
+fn jobs_list_applies_finished_proxies() {
+    let root = tmp_dir("proxy-jobs-list");
+    let a = root.join("a.mov");
+    make_movie(&a, DemoScene::OceanSunset, W, H, 8);
+    let (mut s, items, _) = session_with(&[&a]);
+    s.execute("media.createProxies", json!({"items": [items[0].0], "preset": "h264_quarter"})).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let jobs = s.execute("jobs.list", json!({})).unwrap();
+        if jobs[0]["finished"] == json!(true) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{jobs}");
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    // (the job can end between the list applying results and reading its state)
+    s.execute("jobs.list", json!({})).unwrap();
+    assert!(s.project.item(items[0]).unwrap().as_media().unwrap().proxy.is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Import two different camera takes with the same basename into a folder that already has
 /// that name. Check the saved project with a new media pool so cached decoders cannot hide a
 /// replaced file.
@@ -298,7 +357,7 @@ fn ingest_copy_does_not_create_a_destination_when_the_source_is_missing() {
     s.execute("project.ingestSettings", json!({"enabled": true, "action": "copy", "destination": dest.to_string_lossy()})).unwrap();
     let before = s.project.clone();
     std::fs::rename(&source, root.join("Moved.wav")).unwrap();
-    assert!(crate::proxies::ingest(&mut s, &[item]).is_err());
+    assert!(crate::proxies::ingest(&mut s, &[item], false).is_err());
     assert_eq!(s.project, before, "failed copy does not relink the item");
     assert!(!dest.exists(), "no destination is created before the source can be opened");
     let _ = std::fs::remove_dir_all(root);
@@ -665,7 +724,7 @@ fn ingest_transcode_takes_no_item_whose_file_has_no_video() {
     let dest = root.join("Ingested");
     s.execute("project.ingestSettings", json!({"enabled": true, "action": "transcode", "destination": dest.to_string_lossy(), "preset": "prores_proxy_half"}))
         .unwrap();
-    let r = crate::proxies::ingest(&mut s, &[sound]).unwrap();
+    let r = crate::proxies::ingest(&mut s, &[sound], false).unwrap();
     assert_eq!(r["job"], json!(null), "no transcode is started of the sound file: {r}");
     let written = std::fs::read_dir(&dest).map_or(0, |d| d.count());
     assert_eq!(written, 0, "nothing is written for it");

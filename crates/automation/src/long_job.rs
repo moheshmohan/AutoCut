@@ -66,6 +66,7 @@ pub const LONG_COMMANDS: &[&str] = &[
     "review.packet",
     "dub.plan",
     "dub.make",
+    "file.import",
 ];
 
 /// Long commands whose `wait` is part of what they do (`review.inbox` waits for a new comment):
@@ -102,6 +103,22 @@ pub const JOB_EXTRAS: &[&str] = &[
 
 /// How often the job is polled (and at most how often progress is reported).
 const POLL: Duration = Duration::from_millis(100);
+
+/// The job a long command's answer `start` names: its own `job`, or the one an import's ingest
+/// started (`ingest.job.job`), and whether it is the latter. The import is done by then, so a
+/// failure of its ingest belongs in the answer's `errors` ([`add_error`]) and is not the command's.
+pub fn started_job(start: &Value) -> Option<(u64, bool)> {
+    let own = start.get("job").and_then(Value::as_u64).map(|j| (j, false));
+    own.or_else(|| start.pointer("/ingest/job/job").and_then(Value::as_u64).map(|j| (j, true)))
+}
+
+/// Add `e` to the `errors` of the answer `v`.
+pub fn add_error(v: &mut Value, e: &str) {
+    let Some(o) = v.as_object_mut() else { return };
+    if let Some(list) = o.entry("errors").or_insert_with(|| json!([])).as_array_mut() {
+        list.push(json!(e));
+    }
+}
 
 /// Whether `command_run {id, params}` is a long call this module runs.
 pub fn is_long(id: &str, params: &Value) -> bool {
@@ -152,9 +169,10 @@ impl FilmcraftMcp {
             Ok(v) => v,
             Err(e) => return CallToolResult::error(vec![Content::text(e.to_string())]),
         };
-        let Some(job) = start.get("job").and_then(Value::as_u64) else {
-            // nothing left to do (a model already installed, a preview already rendered)
-            if start.get("job").is_some_and(Value::is_null) {
+        let Some((job, ingest)) = started_job(&start) else {
+            // nothing left to do (a model already installed, a preview already rendered, an import
+            // with nothing to ingest)
+            if start.get("job").is_some_and(Value::is_null) || id == "file.import" {
                 return CallToolResult::success(vec![Content::text(serde_json::to_string_pretty(&start).unwrap_or_default())]);
             }
             return CallToolResult::error(vec![Content::text(format!("{id} started no job: {start}"))]);
@@ -176,6 +194,11 @@ impl FilmcraftMcp {
                 let motion_error = state.as_ref().and_then(|j| j.get("motion")?.get("error")?.as_str().map(str::to_string));
                 let result = state.map(|j| j["result"].clone()).unwrap_or(Value::Null);
                 let failed = result.get("error").and_then(Value::as_str).or_else(|| generated.as_ref()?.get("error")?.as_str()).or(motion_error.as_deref());
+                if let Some(e) = failed.filter(|_| ingest) {
+                    let mut out = start;
+                    add_error(&mut out, &format!("ingest: {e}"));
+                    return CallToolResult::success(vec![Content::text(serde_json::to_string_pretty(&out).unwrap_or_default())]);
+                }
                 if let Some(e) = failed {
                     let what = if id == "file.exportMedia" { "export".to_string() } else { format!("`{id}`") };
                     return CallToolResult::error(vec![Content::text(format!("{what} failed: {e}"))]);
@@ -283,6 +306,19 @@ mod tests {
         let mut p = json!({"wait": true, "path": "x.mp4"});
         job_params("file.exportMedia", &mut p);
         assert_eq!(p, json!({"wait": false, "path": "x.mp4"}));
+    }
+
+    #[test]
+    fn an_imports_ingest_job_is_not_the_imports_own() {
+        assert_eq!(started_job(&json!({"job": 4})), Some((4, false)));
+        assert_eq!(started_job(&json!({"items": [2], "ingest": {"copied": [], "job": {"job": 7}}})), Some((7, true)));
+        for none in [json!({"job": null}), json!({"items": [2]}), json!({"items": [2], "ingest": {"copied": [], "job": null}}), Value::Null] {
+            assert_eq!(started_job(&none), None, "{none}");
+        }
+        let mut v = json!({"items": [2]});
+        add_error(&mut v, "ingest: a");
+        add_error(&mut v, "ingest: b");
+        assert_eq!(v["errors"], json!(["ingest: a", "ingest: b"]));
     }
 
     #[test]

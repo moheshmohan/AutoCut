@@ -88,7 +88,7 @@ claude mcp add filmcraft -- filmcraft-cli mcp
 | `render_preview` | both | same as `render_frame` |
 | `project_inspect` | both | bins and items with ids, types, durations; active sequence |
 | `sequence_inspect` | both | the active sequence: tracks, clips (`start` / `end` and `sourceIn` / `sourceOut` in ticks, frames, `speed`, `reverse`: the clip plays its `sourceIn` to `sourceOut` stretch backward, `maintainPitch`: its sound keeps its pitch at that speed, `gainDb`), effects, transitions, markers (name and `comment`), playhead, selection; optional `from` / `to` window (below) |
-| `media_import` | both | import files by absolute path (`paths`, an array; optional `bin`, `image_sequence`); with `image_sequence: true`, `fps` sets the numbered stills' source rate |
+| `media_import` | both | import files by absolute path (`paths`, an array; optional `bin`, `image_sequence`; `wait: true` waits for the transcodes or proxies the project's ingest settings ask for, else poll their job, `ingest.job.job`, with `jobs.list`); with `image_sequence: true`, `fps` sets the numbered stills' source rate |
 | `render_frame` | both | PNG of the program frame at `seconds` (headless renders; bridge screenshots the Program monitor). Read-only: the playhead and selection are left as they were. Parallel calls through one MCP bridge take turns so each returns its own frame |
 | `ui_inspect` | bridge | UI state: tool, workspace, panels, zoom, playback, fps |
 | `ui_elements` | bridge | on-screen interactive elements with id, label and rect (`prefix` filter) |
@@ -221,6 +221,9 @@ progress and stop it:
   for the album's exact title (the result is the album's items) and selects all of it. To make a showcase straight from such an album, `showcase_analyze {album,
   prompt, plan: true}` picks it, imports its videos once (files the project holds are reused)
   and analyses only those clips (`autocut.analyze` / `autocut.makeShowcase` with `album`).
+- `file.import {wait: true}` runs the same way when the project's ingest settings make transcodes or
+  proxies: the call returns when they are attached. The files are imported either way, so a failed
+  ingest is in the answer's `errors`.
 - `review.inbox {wait: true, timeout?}` (a wait for the user's next review comment, see
   [local-pipeline-upgrades.md](local-pipeline-upgrades.md#review-pointed-at-frames)) runs the same
   way: a job that waits for a new open comment or the timeout, its answer under `review`. So does

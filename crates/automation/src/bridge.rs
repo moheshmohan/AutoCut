@@ -166,7 +166,7 @@ impl BridgeClient {
         }
         crate::long_job::job_params(id, &mut params);
         let mut start = self.call("engine.execute", json!({"command": id, "params": params})).await?;
-        let Some(job) = start.get("job").and_then(Value::as_u64) else { return Ok(start) };
+        let Some((job, ingest)) = crate::long_job::started_job(&start) else { return Ok(start) };
         let done = loop {
             tokio::time::sleep(JOB_POLL).await;
             let jobs = self.jobs().await?;
@@ -179,6 +179,10 @@ impl BridgeClient {
         };
         let result = done.get("result").cloned().unwrap_or(Value::Null);
         if let Some(e) = result.get("error").and_then(Value::as_str) {
+            if ingest {
+                crate::long_job::add_error(&mut start, &format!("ingest: {e}"));
+                return Ok(start);
+            }
             let what = if id == "file.exportMedia" { "export".to_string() } else { format!("`{id}`") };
             return Err(AutomationError::App(format!("{what} failed: {e}")));
         }
@@ -446,6 +450,7 @@ mod tests {
                 log.lock().await.push(req.clone());
                 let reply = match req["params"]["command"].as_str() {
                     Some("file.exportMedia" | "photos.upload") => json!({"job": 7, "path": "/tmp/out.mov"}),
+                    Some("file.import") => json!({"items": [2], "errors": [], "ingest": {"copied": [], "job": {"job": 7}}}),
                     Some("jobs.list") => {
                         polls += 1;
                         let finished = polls >= 3;
@@ -507,6 +512,21 @@ mod tests {
         let b = BridgeClient::new(addr).unwrap();
         let e = b.execute("file.exportMedia", json!({"path": "/tmp/out.mov", "wait": true})).await.unwrap_err();
         assert!(e.to_string().contains("export failed: encode: disk full"), "{e}");
+    }
+
+    /// A waited import leaves the app free while it transcodes, like an export: its ingest runs as
+    /// a job this side polls. The import is done by then, so a failed job is one of its `errors`.
+    #[tokio::test]
+    async fn a_waited_import_is_polled_as_a_job() {
+        for (result, errors) in [(json!({"frames": 8}), json!([])), (json!({"error": "disk full"}), json!(["ingest: disk full"]))] {
+            let (addr, seen) = fake_app(result).await;
+            let b = BridgeClient::new(addr).unwrap();
+            let r = b.execute("file.import", json!({"paths": ["/tmp/a.mov"], "wait": true})).await.unwrap();
+            assert_eq!((&r["items"], &r["errors"]), (&json!([2]), &errors), "{r}");
+            let seen = seen.lock().await;
+            assert_eq!(seen[0]["params"]["params"]["wait"], json!(false));
+            assert_eq!(seen.iter().filter(|q| q["params"]["command"] == "jobs.list").count(), 3);
+        }
     }
 
     /// A stand-in for the app that serves any number of connections and answers each request on

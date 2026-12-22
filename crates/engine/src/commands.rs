@@ -1002,8 +1002,9 @@ fn detect_image_sequence(s: &Session, path: &str) -> bool {
     filmcraft_media::sequence::Numbered::parse(path).is_some() && crate::media_pool::image_sequence_frames(path, &*s.services).is_ok_and(|f| f.len() > 1)
 }
 
-/// `file.import`'s parameters (`reuse`: see [`already_imported`]).
-const IMPORT_PARAMS: &str = r#"{"paths":[str],"bin":binId?,"imageSequence":bool?,"fps":f64?,"replace":bool?,"reuse":bool?}"#;
+/// `file.import`'s parameters (`reuse`: see [`already_imported`]; `wait`: for the transcodes or
+/// proxies the project's ingest settings ask for).
+const IMPORT_PARAMS: &str = r#"{"paths":[str],"bin":binId?,"imageSequence":bool?,"fps":f64?,"replace":bool?,"reuse":bool?,"wait":bool=false}"#;
 
 /// The media item that already holds the file at `path` (`file.import` with `reuse`): one whose
 /// file is `path`, else one whose content identity (size and fingerprint) is that file's — the
@@ -1086,6 +1087,7 @@ fn import_paths(
     as_sequence: bool,
     image_rate: Option<FrameRate>,
     reuse: bool,
+    wait: bool,
 ) -> Result<Value> {
     let mut ids = Vec::new();
     let mut errors = Vec::new();
@@ -1198,8 +1200,11 @@ fn import_paths(
     // an Insta360 recording's own low-resolution copy (`.lrv`) beside it: its proxy, which
     // the 360° analyses read instead of the full-size lenses
     let camera_proxies = crate::insta360::attach_camera_proxies(s, &item_ids);
-    let ingest = match crate::proxies::ingest(s, &item_ids) {
-        Ok(v) => v,
+    let ingest = match crate::proxies::ingest(s, &item_ids, wait) {
+        Ok(v) => {
+            errors.extend(v["error"].as_str().map(|e| format!("ingest: {e}")));
+            v
+        }
         Err(e) => {
             errors.push(format!("ingest: {e}"));
             Value::Null
@@ -1912,7 +1917,8 @@ fn build() -> Vec<CommandSpec> {
             // one undo step for all of it, however many files (a Google Photos pick of hundreds
             // would otherwise fill the history), with their records, proxies and documents
             let label = import_label(&paths);
-            s.one_undo_step(&label, |s| import_paths(s, paths, bin, as_sequence, image_rate, reuse))
+            let wait = bool_p(p, "wait").unwrap_or(false);
+            s.one_undo_step(&label, |s| import_paths(s, paths, bin, as_sequence, image_rate, reuse, wait))
         }),
         cmd!(
             "file.exportInterchange",
@@ -2106,6 +2112,9 @@ fn build() -> Vec<CommandSpec> {
             crate::redact::poll(s);
             crate::scenes::poll(s);
             crate::provenance_restore::poll(s);
+            // (transcodes, proxies and scene cuts too: without a window nothing else applies them)
+            crate::proxies::poll(s);
+            crate::scene_detect::poll(s);
             Ok(Value::Array(s.jobs.iter().map(|j| crate::export_tools::job_json(s, j)).collect()))
         }),
         query!("perf.stats", "Performance Statistics", "{}", |s, _| Ok(crate::perf::stats(s))),

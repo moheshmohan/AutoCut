@@ -368,8 +368,9 @@ fn start_job(s: &mut Session, label: String, work: Vec<(ItemId, ReservedOutput, 
             Ok(_) => format!("Done in {secs:.1}s"),
             Err(e) => e.clone(),
         };
-        prog.finished.store(true, std::sync::atomic::Ordering::Relaxed);
+        // the result first: a finished job whose result is not there yet reads as one that worked
         *res.lock().unwrap_or_else(|x| x.into_inner()) = Some(r);
+        prog.finished.store(true, std::sync::atomic::Ordering::Release);
     };
     // on the background pool (ADR 0002), not beside the monitors on rayon's global pool
     let run = move || filmcraft_export::on_own_threads(0, run);
@@ -614,8 +615,10 @@ fn copy_for_ingest(s: &mut Session, item: ItemId, path: &str, dir: &Path) -> Res
     Ok(out_s)
 }
 
-/// Ingest freshly imported items per the project's ingest settings.
-pub fn ingest(s: &mut Session, items: &[ItemId]) -> Result<Value> {
+/// Ingest freshly imported items per the project's ingest settings. Transcodes and proxies are
+/// made by a job; `wait` makes them before this returns, and brings a failed one back as `error`
+/// (the items are imported, and what the job had finished is used, whatever became of the rest).
+pub fn ingest(s: &mut Session, items: &[ItemId], wait: bool) -> Result<Value> {
     let ing = s.project.settings.ingest.clone();
     if !ing.enabled || items.is_empty() {
         return Ok(Value::Null);
@@ -650,7 +653,7 @@ pub fn ingest(s: &mut Session, items: &[ItemId]) -> Result<Value> {
     let mut job = Value::Null;
     match ing.action {
         IngestAction::CreateProxies | IngestAction::CopyAndCreateProxies => {
-            let p = json!({"items": items.iter().map(|i| i.0).collect::<Vec<_>>(), "preset": if ing.preset.is_empty() { DEFAULT_PROXY_PRESET } else { ing.preset.as_str() }, "destination": destination.as_ref().map(|d| d.to_string_lossy().into_owned())});
+            let p = json!({"items": items.iter().map(|i| i.0).collect::<Vec<_>>(), "preset": if ing.preset.is_empty() { DEFAULT_PROXY_PRESET } else { ing.preset.as_str() }, "destination": destination.as_ref().map(|d| d.to_string_lossy().into_owned()), "wait": wait});
             if items.iter().any(|i| s.project.item(*i).and_then(|x| x.as_media()).is_some_and(|m| m.info.video.is_some() && m.info.kind == MediaKind::Movie)) {
                 job = create(s, &p)?;
             }
@@ -677,13 +680,23 @@ pub fn ingest(s: &mut Session, items: &[ItemId]) -> Result<Value> {
                 work.push((i, output, pr));
             }
             if !work.is_empty() {
-                let id = start_job(s, format!("Ingest: transcode {} clip(s)", work.len()), work, OnDone::ReplaceMedia, false)?;
+                let id = start_job(s, format!("Ingest: transcode {} clip(s)", work.len()), work, OnDone::ReplaceMedia, wait)?;
                 job = json!({"job": id});
             }
         }
         IngestAction::Copy => {}
     }
-    Ok(json!({"copied": copied, "job": job}))
+    let mut out = json!({"copied": copied, "job": job});
+    if wait && let Some(e) = job["job"].as_u64().and_then(|id| failure(s, id)) {
+        out["error"] = json!(e);
+    }
+    Ok(out)
+}
+
+/// Why job `id` failed, once it has.
+pub(crate) fn failure(s: &Session, id: u64) -> Option<String> {
+    let j = s.jobs.iter().find(|j| j.id == id)?;
+    j.result.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.as_ref().err().cloned()
 }
 
 pub fn commands() -> Vec<CommandSpec> {
