@@ -705,6 +705,7 @@ mod tests {
             ("rotate_3d", "rot_x", "reference_sign"),
             ("convolution_reverb", "mix", "reference_stereo"),
             ("fft_filter", "p1_gain", "fft_linear_hz"),
+            ("dynamics_rack", "output", "held_level"),
             ("lens_distortion", "curvature", "reference_sign"),
             ("light_leaks", "intensity", "reference_light_leaks"),
         ];

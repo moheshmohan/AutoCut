@@ -163,6 +163,22 @@ fn fft_filter_read_from_xml_is_linear_in_hertz_and_saved_curves_are_warned_about
     }
 }
 
+/// #6463: FCP7 XML and FCPXML carry Dynamics' `held_level`, so a new and a saved instance both come
+/// back as they were, and a file written before the flag existed reads as it did then.
+#[test]
+fn dynamics_held_level_survives_xml_and_files_without_it_keep_the_earlier_detection() {
+    for format in [Format::Fcp7Xml, Format::Fcpxml] {
+        let (new, saved) = new_and_saved("dynamics_rack", "held_level");
+        let (mut p, s) = project();
+        let a1 = p.sequence(s).unwrap().audio_tracks[0].items[0].id;
+        p.sequence_mut(s).unwrap().find_item_mut(a1).unwrap().1.effects.extend([new.clone(), saved.clone()]);
+        let (imp, text, _) = roundtrip(&p, s, format, &ExportOptions::default());
+        assert!(text.contains("held_level"), "{format:?}: {text}");
+        let after: Vec<EffectInstance> = effects_of(&imp.project, only_seq(&imp), TrackKind::Audio, "dynamics_rack").into_iter().cloned().collect();
+        assert_eq!(after.iter().map(|e| &e.params).collect::<Vec<_>>(), [&new.params, &saved.params], "{format:?}");
+    }
+}
+
 /// A Lens Distortion through FCP7 XML and FCPXML (upstream FilmCraft 6c9c19c1f to 7b9453faa,
 /// #6510). A new one comes back with its Fill Alpha and Fill Color (AutoCut's FCPXML keeps static
 /// values of every type). A saved one (no flag, no Fill fields) is written with Fill Alpha off, as

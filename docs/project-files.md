@@ -56,12 +56,14 @@ them, and Reset leaves them as they are. No schema step is involved.
 | `reference_sign` | VR Projection, 3D Rotate, Lens Distortion | Pan, X/Y Rotation and Curvature turn the reference's way; Lens Distortion also bends, decentres and fills (Fill Alpha, Fill Color) like it |
 | `reference_stereo` | Convolution Reverb | each channel of a pair keeps its own reverb (a saved one sums to mono) |
 | `fft_linear_hz` | FFT Filter | Linear runs in hertz and is the default (a saved one runs on a log axis, Smooth when it has no Interpolation) |
+| `held_level` | Dynamics | the gate and expander read a level held for 25 ms, so a tone's zero crossings don't close them (a saved one reads each sample's own peak) |
 | `reference_light_leaks` | Light Leaks | the washes and streak below |
 
 A field a saved instance lacks takes the value it had then, where a default changed (Lighting
 Effects, Camera Blur, Edge Feather, Strobe Light, Brush Strokes, and the effects above).
 
-FCP7 XML and FCPXML carry declared parameters only. They hold the reference's directions (a saved
+FCP7 XML and FCPXML carry declared parameters only, and `held_level`: a file written before it, or
+by another application, reads as a Dynamics saved then. They hold the reference's directions (a saved
 instance is written turned round, so the file shows the same picture), and every effect read back
 from them is a new instance. An export warns about what a file read back can't give back as it
 was: a saved Convolution Reverb's mono sum, a saved FFT Filter curve, a saved Lens Distortion that

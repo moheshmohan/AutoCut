@@ -828,7 +828,8 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                     self.report.warn(format!("effect \"{name}\" is not supported and was skipped"));
                     return;
                 };
-                let mut inst = def.instance();
+                let has_flag = crate::reference::carried_flag(def.id).and_then(find).and_then(|p| child_bool(p, "value")).unwrap_or(false);
+                let mut inst = crate::reference::as_read(def, has_flag);
                 inst.enabled = enabled;
                 for pd in &def.params {
                     let Some(p) = find(pd.id).or_else(|| find(pd.label)) else { continue };
@@ -1682,6 +1683,11 @@ impl Exp<'_, '_> {
                     self.report.warn(format!("curve parameters of \"{}\" are not supported by FCP7 XML", def.name));
                 }
             }
+        }
+        if let Some(flag) = crate::reference::carried_flag(def.id)
+            && let Some(ParamValue::Bool(on)) = e.params.get(flag).map(|p| &p.value)
+        {
+            self.simple_param(flag, flag, bool_str(*on));
         }
         self.close_effect();
     }

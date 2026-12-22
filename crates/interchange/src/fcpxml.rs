@@ -1134,7 +1134,13 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                     let name = filter_name(a, &self.effects);
                     match find_effect_by_name(&name).filter(|d| !d.intrinsic) {
                         Some(d) => {
-                            let mut inst = d.instance();
+                            let has_flag = crate::reference::carried_flag(d.id).is_some_and(|flag| {
+                                children(a, "param").any(|p| {
+                                    p.attribute("key").or(p.attribute("name")) == Some(flag)
+                                        && matches!(p.attribute("value").map(str::trim), Some("1" | "true"))
+                                })
+                            });
+                            let mut inst = crate::reference::as_read(d, has_flag);
                             inst.enabled = flag(a, "enabled").unwrap_or(true);
                             for p in children(a, "param") {
                                 let (Some(k), Some(v)) = (p.attribute("key").or(p.attribute("name")), p.attribute("value")) else { continue };
@@ -1621,6 +1627,7 @@ impl Exp<'_, '_> {
                 (ParamValue::Float(v), _) => num(*v),
                 (ParamValue::Choice(i), Some(ParamValue::Choice(_))) => i.to_string(),
                 (ParamValue::Bool(b), Some(ParamValue::Bool(_))) => u8::from(*b).to_string(),
+                (ParamValue::Bool(b), None) if crate::reference::carried_flag(&e.effect) == Some(key.as_str()) => u8::from(*b).to_string(),
                 (ParamValue::Text(t), Some(ParamValue::Text(_))) => crate::xml::escape_attr(t),
                 (ParamValue::Color(c), Some(ParamValue::Color(_))) => {
                     let [red, green, blue, alpha] = c.map(|x| x.clamp(0.0, 1.0));

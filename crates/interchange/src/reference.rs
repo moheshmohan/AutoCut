@@ -9,18 +9,41 @@
 //! `EffectDef::instance` and so carries the flags. What a file read back can't show as it was is
 //! warned about on export. OTIO keeps the whole instance, flags and all, and does not come
 //! through here.
+//!
+//! [`carried_flag`] names the flags that are written after all: those of effects whose files must
+//! keep reading as they did. A file without the flag gives an instance without it.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use filmcraft_project::effect::{REFERENCE_SIGN, REFERENCE_STEREO, reference_sign_params};
-use filmcraft_project::{EffectInstance, ItemId, ItemKind, ParamValue, Project, Sequence};
+use filmcraft_project::effect::{DYNAMICS_HELD_LEVEL, REFERENCE_SIGN, REFERENCE_STEREO, reference_sign_params};
+use filmcraft_project::{EffectDef, EffectInstance, ItemId, ItemKind, ParamValue, Project, Sequence};
 
 use crate::Report;
 
 /// Whether `e` carries the hidden flag `flag`, set.
 fn flagged(e: &EffectInstance, flag: &str) -> bool {
     matches!(e.param(flag).map(|p| &p.value), Some(ParamValue::Bool(true)))
+}
+
+/// The hidden flag FCP7 XML and FCPXML carry for `effect`, as one parameter more than it declares.
+/// A new instance written with it comes back as it was; a file written before the flag existed, or
+/// by another application, has none, and its effect sounds as it always has when read.
+pub(crate) fn carried_flag(effect: &str) -> Option<&'static str> {
+    match effect {
+        "dynamics_rack" => Some(DYNAMICS_HELD_LEVEL),
+        _ => None,
+    }
+}
+
+/// The instance an effect read from FCP7 XML or FCPXML starts from, before the file's own values go
+/// in: a new one, without its [`carried_flag`] unless the file has it (`flag_in_file`).
+pub(crate) fn as_read(d: &EffectDef, flag_in_file: bool) -> EffectInstance {
+    let mut inst = d.instance();
+    if !flag_in_file && let Some(flag) = carried_flag(d.id) {
+        inst.params.remove(flag);
+    }
+    inst
 }
 
 /// `e` as FCP7 XML and FCPXML hold it: unchanged for a new instance, and with the parameters

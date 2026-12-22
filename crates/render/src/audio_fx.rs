@@ -218,6 +218,15 @@ pub(crate) fn mapping(id: &str) -> Option<Mapping> {
                 set_if_changed(d, filmcraft_project::effect::FFT_LINEAR_HZ, if e.uses_linear_fft_hz() { 1.0 } else { 0.0 });
             },
         },
+        // DIRECT, plus the hidden flag that gives a new instance's gate and expander a held level (#6463)
+        "dynamics_rack" => Mapping {
+            dsp: "dynamics_rack",
+            preroll: |_, _| direct_preroll("dynamics_rack"),
+            apply: |d, e, t| {
+                direct(d, e, t);
+                set_if_changed(d, filmcraft_project::effect::DYNAMICS_HELD_LEVEL, if e.holds_dynamics_level() { 1.0 } else { 0.0 });
+            },
+        },
         "surround_reverb" => {
             Mapping { dsp: "surround_reverb", preroll: |e, t| (e.f64_at("decay", t) + e.f64_at("predelay", t) / 1000.0).clamp(0.12, 8.0), apply: direct }
         }
@@ -372,15 +381,24 @@ pub(crate) fn forget_stream(id: u64) {
     cache().lock().unwrap_or_else(|e| e.into_inner()).forget(|k| k.0.id == id);
 }
 
+/// The hidden flags that choose how an effect sounds: an instance made after a change never
+/// continues the chain of one saved before it.
+pub(crate) fn hash_flags(e: &EffectInstance, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    match e.effect.as_str() {
+        "fft_filter" => e.uses_linear_fft_hz().hash(h),
+        "dynamics_rack" => e.holds_dynamics_level().hash(h),
+        _ => {}
+    }
+}
+
 fn structure_hash(item: &TrackItem) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for (e, m) in active(item) {
         e.effect.hash(&mut h);
         m.dsp.hash(&mut h);
-        if e.effect == "fft_filter" {
-            e.uses_linear_fft_hz().hash(&mut h);
-        }
+        hash_flags(e, &mut h);
     }
     h.finish()
 }
@@ -530,6 +548,44 @@ mod tests {
         }
         assert!(info.params.iter().any(|s| s.id == FFT_LINEAR_HZ));
         assert!((latency("fft_filter", 48_000), direct_preroll("fft_filter")) == (2048, 0.12));
+    }
+
+    /// #6463 (upstream FilmCraft 45302e4e1 to 051c32444): the gate of a new Dynamics reads a held
+    /// level, so a tone above its threshold passes; one saved without the `held_level` flag makes
+    /// the DSP's plain default sound, sample for sample (which the audio-dsp tests hold to the
+    /// loop as it was before the flag).
+    #[test]
+    fn dynamics_holds_its_level_only_on_new_instances() {
+        use filmcraft_project::{Param, ParamValue, effect::DYNAMICS_HELD_LEVEL};
+        let mut new = filmcraft_project::find_effect("dynamics_rack").unwrap().instance();
+        assert!(new.holds_dynamics_level());
+        let settings = [("gate_threshold", -30.0), ("gate_hold", 0.0), ("gate_release", 5.0)];
+        for (id, v) in settings {
+            new.params.insert(id.into(), Param::new(ParamValue::Float(v)));
+        }
+        for (id, on) in [("gate_on", true), ("comp_on", false)] {
+            new.params.insert(id.into(), Param::new(ParamValue::Bool(on)));
+        }
+        let mut saved = new.clone();
+        saved.params.remove(DYNAMICS_HELD_LEVEL);
+        let tone: Vec<f32> = (0..24_000).map(|i| 0.1 * (std::f32::consts::TAU * 300.0 * i as f32 / 48000.0).sin()).collect();
+        let run = |mut fx: Box<dyn AudioEffect>| {
+            let (mut l, mut r) = (tone.clone(), tone.clone());
+            fx.process(&mut [&mut l, &mut r]);
+            l
+        };
+        let peak = |x: &[f32]| x[12_000..].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let made = |e: &EffectInstance| run(configured(e, Tick::ZERO, 48000).unwrap());
+        assert!(peak(&made(&new)) > 0.099, "a −20 dB tone through a −30 dB gate");
+        let kept = made(&saved);
+        assert!(peak(&kept) < 0.095, "the saved gate no longer cuts between the tone's peaks");
+        let mut plain = filmcraft_audio_dsp::create_effect("dynamics_rack", 48000.0, 2).unwrap();
+        for (id, v) in settings {
+            plain.set_param(id, v as f32);
+        }
+        plain.set_param("gate_on", 1.0);
+        plain.set_param("comp_on", 0.0);
+        assert!(run(plain).iter().zip(&kept).all(|(a, b)| a.to_bits() == b.to_bits()), "a saved instance changed");
     }
 
     #[test]

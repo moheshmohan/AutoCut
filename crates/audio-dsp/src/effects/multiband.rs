@@ -2,6 +2,8 @@
 //! Multiband Compressor (Linkwitz–Riley crossovers with all-pass phase compensation, so the
 //! bands sum to an all-pass) and the Tube-modeled Compressor.
 
+use std::collections::VecDeque;
+
 use super::dynamics::{compressor_curve, expander_curve};
 use super::util::{coef, lin_db};
 use crate::biquad::{Biquad, Coeffs, FilterType};
@@ -11,6 +13,15 @@ use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_t
 const GATE_RANGE: f32 = 80.0;
 /// Most expander attenuation (dB).
 const EXP_RANGE: f32 = 60.0;
+/// Window of the held level the Dynamics gate and expander read with `held_level` on: the loudest
+/// sample of the last window, one period of a 20 Hz tone's rectified wave, so a steady tone down to
+/// 20 Hz reads as its peak level between its peaks. The window slides with every sample, so the
+/// level does not depend on where a render chain started.
+const DET_HOLD_MS: f32 = 25.0;
+/// How fast the held level falls when an old peak drops out (time constant).
+const DET_RELEASE_MS: f32 = 2.0;
+/// The longest window kept (samples): 25 ms at 2.6 MHz, whatever rate a caller asks for.
+const DET_MAX_WINDOW: u64 = 1 << 16;
 
 #[inline]
 fn smooth(env: &mut f32, target: f32, att: f32, rel: f32) {
@@ -39,11 +50,62 @@ pub fn soft_clip(x: f32, t: f32) -> f32 {
 
 // --------------------------------------------------------------------------------- dynamics
 
-/// Premiere-style Dynamics: Auto Gate, Compressor, Expander and Limiter sections in series
-/// (stereo-linked peak detection), plus output gain.
+/// The level the Dynamics gate and expander read with `held_level` on: it rises to each peak at
+/// once and holds it for [`DET_HOLD_MS`].
+struct HeldLevel {
+    /// Linear peak level.
+    level: f32,
+    /// The window's candidates for its loudest sample: sample number and level, levels falling.
+    peaks: VecDeque<(u64, f32)>,
+    /// The next sample's number.
+    pos: u64,
+    window: u64,
+    release: f32,
+}
+
+impl HeldLevel {
+    fn new(sample_rate: f32) -> Self {
+        let window = ((DET_HOLD_MS * 0.001 * sample_rate) as u64).clamp(1, DET_MAX_WINDOW);
+        HeldLevel { level: 0.0, peaks: VecDeque::with_capacity(window as usize + 1), pos: 0, window, release: coef(DET_RELEASE_MS, sample_rate) }
+    }
+    fn reset(&mut self) {
+        self.level = 0.0;
+        self.peaks.clear();
+        self.pos = 0;
+    }
+    /// The held level with the next sample's peak in it.
+    #[inline]
+    fn next(&mut self, peak: f32) -> f32 {
+        // a broken sample is no level
+        let peak = if peak.is_finite() { peak } else { 0.0 };
+        // sliding maximum: a sample no louder than a newer one can never be the loudest again
+        while self.peaks.back().is_some_and(|&(_, v)| v <= peak) {
+            self.peaks.pop_back();
+        }
+        if self.peaks.front().is_some_and(|&(at, _)| at.saturating_add(self.window) <= self.pos) {
+            self.peaks.pop_front();
+        }
+        self.peaks.push_back((self.pos, peak));
+        self.pos = self.pos.saturating_add(1);
+        let held = self.peaks.front().map_or(0.0, |&(_, v)| v);
+        self.level = if held >= self.level { held } else { (self.level * self.release).max(held) };
+        if self.level < 1e-10 {
+            self.level = 0.0;
+        }
+        self.level
+    }
+}
+
+/// Premiere-style Dynamics: Auto Gate, Compressor, Expander and Limiter sections in series,
+/// plus output gain, all stereo-linked. The compressor and limiter read each sample's own peak,
+/// smoothed by their attack and release. With `held_level` on, the gate and expander read a level
+/// that rises to each peak at once and holds it for 25 ms, so a tone reads as its peak level and
+/// its zero crossings do not read as silence (#6402); with it off, as in every instance saved
+/// before it, they read each sample's own peak too.
 pub struct DynamicsRack {
     pv: ParamValues,
     sr: f32,
+    held: HeldLevel,
     gate_env: f32,
     gate_hold: u32,
     exp_env: f32,
@@ -77,12 +139,15 @@ impl DynamicsRack {
         ParamSpec::log("lim_release", "Limiter Release", 1.0, 1000.0, 50.0, Unit::Milliseconds),
         ParamSpec::toggle("soft_clip", "Soft Clip", false),
         ParamSpec::new("output", "Output Gain", -30.0, 30.0, 0.0, Unit::Decibels),
+        // the gate and expander read a held level; off keeps an instance saved before it as it was
+        ParamSpec::toggle("held_level", "Held Level", false),
     ];
 
     pub fn new(sample_rate: f32, _channels: usize) -> Self {
         let mut s = DynamicsRack {
             pv: ParamValues::new(Self::PARAMS),
             sr: sample_rate,
+            held: HeldLevel::new(sample_rate),
             gate_env: 0.0,
             gate_hold: 0,
             exp_env: 0.0,
@@ -156,6 +221,7 @@ impl AudioEffect for DynamicsRack {
         (band == 0).then(|| input_db + self.static_gain(input_db) + self.pv.v("output") + self.makeup_db())
     }
     fn reset(&mut self) {
+        self.held.reset();
         self.gate_env = 0.0;
         self.gate_hold = 0;
         self.exp_env = 0.0;
@@ -171,14 +237,17 @@ impl AudioEffect for DynamicsRack {
         let (comp_on, ct, cr) = (p.on("comp_on"), p.v("comp_threshold"), p.v("comp_ratio"));
         let (lim_on, lt) = (p.on("lim_on"), p.v("lim_threshold"));
         let clip = p.on("soft_clip");
+        let held = p.on("held_level");
         let ceiling = db_to_gain(lt);
         let c = self.c;
         for i in 0..n {
             let peak = channels.iter().fold(0.0f32, |a, ch| a.max(ch[i].abs()));
+            // the level the compressor and limiter read, and the one the gate and expander read
             let mut l = lin_db(peak);
+            let mut lh = if held { lin_db(self.held.next(peak)) } else { l };
             let mut g = 0.0f32;
             if gate_on {
-                let target = if l < gt { -GATE_RANGE } else { 0.0 };
+                let target = if lh < gt { -GATE_RANGE } else { 0.0 };
                 if target >= 0.0 {
                     self.gate_hold = self.hold;
                     smooth(&mut self.gate_env, 0.0, c[1], c[0]);
@@ -189,9 +258,10 @@ impl AudioEffect for DynamicsRack {
                 }
                 g += self.gate_env;
                 l += self.gate_env;
+                lh += self.gate_env;
             }
             if exp_on {
-                let target = expander_curve(l, et, er, EXP_RANGE) - l;
+                let target = expander_curve(lh, et, er, EXP_RANGE) - lh;
                 smooth(&mut self.exp_env, target, c[2], c[3]);
                 g += self.exp_env;
                 l += self.exp_env;
@@ -624,6 +694,8 @@ impl AudioEffect for TubeCompressor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effects::create_effect;
+    use crate::testutil::{Rng, sine};
 
     #[test]
     fn zero_tube_times_follow_the_detector_even_after_sustained_reduction() {
@@ -640,6 +712,142 @@ mod tests {
                 let target = fx.transfer_db(0, level).unwrap() - level;
                 assert!((fx.env - target).abs() < 1e-5, "{rate}: {} vs {target}", fx.env);
             }
+        }
+    }
+
+    const SR: f32 = 48000.0;
+
+    /// The Dynamics process loop as it was before `held_level`, every section reading the sample's
+    /// own peak: the reference for instances saved without the flag. Not to be brought up to date.
+    fn earlier_loop(rack: &mut DynamicsRack, channels: &mut [Vec<f32>; 2]) {
+        let p = &rack.pv;
+        let (gate_on, gt) = (p.on("gate_on"), p.v("gate_threshold"));
+        let (exp_on, et, er) = (p.on("exp_on"), p.v("exp_threshold"), p.v("exp_ratio"));
+        let (comp_on, ct, cr) = (p.on("comp_on"), p.v("comp_threshold"), p.v("comp_ratio"));
+        let (lim_on, lt) = (p.on("lim_on"), p.v("lim_threshold"));
+        let clip = p.on("soft_clip");
+        let ceiling = db_to_gain(lt);
+        let c = rack.c;
+        for i in 0..channels[0].len() {
+            let peak = channels.iter().fold(0.0f32, |a, ch| a.max(ch[i].abs()));
+            let mut l = lin_db(peak);
+            let mut g = 0.0f32;
+            if gate_on {
+                let target = if l < gt { -GATE_RANGE } else { 0.0 };
+                if target >= 0.0 {
+                    rack.gate_hold = rack.hold;
+                    smooth(&mut rack.gate_env, 0.0, c[1], c[0]);
+                } else if rack.gate_hold > 0 {
+                    rack.gate_hold -= 1;
+                } else {
+                    smooth(&mut rack.gate_env, target, c[1], c[1]);
+                }
+                g += rack.gate_env;
+                l += rack.gate_env;
+            }
+            if exp_on {
+                let target = expander_curve(l, et, er, EXP_RANGE) - l;
+                smooth(&mut rack.exp_env, target, c[2], c[3]);
+                g += rack.exp_env;
+                l += rack.exp_env;
+            }
+            if comp_on {
+                let target = compressor_curve(l, ct, cr, 0.0) - l;
+                smooth(&mut rack.comp_env, target, c[4], c[5]);
+                g += rack.comp_env;
+                l += rack.comp_env;
+            }
+            if lim_on {
+                let target = (lt - l).min(0.0);
+                if target < rack.lim_env {
+                    rack.lim_env = target;
+                } else {
+                    smooth(&mut rack.lim_env, target, 0.0, c[7]);
+                }
+                g += rack.lim_env;
+            }
+            let gain = db_to_gain(g);
+            let o = rack.out.tick();
+            for ch in channels.iter_mut() {
+                let mut y = ch[i] * gain;
+                if lim_on {
+                    y = if clip { soft_clip(y, ceiling) } else { y.clamp(-ceiling, ceiling) };
+                }
+                ch[i] = y * o;
+            }
+        }
+    }
+
+    /// A tone stepping through loud and quiet stretches, over noise, different on each side.
+    fn signal(n: usize) -> [Vec<f32>; 2] {
+        let mut r = Rng::new(9);
+        let levels = [1.0f32, 0.004, 0.002, 0.2, 0.0003, 0.0, 0.6, 0.01];
+        let tone = sine(220.0, 1.0, f64::from(SR), n, 0.0);
+        let mut side = |shift: usize| -> Vec<f32> {
+            tone.iter().enumerate().map(|(i, v)| levels[(i / 1800 + shift) % levels.len()] * (0.8 * v + 0.2 * r.uniform())).collect()
+        };
+        [side(0), side(1)]
+    }
+
+    /// Without `held_level` (an instance saved before it), Dynamics makes the very samples it made
+    /// before the flag existed, whichever sections are on; with it the gate and expander differ.
+    #[test]
+    fn dynamics_without_the_held_level_renders_as_it_always_did() {
+        let sections = ["gate_on", "exp_on", "comp_on", "lim_on", "soft_clip", "comp_auto"];
+        let settings =
+            [("gate_threshold", -30.0), ("gate_hold", 3.0), ("exp_threshold", -25.0), ("exp_ratio", 3.0), ("comp_ratio", 4.0), ("lim_threshold", -9.0)];
+        for mask in 0..1u32 << sections.len() {
+            let build = |held: bool| {
+                let mut d = DynamicsRack::new(SR, 2);
+                for (k, id) in sections.iter().enumerate() {
+                    assert!(d.set_param(id, (mask >> k & 1) as f32));
+                }
+                for (id, v) in settings {
+                    assert!(d.set_param(id, v));
+                }
+                if held {
+                    assert!(d.set_param("held_level", 1.0));
+                }
+                d.reset();
+                d
+            };
+            let x = signal(14_400);
+            let run = |d: &mut DynamicsRack| {
+                let [mut l, mut r] = x.clone();
+                for (a, b) in l.chunks_mut(700).zip(r.chunks_mut(700)) {
+                    d.process(&mut [a, b]);
+                }
+                [l, r]
+            };
+            let mut before = x.clone();
+            earlier_loop(&mut build(false), &mut before);
+            let bits = |y: &[Vec<f32>; 2]| y.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert!(bits(&run(&mut build(false))) == bits(&before), "sections {mask:06b}: a saved instance changed");
+            // only the gate and the expander read the held level
+            assert_eq!(bits(&run(&mut build(true))) == bits(&before), mask & 3 == 0, "sections {mask:06b}: a new instance");
+        }
+    }
+
+    /// A sample that is no number, or endless, neither sticks in the held level nor makes the
+    /// samples after it broken; and a rate no file has gets a window all the same.
+    #[test]
+    fn dynamics_held_level_survives_broken_samples_and_rates() {
+        let mut level = HeldLevel::new(SR);
+        assert_eq!(level.next(0.5), 0.5);
+        for broken in [f32::NAN, f32::INFINITY] {
+            assert_eq!(level.next(broken), 0.5);
+        }
+        for _ in 0..4800 {
+            level.next(0.25);
+        }
+        assert_eq!(level.next(0.25), 0.25, "the level follows the signal after 25 ms");
+        for rate in [0.0, -1.0, 1.0, 1e12, f32::NAN, f32::INFINITY] {
+            assert!((1..=DET_MAX_WINDOW).contains(&HeldLevel::new(rate).window), "{rate}");
+            let mut fx = create_effect("dynamics_rack", rate, 2).unwrap();
+            fx.set_param("held_level", 1.0);
+            fx.set_param("gate_on", 1.0);
+            let (mut l, mut r) = (vec![0.5f32; 64], vec![0.5f32; 64]);
+            fx.process(&mut [&mut l, &mut r]);
         }
     }
 }

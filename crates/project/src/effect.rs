@@ -108,6 +108,9 @@ impl EffectDef {
         if self.id == "fft_filter" {
             params.insert(FFT_LINEAR_HZ.to_string(), Param::new(ParamValue::Bool(true)));
         }
+        if self.id == "dynamics_rack" {
+            params.insert(DYNAMICS_HELD_LEVEL.to_string(), Param::new(ParamValue::Bool(true)));
+        }
         if self.id == "light_leaks" {
             params.insert(REFERENCE_LIGHT_LEAKS.to_string(), Param::new(ParamValue::Bool(true)));
         }
@@ -143,6 +146,12 @@ pub const FFT_LINEAR_HZ: &str = "fft_linear_hz";
 /// Direction. An instance saved without it keeps the earlier noise-based look, and fields it lacks
 /// keep the earlier defaults (Reset too). Hidden like [`REFERENCE_SIGN`].
 pub const REFERENCE_LIGHT_LEAKS: &str = "reference_light_leaks";
+
+/// Hidden per-instance flag on Dynamics, `true` on an instance made after its gate and expander were
+/// changed to read a level held for 25 ms instead of each sample's own peak (#6463), which a tone's
+/// zero crossings closed. An instance saved without it keeps the per-sample detection, so opening a
+/// saved project never changes its sound. Hidden like [`REFERENCE_SIGN`].
+pub const DYNAMICS_HELD_LEVEL: &str = "held_level";
 
 /// The parameters whose sign [`REFERENCE_SIGN`] turns round, for the effects that carry it:
 /// VR Projection's Pan (#6340), 3D Rotate's X and Y Rotation (#6331) and Lens Distortion's
@@ -198,6 +207,11 @@ impl EffectInstance {
     /// Whether the Linear FFT Filter curve runs in hertz rather than on a logarithmic frequency axis.
     pub fn uses_linear_fft_hz(&self) -> bool {
         self.param(FFT_LINEAR_HZ).and_then(|p| p.value.as_bool()) == Some(true)
+    }
+    /// Whether this Dynamics instance's gate and expander read a held level (a new instance) rather than
+    /// each sample's own peak.
+    pub fn holds_dynamics_level(&self) -> bool {
+        self.param(DYNAMICS_HELD_LEVEL).and_then(|p| p.value.as_bool()) == Some(true)
     }
     /// Whether this Light Leaks instance draws the washes and streak (a new instance) rather than the
     /// earlier noise.
@@ -1063,7 +1077,7 @@ mod tests {
             assert!(e.params.iter().all(|p| inst.params.contains_key(p.id)), "{}", e.id);
             let extra: Vec<&String> = inst.params.keys().filter(|k| e.param(k).is_none()).collect();
             assert!(
-                extra.iter().all(|k| [REFERENCE_SIGN, REFERENCE_STEREO, FFT_LINEAR_HZ, REFERENCE_LIGHT_LEAKS].contains(&k.as_str())),
+                extra.iter().all(|k| [REFERENCE_SIGN, REFERENCE_STEREO, FFT_LINEAR_HZ, REFERENCE_LIGHT_LEAKS, DYNAMICS_HELD_LEVEL].contains(&k.as_str())),
                 "{}: {extra:?}",
                 e.id
             );
