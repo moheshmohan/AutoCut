@@ -663,6 +663,10 @@ pub fn spawn_export(s: &mut Session, project: Arc<Project>, seq: ItemId, mut set
     let run = move || {
         // on the background pool (ADR 0002), not beside the monitors on rayon's global pool
         let r = filmcraft_export::on_own_threads(settings.max_threads, || filmcraft_export::export(&project, seq, &settings, &provider, &prog))
+            .map(|mut r| {
+                r.warnings.extend(provider.undecoded());
+                r
+            })
             .map_err(|e| e.to_string());
         *offline.lock().unwrap_or_else(|x| x.into_inner()) = provider.offline_used();
         if let Err(e) = &r {

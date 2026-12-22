@@ -17,7 +17,7 @@
 //!   (`Interpretation::raw`, part of the cache key), also after a refresh or a relink, and never
 //!   read from a proxy (a proxy has the settings of the day it was made baked in).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -32,6 +32,7 @@ use filmcraft_render::offline::OfflineReason;
 use filmcraft_time::Tick;
 
 use crate::Services;
+use crate::watched::{Seen, Watched};
 
 /// Why an item renders the offline slate, as last seen by the pool.
 #[derive(Clone, Debug, PartialEq)]
@@ -704,15 +705,16 @@ pub struct PoolProvider {
     pub services: Arc<dyn Services>,
     /// Ignore proxies (export always renders full resolution).
     pub full_res: bool,
-    /// Items asked for so far, when recording ([`PoolProvider::recording`]).
-    used: Option<Mutex<BTreeSet<ItemId>>>,
+    /// Items asked for so far, and what became of their pictures, when recording
+    /// ([`PoolProvider::recording`]).
+    used: Option<Mutex<BTreeMap<ItemId, Arc<Mutex<Seen>>>>>,
 }
 
 impl PoolProvider {
     /// This provider, remembering the items it is asked for so [`PoolProvider::offline_used`] can
-    /// tell which of them rendered offline.
+    /// tell which of them rendered offline, and [`PoolProvider::undecoded`] which are damaged.
     pub fn recording(mut self) -> Self {
-        self.used = Some(Mutex::new(BTreeSet::new()));
+        self.used = Some(Mutex::default());
         self
     }
 
@@ -720,7 +722,7 @@ impl PoolProvider {
     /// item order (subclips count as their media). Empty when not recording.
     pub fn offline_used(&self) -> Vec<OfflineMedia> {
         let Some(used) = &self.used else { return Vec::new() };
-        let used = used.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let used: Vec<ItemId> = used.lock().unwrap_or_else(|e| e.into_inner()).keys().copied().collect();
         let media: BTreeSet<ItemId> = used.into_iter().filter_map(|i| self.project.resolve_media(i).map(|(id, _, _)| id)).collect();
         media
             .into_iter()
@@ -736,14 +738,40 @@ impl PoolProvider {
             })
             .collect()
     }
+
+    /// Per media item asked for since [`PoolProvider::recording`] that has pictures its decoder
+    /// failed on (a damaged file): how many, from where on and why. The render has nothing in
+    /// their place. Media without a decoder is not among them: it renders as the slate, and
+    /// [`PoolProvider::offline_used`] names it.
+    pub fn undecoded(&self) -> Vec<String> {
+        let Some(used) = &self.used else { return Vec::new() };
+        let used = used.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut media: BTreeMap<ItemId, Seen> = BTreeMap::new();
+        for (item, seen) in used {
+            // (subclips count as their media)
+            let id = self.project.resolve_media(item).map_or(item, |(id, _, _)| id);
+            media.entry(id).or_default().add(&seen.lock().unwrap_or_else(|e| e.into_inner()));
+        }
+        let name = |id| self.project.item(id).map(|i| i.name.clone()).unwrap_or_default();
+        media
+            .into_iter()
+            .filter_map(|(id, seen)| seen.missing(&name(id), "export").unwrap_or_else(|e| Some(format!("{e}, so the export has nothing there"))))
+            .collect()
+    }
 }
 
 impl filmcraft_render::SourceProvider for PoolProvider {
     fn source(&self, item: ItemId) -> Option<SharedSource> {
-        if let Some(used) = &self.used {
-            used.lock().unwrap_or_else(|e| e.into_inner()).insert(item);
-        }
-        if self.full_res { self.pool.full_res_source(&self.project, item, &*self.services) } else { self.pool.source_for(&self.project, item, &*self.services) }
+        let seen = self.used.as_ref().map(|used| used.lock().unwrap_or_else(|e| e.into_inner()).entry(item).or_default().clone());
+        let src = if self.full_res {
+            self.pool.full_res_source(&self.project, item, &*self.services)
+        } else {
+            self.pool.source_for(&self.project, item, &*self.services)
+        }?;
+        Some(match seen {
+            Some(seen) => Watched::new(src, seen),
+            None => src,
+        })
     }
 
     fn audio_copy(&self, item: ItemId, stream: usize) -> Option<SharedSource> {

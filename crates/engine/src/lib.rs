@@ -182,6 +182,7 @@ pub mod voiceover;
 pub mod vr360;
 pub mod vr_moves;
 pub mod waited;
+mod watched;
 pub mod youtube;
 
 use std::sync::Arc;
@@ -1069,7 +1070,8 @@ impl Session {
             match j.exporter.step(&j.provider, &j.progress) {
                 Ok(filmcraft_export::Step::Progress) => {}
                 Ok(filmcraft_export::Step::Pending) => return true,
-                Ok(filmcraft_export::Step::Done(r)) => {
+                Ok(filmcraft_export::Step::Done(mut r)) => {
+                    r.warnings.extend(j.provider.undecoded());
                     *j.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(Ok(r));
                     self.stepped.remove(0);
                 }

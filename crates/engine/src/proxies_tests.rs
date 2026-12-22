@@ -245,6 +245,41 @@ fn a_proxy_without_a_picture_is_a_failure() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// An export of a damaged file has nothing where its pictures don't decode, and said nothing of it.
+/// Its report now names the file and how much is missing. (Media without a decoder is drawn as the
+/// slate, and `offlineMedia` names it, as before.)
+#[test]
+fn an_export_says_which_pictures_it_misses() {
+    let root = tmp_dir("export-damaged");
+    let files = [root.join("a.mov"), root.join("b.mov")];
+    make_movie(&files[0], DemoScene::Aurora, W, H, 12);
+    make_movie(&files[1], DemoScene::Plasma, W, H, 12);
+    let cases: [(fn(f64) -> bool, bool, Option<&str>); 4] = [
+        (|_| false, false, None),
+        (|t| t < 0.1, false, Some("3 pictures could not be decoded and are missing in the export (first at 0.00 s")),
+        (|_| true, false, Some("none of its pictures could be decoded")),
+        (|_| true, true, None),
+    ];
+    for (k, (fails, unsupported, said)) in cases.into_iter().enumerate() {
+        let (mut s, items, _) = session_with(&[&files[0], &files[1]]);
+        let good = s.media.full_res_source(&s.project, items[0], &*s.services).unwrap();
+        s.media.insert_file(items[0], &files[0].to_string_lossy(), std::sync::Arc::new(Damaged(good, fails, unsupported)));
+        let path = root.join(format!("out-{k}.png"));
+        let r = s.execute("file.exportMedia", json!({"path": path, "format": "png", "wait": true})).unwrap();
+        let warnings = r["result"]["warnings"].as_array().cloned().unwrap_or_default();
+        match said {
+            Some(said) => {
+                assert_eq!(warnings.len(), 1, "case {k}: only the damaged file is named: {r}");
+                let w = warnings[0].as_str().unwrap();
+                assert!(w.starts_with("a.mov: ") && w.contains(said) && w.contains("ProRes: slice 0"), "case {k}: {w}");
+            }
+            None => assert!(warnings.is_empty(), "case {k}: {r}"),
+        }
+        assert_eq!(r["offlineMedia"].as_array().map(Vec::len), Some(usize::from(unsupported)), "case {k}: {r}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Without a window (`filmcraft-cli mcp`) nothing but `jobs.list` applies what a media job made:
 /// a client that polls it for the job's end has the proxies attached by then.
 #[test]

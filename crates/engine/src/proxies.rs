@@ -16,21 +16,18 @@
 //! - **Ingest.** With ingest enabled, `file.import` copies (verified by fingerprint), transcodes
 //!   and/or creates proxies.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use filmcraft_export::{ExportSettings, Format, Progress, Report};
-use filmcraft_frame::{AudioBuffer, VideoFrame};
-use filmcraft_media::raw::{RawInfo, RawSettings};
-use filmcraft_media::spherical::LensModel;
-use filmcraft_media::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource, Spherical};
+use filmcraft_media::{MediaKind, SharedSource};
 use filmcraft_project::{IngestAction, ItemId, ItemKind, MediaClip, MediaRef, Project, SequenceSettings, TrackKind};
 use filmcraft_time::{Tick, TimeRange};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::commands::{CommandSpec, always, bad, bool_p, str_p, target_items_p, u64_p};
+use crate::watched::Watched;
 use crate::{EngineError, Result, Session};
 
 /// A proxy / transcode preset.
@@ -300,103 +297,6 @@ fn no_video_in_file(name: &str) -> String {
     format!("{name}: its file has no video")
 }
 
-/// Most pictures [`Watched`] keeps the times of.
-const MAX_UNDECODED: usize = 100_000;
-
-/// A source that remembers which of its pictures could not be decoded. The renderer leaves such a
-/// picture out and carries on, so a copy made of a damaged file has nothing where they were, and
-/// nobody would know.
-struct Watched {
-    inner: SharedSource,
-    seen: Mutex<Seen>,
-}
-
-#[derive(Default)]
-struct Seen {
-    decoded: bool,
-    failed: BTreeSet<Tick>,
-    /// What the decoder said of the first one that failed.
-    why: String,
-}
-
-impl Watched {
-    fn new(inner: SharedSource) -> Arc<Self> {
-        Arc::new(Self { inner, seen: Mutex::default() })
-    }
-
-    /// What the copy made of `name` misses: `Err` when there is no picture in it at all.
-    fn missing(&self, name: &str) -> std::result::Result<Option<String>, String> {
-        let seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(first) = seen.failed.first() else { return Ok(None) };
-        if !seen.decoded {
-            return Err(format!("{name}: none of its pictures could be decoded ({}), so no copy was made", seen.why));
-        }
-        let n = seen.failed.len();
-        let what = if n == 1 { "1 picture".to_string() } else { format!("{n} pictures") };
-        Ok(Some(format!("{name}: {what} could not be decoded and are missing in the copy (first at {:.2} s: {})", first.seconds(), seen.why)))
-    }
-}
-
-impl MediaSource for Watched {
-    fn info(&self) -> &MediaInfo {
-        self.inner.info()
-    }
-    fn video_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
-        let r = self.inner.video_frame(req);
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
-        match &r {
-            Ok(_) => {
-                seen.decoded = true;
-                // (asked again, it worked)
-                seen.failed.remove(&req.time);
-            }
-            Err(e @ (MediaError::Decode(_) | MediaError::Io(_) | MediaError::Unsupported(_)))
-                if !filmcraft_media::pending::is_set() && seen.failed.len() < MAX_UNDECODED =>
-            {
-                if seen.failed.is_empty() {
-                    seen.why = e.to_string();
-                }
-                seen.failed.insert(req.time);
-            }
-            Err(_) => {}
-        }
-        r
-    }
-    fn plain_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
-        self.inner.plain_frame(req)
-    }
-    fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
-        self.inner.audio(start, frames, sample_rate)
-    }
-    fn audio_info(&self) -> Option<&AudioStreamInfo> {
-        self.inner.audio_info()
-    }
-    fn is_offline_slate(&self) -> bool {
-        self.inner.is_offline_slate()
-    }
-    fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
-        self.inner.audio_stream(stream, start, frames, sample_rate)
-    }
-    fn spherical(&self) -> Option<Spherical> {
-        self.inner.spherical()
-    }
-    fn spherical_by(&self, lens: LensModel) -> Option<Spherical> {
-        self.inner.spherical_by(lens)
-    }
-    fn max_scale(&self) -> f32 {
-        self.inner.max_scale()
-    }
-    fn time_detail(&self) -> u32 {
-        self.inner.time_detail()
-    }
-    fn raw_info(&self) -> Option<RawInfo> {
-        self.inner.raw_info()
-    }
-    fn with_raw_settings(&self, settings: &RawSettings) -> Option<SharedSource> {
-        self.inner.with_raw_settings(settings)
-    }
-}
-
 /// Start a background transcode job over `work` (item, output path, preset). Returns the job id.
 /// Every output is reserved under the preset's extension, a video file's, so a source without
 /// video gets none: its reason goes in the job's warnings, and the job goes on to the others. It
@@ -445,14 +345,19 @@ fn start_job(s: &mut Session, label: String, work: Vec<(ItemId, ReservedOutput, 
             }
             // the length of the file actually transcoded
             let source_duration = src.info().duration;
-            let src = Watched::new(src);
-            let made = transcode_with_file(&clip, &name, src.clone(), None, &out, output.file(), pr, &prog);
+            let seen: Arc<Mutex<crate::watched::Seen>> = Arc::default();
+            let src = Watched::new(src, seen.clone());
+            let made = transcode_with_file(&clip, &name, src, None, &out, output.file(), pr, &prog);
             match made {
                 Ok(r) => {
                     // (a copy without a picture is dropped here, and its file with it; so is one of
                     // the slate that stands for pictures there is no decoder for)
                     let slate = unreadable(item).map(|st| format!("{name}: its pictures can't be decoded ({}), so no copy was made", st.error));
-                    match slate.map_or_else(|| src.missing(&name), Err) {
+                    let missing = || {
+                        let seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+                        seen.missing(&name, "copy").map_err(|e| format!("{e}, so no copy was made"))
+                    };
+                    match slate.map_or_else(missing, Err) {
                         Ok(some) => warnings.extend(some),
                         Err(why) => {
                             blank.push(why);
