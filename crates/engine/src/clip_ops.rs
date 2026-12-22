@@ -78,7 +78,9 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             offline_file,
         ),
         spec("file.closeProject", "Close Project", &["File"], Some("Cmd+Shift+W"), r#"{"force":bool?}"#, always, close_project),
-        spec("file.saveAll", "Save All", &["File"], None, "{}", always, |s, _| s.execute("file.save", json!({}))),
+        spec("file.saveAll", "Save All", &["File"], None, r#"{"overwrite":bool?}"#, always, |s, p| {
+            s.execute("file.save", json!({"overwrite": p.get("overwrite")}))
+        }),
         // ---------------- Edit ----------------
         spec(
             "edit.pasteAttributes",

@@ -5197,3 +5197,10 @@ speech	Language	言語
 	Point 8 Color	ポイント 8 の色
 	Point 8 Latitude	ポイント 8 の緯度
 	Point 8 Longitude	ポイント 8 の経度
+
+# A Save refused because the project file changed on disk (Overwrite / Save a Copy / Cancel)
+	Project Changed on Disk	プロジェクトがディスク上で変更されています
+	“{name}” was changed on disk after you opened or last saved it, by another window, the command line tool or another program.	「{name}」は、開いた後または最後に保存した後に、別のウィンドウ、コマンドラインツール、または別のプログラムによってディスク上で変更されました。
+	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	「上書き」は、その変更をこちらの内容で置き換えます。「コピーを保存」は両方を残し、こちらの内容を新しいファイルに保存します。
+	That is the changed project file itself. Choose another name for the copy.	それは変更されたプロジェクトファイルそのものです。コピーには別の名前を選んでください。
+	Saved a copy: {path}	コピーを保存しました: {path}

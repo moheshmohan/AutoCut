@@ -856,7 +856,14 @@ pub fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut params:
     // on a question it can't see. It runs as before, but the loss is said, in the answer
     // (`discardedChanges`: the project's name) and on the status line, never silently.
     let discarding = (!menu && crate::panels::clip_dialogs::REPLACES_PROJECT.contains(&id) && app.session.is_dirty()).then(|| app.session.project.name.clone());
-    let mut r = app.session.execute(id, params).map_err(|e| e.to_string());
+    let saving = (menu && matches!(id, "file.save" | "file.saveAll" | "file.saveAs" | "file.saveCopy")).then(|| params.clone());
+    let r = app.session.execute(id, params);
+    // Save over a project file that changed on disk: ask what to keep. An agent's `engine.execute`
+    // gets the error.
+    if let (Some(params), Err(filmcraft_engine::EngineError::ProjectFileChanged { .. })) = (&saving, &r) {
+        return Ok(crate::panels::clip_dialogs::ask_save_conflict(app, id, params, None));
+    }
+    let mut r = r.map_err(|e| e.to_string());
     if let Some(name) = discarding
         && let Ok(v) = &mut r
     {

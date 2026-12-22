@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 
 use crate::support::{AppHarness, Drive, builder, launch};
 
-struct Driver {
-    harness: Harness<'static, FilmcraftApp>,
+pub(crate) struct Driver {
+    pub(crate) harness: Harness<'static, FilmcraftApp>,
     tx: Sender<ControlRequest>,
 }
 
@@ -29,7 +29,7 @@ impl Drive for Driver {
 }
 
 impl Driver {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut s = Session::default();
         s.execute("file.openDemoProject", json!({})).unwrap();
         let (harness, tx) = launch(s, builder());
@@ -38,13 +38,13 @@ impl Driver {
         d
     }
 
-    fn menu(&mut self, id: &str) -> Value {
+    pub(crate) fn menu(&mut self, id: &str) -> Value {
         let r = self.ok("ui.menu.invoke", json!({"id": id}));
         self.frames(3);
         r
     }
 
-    fn click(&mut self, id: &str) {
+    pub(crate) fn click(&mut self, id: &str) {
         self.ok("ui.click", json!({"id": id}));
         self.frames(3);
     }
@@ -58,18 +58,18 @@ impl Driver {
     }
 
     /// The window is asked to close (Quit, Cmd+Q, its close button) for one frame.
-    fn request_close(&mut self) {
+    pub(crate) fn request_close(&mut self) {
         self.harness.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
         self.frames(1);
     }
 
     /// The app sent `cmd` to the window in the last frame.
-    fn sent(&self, cmd: &egui::ViewportCommand) -> bool {
+    pub(crate) fn sent(&self, cmd: &egui::ViewportCommand) -> bool {
         self.harness.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(cmd))
     }
 
     /// Make an unsaved change.
-    fn edit(&mut self) {
+    pub(crate) fn edit(&mut self) {
         let c = self.v1(0);
         self.exec("timeline.select", json!({"clips": [c.id.0]}));
         self.menu("edit.label.yellow");

@@ -71,7 +71,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 
 use egui::{TextureHandle, TextureOptions};
-use filmcraft_engine::{Services, Session};
+use filmcraft_engine::{EngineError, Services, Session};
 use filmcraft_time::Tick;
 use serde_json::{Value, json};
 
@@ -1748,7 +1748,12 @@ impl FilmcraftApp {
                 let cmd = if id == "file.saveCopy" { "file.saveCopy" } else { "file.saveAs" };
                 self.pick(FileDialog::SaveProject { name: suggested }, move |app, paths| {
                     let Some(path) = paths.into_iter().next() else { return Ok(Value::Null) };
-                    app.session.execute(cmd, json!({"path": path})).map_err(|e| e.to_string())
+                    let params = json!({"path": path});
+                    match app.session.execute(cmd, params.clone()) {
+                        // the project's own file was chosen, and it changed on disk
+                        Err(EngineError::ProjectFileChanged { .. }) => Ok(panels::clip_dialogs::ask_save_conflict(app, cmd, &params, None)),
+                        r => r.map_err(|e| e.to_string()),
+                    }
                 })
             }
             // once a project is chosen, unsaved changes are asked about before it replaces them
@@ -1888,7 +1893,8 @@ impl FilmcraftApp {
             .any(|e| e.response_id == Some(focused) && (e.id.starts_with("dock.gutter.") || (e.id.starts_with("panel.float.") && e.id.ends_with(".resize"))))
     }
 
-    /// The Save / Don't Save / Cancel prompt (quit, close, new, open) is showing: it is modal.
+    /// The Save / Don't Save / Cancel prompt (quit, close, new, open) or the one after a save was
+    /// refused (the file changed on disk) is showing: they are modal.
     pub(crate) fn save_prompt_open(&self) -> bool {
         self.ui.clip_dialog.as_ref().is_some_and(|d| panels::clip_dialogs::is_prompt(&d.command))
     }
@@ -2556,7 +2562,7 @@ impl eframe::App for FilmcraftApp {
         // outside the sheet do nothing. Agent-driven synthetic input below and the control channel
         // keep working, and a close request (not an event) still reaches `intercept_quit`: Quit
         // works. The Quit prompt that request opens stays clickable, or Quit could not be answered.
-        if self.native_dialog_open() && self.ui.clip_dialog.as_ref().is_none_or(|d| d.command != "app.quit") {
+        if self.native_dialog_open() && !self.ui.clip_dialog.as_ref().is_some_and(panels::clip_dialogs::asks_about_quitting) {
             drop_native_input(raw_input);
         }
         if self.control_input_only || !self.synthetic.is_empty() {

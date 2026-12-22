@@ -4684,3 +4684,10 @@ speech	Language	Jezik
 	Point 8 Color	Boja tačke 8
 	Point 8 Latitude	Geografska širina tačke 8
 	Point 8 Longitude	Geografska dužina tačke 8
+
+# A Save refused because the project file changed on disk (Overwrite / Save a Copy / Cancel)
+	Project Changed on Disk	Projekat je promijenjen na disku
+	“{name}” was changed on disk after you opened or last saved it, by another window, the command line tool or another program.	„{name}“ je promijenjen na disku nakon što ste ga otvorili ili posljednji put sačuvali: iz drugog prozora, alatom komandne linije ili drugim programom.
+	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	Prepiši zamjenjuje te promjene vašim. Sačuvaj kopiju zadržava oboje: vaše idu u novu datoteku.
+	That is the changed project file itself. Choose another name for the copy.	To je upravo promijenjena datoteka projekta. Odaberite drugo ime za kopiju.
+	Saved a copy: {path}	Kopija sačuvana: {path}

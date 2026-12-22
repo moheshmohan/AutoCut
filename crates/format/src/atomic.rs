@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -82,6 +83,76 @@ pub fn atomic_write_with(path: &Path, write: impl FnOnce(&mut File) -> io::Resul
     }
     sync_dir(&parent_dir(path));
     Ok(())
+}
+
+/// Lock files [`SaveTurn`] spreads the saved files over: a fixed number, so they never pile up.
+const TURN_SLOTS: u64 = 256;
+
+/// How often a waiting [`SaveTurn::take`] tries again.
+const TURN_POLL: Duration = Duration::from_millis(20);
+
+/// One saver's turn at a file. Hold it from the check that the file still is what the saver
+/// expects until its replacement is in place: two savers that checked at the same time would both
+/// find the file unchanged, and the second would replace what the first had just saved.
+///
+/// The lock is the operating system's, on a small file in `lock_dir` (never beside the saved file,
+/// nor on it: a save replaces the file, and a locked one can't be read by others on Windows or
+/// replaced on some network drives). It ends with the guard or the process, so a crash leaves
+/// nothing locked. It only orders savers. It never stops one: without a lock folder, where
+/// locks are unsupported, and after `wait` behind a saver that hangs, the turn is given unlocked
+/// ([`SaveTurn::is_locked`]) and the caller's own check still stands.
+#[derive(Debug)]
+pub struct SaveTurn {
+    lock: Option<File>,
+}
+
+impl SaveTurn {
+    /// Wait for the turn to save `path`, up to `wait`. Two names of one file (a symlink, another
+    /// spelling) take turns too.
+    pub fn take(lock_dir: Option<&Path>, path: &Path, wait: Duration) -> Self {
+        Self { lock: if cfg!(target_arch = "wasm32") { None } else { lock_dir.and_then(|dir| lock_turn(dir, path, wait)) } }
+    }
+
+    /// Whether other savers of the file really wait for this one.
+    pub fn is_locked(&self) -> bool {
+        self.lock.is_some()
+    }
+}
+
+/// The lock file of the turns to save `path`. The number of files is fixed, so two different files may
+/// share one: their saves then wait for each other, which is short.
+fn turn_file(lock_dir: &Path, path: &Path) -> PathBuf {
+    let target = follow_links(path).unwrap_or_else(|_| path.to_path_buf());
+    // the real path; of a file that isn't there (yet, or any more), its folder's
+    let real = fs::canonicalize(&target).unwrap_or_else(|_| {
+        let dir = fs::canonicalize(parent_dir(&target)).unwrap_or_else(|_| parent_dir(&target));
+        target.file_name().map_or_else(|| target.clone(), |name| dir.join(name))
+    });
+    // FNV-1a: the app and the command line tool are separate builds and must agree
+    let hash = real.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+    lock_dir.join(format!("save-{:02x}.lock", hash % TURN_SLOTS))
+}
+
+fn lock_turn(lock_dir: &Path, path: &Path, wait: Duration) -> Option<File> {
+    let unlocked = |e: io::Error| log::warn!("saving {} without a lock: {e}", path.display());
+    let file = turn_file(lock_dir, path);
+    let opened = fs::create_dir_all(lock_dir).and_then(|()| OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&file));
+    let lock = opened.map_err(unlocked).ok()?;
+    let start = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Some(lock),
+            Err(fs::TryLockError::WouldBlock) if start.elapsed() < wait => std::thread::sleep(TURN_POLL),
+            Err(fs::TryLockError::WouldBlock) => {
+                unlocked(io::Error::new(io::ErrorKind::TimedOut, "another save has held it too long"));
+                return None;
+            }
+            Err(fs::TryLockError::Error(e)) => {
+                unlocked(e);
+                return None;
+            }
+        }
+    }
 }
 
 /// Preserve an I/O error's category while adding the save stage and affected path.
@@ -502,6 +573,70 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(fs::read_dir(&d).unwrap().count(), 0);
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Two savers of one file take turns whatever they call it; the turn ends with its guard, and
+    /// nothing is left beside the file.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn savers_of_one_file_take_turns() {
+        let (d, locks) = (tmpdir("turn"), tmpdir("turn-locks"));
+        let p = d.join("film.fcproj");
+        fs::write(&p, b"one").unwrap();
+        let long = Duration::from_secs(30);
+        let first = SaveTurn::take(Some(&locks), &p, long);
+        assert!(first.is_locked());
+        let mut names = vec![p.clone(), d.join("./film.fcproj")];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&p, d.join("link.fcproj")).unwrap();
+            names.push(d.join("link.fcproj"));
+        }
+        for name in names {
+            assert!(!SaveTurn::take(Some(&locks), &name, Duration::from_millis(40)).is_locked(), "{name:?} did not wait");
+        }
+        let (locks2, p2) = (locks.clone(), p.clone());
+        let waiting = std::thread::spawn(move || {
+            let turn = SaveTurn::take(Some(&locks2), &p2, long);
+            (turn.is_locked(), fs::read(&p2).unwrap())
+        });
+        std::thread::sleep(Duration::from_millis(60));
+        atomic_write(&p, b"two").unwrap();
+        drop(first);
+        assert_eq!(waiting.join().unwrap(), (true, b"two".to_vec()), "the next saver sees what the first one saved");
+        let beside: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).filter(|n| !n.to_string_lossy().ends_with(".fcproj")).collect();
+        assert!(beside.is_empty(), "{beside:?}");
+        fs::remove_dir_all(&d).unwrap();
+        fs::remove_dir_all(&locks).unwrap();
+    }
+
+    /// Without a usable lock the turn still comes: a lock never stops a save for good.
+    #[test]
+    fn a_missing_or_stuck_lock_never_blocks_a_save() {
+        let d = tmpdir("turn-none");
+        let p = d.join("film.fcproj");
+        let start = Instant::now();
+        assert!(!SaveTurn::take(None, &p, Duration::from_secs(30)).is_locked(), "no lock folder");
+        let not_a_folder = d.join("file");
+        fs::write(&not_a_folder, b"").unwrap();
+        assert!(!SaveTurn::take(Some(&not_a_folder), &p, Duration::from_secs(30)).is_locked(), "a lock folder that can't be made");
+        assert!(start.elapsed() < Duration::from_secs(20), "neither waits");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let locks = d.join("locks");
+            let stuck = SaveTurn::take(Some(&locks), &p, Duration::ZERO);
+            assert!(stuck.is_locked());
+            assert!(!SaveTurn::take(Some(&locks), &p, Duration::from_millis(50)).is_locked(), "a saver that hangs");
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Any number of files share a fixed number of lock files.
+    #[test]
+    fn lock_files_do_not_pile_up() {
+        let locks = Path::new("locks");
+        let names: std::collections::BTreeSet<_> = (0..5000).map(|i| turn_file(locks, Path::new(&format!("/nowhere/{i}.fcproj")))).collect();
+        assert!(names.len() as u64 <= TURN_SLOTS, "{}", names.len());
     }
 
     #[test]

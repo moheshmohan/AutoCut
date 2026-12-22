@@ -4679,3 +4679,10 @@ speech	Language	Язык
 	Point 8 Color	Цвет точки 8
 	Point 8 Latitude	Широта точки 8
 	Point 8 Longitude	Долгота точки 8
+
+# A Save refused because the project file changed on disk (Overwrite / Save a Copy / Cancel)
+	Project Changed on Disk	Проект изменён на диске
+	“{name}” was changed on disk after you opened or last saved it, by another window, the command line tool or another program.	Проект «{name}» был изменён на диске после того, как вы его открыли или последний раз сохранили: другим окном, инструментом командной строки или другой программой.
+	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	«Перезаписать» заменит эти изменения вашими. «Сохранить копию» оставит и те, и другие: ваши попадут в новый файл.
+	That is the changed project file itself. Choose another name for the copy.	Это и есть изменённый файл проекта. Выберите другое имя для копии.
+	Saved a copy: {path}	Копия сохранена: {path}

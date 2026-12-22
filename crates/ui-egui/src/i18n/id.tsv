@@ -4690,3 +4690,10 @@ speech	Language	Bahasa
 	Point 8 Color	Warna Titik 8
 	Point 8 Latitude	Lintang Titik 8
 	Point 8 Longitude	Bujur Titik 8
+
+# A Save refused because the project file changed on disk (Overwrite / Save a Copy / Cancel)
+	Project Changed on Disk	Proyek Berubah di Disk
+	“{name}” was changed on disk after you opened or last saved it, by another window, the command line tool or another program.	“{name}” berubah di disk setelah Anda membuka atau terakhir menyimpannya: oleh jendela lain, alat baris perintah, atau program lain.
+	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	Timpa mengganti perubahan itu dengan milik Anda. Simpan Salinan mempertahankan keduanya: milik Anda masuk ke berkas baru.
+	That is the changed project file itself. Choose another name for the copy.	Itu berkas proyek yang berubah itu sendiri. Pilih nama lain untuk salinannya.
+	Saved a copy: {path}	Salinan disimpan: {path}

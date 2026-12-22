@@ -278,9 +278,20 @@ pub enum EngineError {
     Edit(#[from] filmcraft_edit::EditError),
     #[error("media: {0}")]
     Media(#[from] filmcraft_media::MediaError),
+    /// A save was refused: the project file no longer holds what this session opened or last saved
+    /// there (another session, the command line tool or another program wrote it). Nothing was
+    /// written; the save commands' `overwrite: true` saves anyway. The message starts with
+    /// [`PROJECT_FILE_CHANGED`], for callers that only see the text.
+    #[error(
+        "projectFileChanged: {path} was changed on disk after this session opened or last saved it. Nothing was saved. To replace it, save again with `overwrite: true` (filmcraft-cli: --overwrite); to keep both, use file.saveCopy or file.saveAs with another path"
+    )]
+    ProjectFileChanged { path: String },
     #[error("{0}")]
     Other(String),
 }
+
+/// How the message of [`EngineError::ProjectFileChanged`] starts.
+pub const PROJECT_FILE_CHANGED: &str = "projectFileChanged";
 
 pub type Result<T> = std::result::Result<T, EngineError>;
 
@@ -1160,6 +1171,16 @@ impl Session {
         provenance_restore::poll(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
+        if self.persistence.is_none() {
+            return;
+        }
+        self.apply_worker_events();
+        self.sync_persistence();
+    }
+
+    /// What the auto-save worker did since the last call: a project file it saved is this
+    /// session's own save.
+    pub(crate) fn apply_worker_events(&mut self) {
         let Some(p) = self.persistence.as_mut() else { return };
         for ev in p.drain_events() {
             match ev {
@@ -1176,7 +1197,14 @@ impl Session {
                 _ => {}
             }
         }
-        self.sync_persistence();
+    }
+
+    /// Whether the project's own file no longer holds what this session last read or wrote there.
+    /// A missing file is no change (nothing would be lost), nor is a file only its times changed
+    /// of. False when the session never read or wrote it (nothing to compare with).
+    fn project_file_changed(&self) -> bool {
+        let Some(path) = self.path.as_deref() else { return false };
+        self.based_on.as_ref().is_some_and(|(at, stamp)| at == path && autosave::changed_since(&*self.services, path, stamp))
     }
 
     /// Replace preferences (persisting them and updating the worker).
@@ -1998,6 +2026,8 @@ mod ripple_delete_tests;
 mod ripple_head_tests;
 #[cfg(test)]
 mod roll_linked_tests;
+#[cfg(test)]
+mod save_conflict_tests;
 #[cfg(test)]
 mod scopes_tests;
 #[cfg(test)]

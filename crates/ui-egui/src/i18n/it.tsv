@@ -4716,3 +4716,10 @@ speech	Language	Lingua
 	Point 8 Color	Colore punto 8
 	Point 8 Latitude	Latitudine punto 8
 	Point 8 Longitude	Longitudine punto 8
+
+# A Save refused because the project file changed on disk (Overwrite / Save a Copy / Cancel)
+	Project Changed on Disk	Progetto modificato sul disco
+	“{name}” was changed on disk after you opened or last saved it, by another window, the command line tool or another program.	“{name}” è stato modificato sul disco dopo che lo hai aperto o salvato l’ultima volta: da un’altra finestra, dallo strumento da riga di comando o da un altro programma.
+	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	Sovrascrivi sostituisce quelle modifiche con le tue. Salva una copia conserva entrambe: le tue vanno in un nuovo file.
+	That is the changed project file itself. Choose another name for the copy.	È proprio il file di progetto modificato. Scegli un altro nome per la copia.
+	Saved a copy: {path}	Copia salvata: {path}

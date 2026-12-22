@@ -289,9 +289,10 @@ impl Args {
         self.flag("--version") || self.pos(0) == Some("-V")
     }
 
-    /// The first option that is not in `allowed`, if any.
+    /// The first option that is not in `allowed`, if any. A command that takes `--save` takes
+    /// `--overwrite` with it.
     pub fn unknown_opt(&self, allowed: &[&str]) -> Option<&str> {
-        self.opts.iter().map(|(n, _)| n.as_str()).find(|n| !allowed.contains(n))
+        self.opts.iter().map(|(n, _)| n.as_str()).find(|n| !allowed.contains(n) && !(*n == "--overwrite" && allowed.contains(&"--save")))
     }
 
     /// Command params from positionals `from..`: one JSON object, or `key=value` pairs
@@ -407,6 +408,8 @@ mod tests {
         assert_eq!(args("mcp --automation-read-root X").unknown_opt(&allowed), Some("--automation-read-root"));
         assert_eq!(args("mcp --bridge=a --typo=1").unknown_opt(&allowed), Some("--typo"));
         assert_eq!(args("mcp --project p --bridge a").unknown_opt(&allowed), None);
+        assert_eq!(args("mcp --project p --overwrite").unknown_opt(&allowed), Some("--overwrite"));
+        assert_eq!(args("quick --project p --save --overwrite").unknown_opt(&["--project", "--save"]), None);
     }
 
     #[test]

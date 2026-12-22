@@ -4840,3 +4840,10 @@ speech	Language	语言
 	Point 8 Color	点 8 颜色
 	Point 8 Latitude	点 8 纬度
 	Point 8 Longitude	点 8 经度
+
+# A Save refused because the project file changed on disk (Overwrite / Save a Copy / Cancel)
+	Project Changed on Disk	项目在磁盘上已更改
+	“{name}” was changed on disk after you opened or last saved it, by another window, the command line tool or another program.	“{name}”在您打开或上次保存之后，已被其他窗口、命令行工具或其他程序在磁盘上更改。
+	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	“覆盖”会用您的更改替换那些更改。“保存副本”会保留两者：您的更改存入新文件。
+	That is the changed project file itself. Choose another name for the copy.	这正是已更改的项目文件本身。请为副本选择其他名称。
+	Saved a copy: {path}	已保存副本：{path}

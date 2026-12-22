@@ -4711,3 +4711,10 @@ speech	Language	언어
 	Point 8 Color	점 8 색상
 	Point 8 Latitude	점 8 위도
 	Point 8 Longitude	점 8 경도
+
+# A Save refused because the project file changed on disk (Overwrite / Save a Copy / Cancel)
+	Project Changed on Disk	디스크에서 프로젝트가 변경됨
+	“{name}” was changed on disk after you opened or last saved it, by another window, the command line tool or another program.	“{name}”을(를) 열거나 마지막으로 저장한 뒤에 다른 창, 명령줄 도구 또는 다른 프로그램이 디스크에서 이 프로젝트를 변경했습니다.
+	Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file.	덮어쓰기는 그 변경 사항을 내 변경 사항으로 바꿉니다. 사본 저장은 둘 다 유지하며, 내 변경 사항은 새 파일에 저장됩니다.
+	That is the changed project file itself. Choose another name for the copy.	변경된 프로젝트 파일 자체입니다. 사본에 다른 이름을 선택하세요.
+	Saved a copy: {path}	사본을 저장했습니다: {path}

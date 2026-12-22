@@ -27,8 +27,8 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -661,6 +661,40 @@ impl FileStamp {
     }
 }
 
+/// Whether the file at `path` holds other bytes than `known`. Its contents decide, not its times:
+/// network drives and cloud folders touch those without changing it. No file is no change; one that
+/// can't be read is no longer the one this session read or wrote.
+pub(crate) fn changed_since(services: &dyn crate::Services, path: &str, known: &FileStamp) -> bool {
+    let read = match services.file_size(path) {
+        Ok(size) if size != known.bytes => return true,
+        Ok(size) => services.read_file_bounded(path, size),
+        Err(e) => Err(e),
+    };
+    match read {
+        Ok(bytes) => FileStamp::of_bytes(&bytes) != *known,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => {
+            log::warn!("{path}: can't compare the file with what was last saved: {e}");
+            true
+        }
+    }
+}
+
+/// Do two paths name one existing file (another spelling, a symlink)?
+pub(crate) fn same_file(a: &str, b: &str) -> bool {
+    a == b || matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Longest wait for another save of the same file. A save takes well under a second; one that
+/// hangs must not keep the others from saving.
+const SAVE_WAIT: Duration = Duration::from_secs(5);
+
+/// The turn to save the project file at `path`, against every session on this machine (the app,
+/// the command line tool, the auto-save workers).
+pub(crate) fn save_turn(path: &str) -> filmcraft_format::SaveTurn {
+    filmcraft_format::SaveTurn::take(filmcraft_locks::dir().as_deref(), Path::new(path), SAVE_WAIT)
+}
+
 /// The project file a candidate would be recovered over, compared with the file its snapshot was
 /// based on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -966,6 +1000,9 @@ pub struct Persistence {
     pub candidates: Vec<RecoveryCandidate>,
     pub status: Status,
     pub(crate) last_sent: Option<Sent>,
+    /// The project file as the session last saved it, set before the save's turn ends: the worker
+    /// may check the file before it hears of the save.
+    saved: Arc<Mutex<Option<FileStamp>>>,
     lock: Option<File>,
     tx: Sender<Msg>,
     events: Receiver<WorkerEvent>,
@@ -991,7 +1028,11 @@ impl Persistence {
         let candidates = scan_candidates(&cfg.data_dir, Some(&session_dir));
         let (tx, rx) = channel();
         let (etx, events) = channel();
+        let saved = Arc::new(Mutex::new(None));
         let mut w = Worker {
+            session_saved: saved.clone(),
+            wrote: None,
+            changed_told: false,
             data_dir: cfg.data_dir.clone(),
             session_dir: session_dir.clone(),
             local_offset: cfg.local_offset,
@@ -1016,6 +1057,7 @@ impl Persistence {
             candidates,
             status: Status::default(),
             last_sent: None,
+            saved,
             lock: Some(lock),
             tx,
             events,
@@ -1025,6 +1067,11 @@ impl Persistence {
 
     pub(crate) fn send_dirty(&self, project: Arc<Project>, media: Arc<crate::MediaPool>, revision: u64, path: Option<String>, based_on: Option<FileStamp>) {
         let _ = self.tx.send(Msg::Dirty(Snapshot { project, media, revision, path, based_on }));
+    }
+
+    /// The session wrote its project file, which now holds `stamp` (call before the save's turn ends).
+    pub(crate) fn note_saved(&self, stamp: FileStamp) {
+        *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = Some(stamp);
     }
 
     pub(crate) fn send_clean(&self) {
@@ -1177,6 +1224,13 @@ impl SpaceRetry {
 }
 
 struct Worker {
+    /// [`Persistence::saved`].
+    session_saved: Arc<Mutex<Option<FileStamp>>>,
+    /// The project file as this worker last saved it: the session may send more changes before it
+    /// hears of that save.
+    wrote: Option<(String, FileStamp)>,
+    /// The user was told that the project file changed on disk and is not auto-saved over.
+    changed_told: bool,
     data_dir: PathBuf,
     session_dir: PathBuf,
     local_offset: fn(i64) -> i32,
@@ -1234,6 +1288,8 @@ impl Worker {
                     self.latest = Some(s);
                 }
                 Some(Msg::Clean) => {
+                    // saved (or another project): a file changed after this is news again
+                    self.changed_told = false;
                     self.latest = None;
                     self.first_pending = None;
                     self.clear_journal();
@@ -1327,10 +1383,48 @@ impl Worker {
         self.journaled = 0;
     }
 
+    /// "Auto Save also saves the current project": write the project file at `path`, unless it no
+    /// longer holds what the unsaved changes build on (`based_on`). Then someone else saved it, and
+    /// only the user can say what to keep: they are told once, and the auto-save copies go on.
+    fn save_project_file(&mut self, path: &str, project: &Project, media: &crate::MediaPool, revision: u64, based_on: Option<&FileStamp>) {
+        let stored = crate::doc_path::project_for_document(project, Some(path), |x| media.follow(x));
+        let bytes = filmcraft_format::encode(&stored, false);
+        let _turn = save_turn(path);
+        let changed = |known: &FileStamp| changed_since(&crate::FsServices, path, known);
+        let own = self.wrote.as_ref().filter(|(at, _)| at == path);
+        if based_on.is_some_and(changed) && own.is_none_or(|(_, stamp)| changed(stamp)) {
+            // the session itself saved since it sent these changes: its save is the newer one
+            let saved = self.session_saved.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            if saved.is_some_and(|saved| !changed(&saved)) {
+                return;
+            }
+            if !std::mem::replace(&mut self.changed_told, true) {
+                self.error(format!(
+                    "{path} was changed on disk by another session or program, so Auto Save does not save over it. Your changes stay in the auto-save copies; save the project to choose which version to keep"
+                ));
+            }
+            return;
+        }
+        match filmcraft_format::atomic_write(Path::new(path), &bytes) {
+            Ok(()) => {
+                self.changed_told = false;
+                // later journals of this state build on the file just written
+                let based_on = FileStamp::of_bytes(&bytes);
+                if let Some(l) = self.latest.as_mut().filter(|l| l.path.as_deref() == Some(path)) {
+                    l.based_on = Some(based_on.clone());
+                }
+                self.wrote = Some((path.to_string(), based_on.clone()));
+                // (sent before the turn ends: the session's next save must hear of it)
+                let _ = self.events.send(WorkerEvent::SavedProject { path: path.to_string(), revision, based_on });
+            }
+            Err(e) => self.error(format!("saving {path}: {e}")),
+        }
+    }
+
     fn auto_save(&mut self) -> Result<PathBuf, String> {
         let Some(s) = &self.latest else { return Err("nothing to save".into()) };
         // (owned: saving the project below updates `self.latest`)
-        let (project, media, revision, project_path) = (s.project.clone(), s.media.clone(), s.revision, s.path.clone());
+        let (project, media, revision, project_path, based_on) = (s.project.clone(), s.media.clone(), s.revision, s.path.clone(), s.based_on.clone());
         let scratch =
             crate::project_tools::trusted_scratch(project.settings.scratch.auto_save.as_deref(), project_path.as_deref(), &self.prefs.scratch_folders);
         let (dir, name) = match (&project_path, scratch) {
@@ -1363,19 +1457,7 @@ impl Worker {
                 if self.prefs.save_current_project
                     && let Some(p) = &project_path
                 {
-                    let stored = crate::doc_path::project_for_document(&project, Some(p.as_str()), |x| media.follow(x));
-                    let bytes = filmcraft_format::encode(&stored, false);
-                    match filmcraft_format::atomic_write(Path::new(p), &bytes) {
-                        Ok(()) => {
-                            // later journals of this state build on the file just written
-                            let based_on = FileStamp::of_bytes(&bytes);
-                            if let Some(l) = self.latest.as_mut().filter(|l| l.path.as_deref() == Some(p.as_str())) {
-                                l.based_on = Some(based_on.clone());
-                            }
-                            let _ = self.events.send(WorkerEvent::SavedProject { path: p.clone(), revision, based_on });
-                        }
-                        Err(e) => self.error(format!("saving {p}: {e}")),
-                    }
+                    self.save_project_file(p, &project, &media, revision, based_on.as_ref());
                 }
                 Ok(path)
             }
@@ -1419,6 +1501,9 @@ mod space_retry_tests {
         let (events, _rx) = channel();
         let now = Instant::now();
         let mut w = Worker {
+            session_saved: Arc::default(),
+            wrote: None,
+            changed_told: false,
             data_dir: PathBuf::new(),
             session_dir: PathBuf::new(),
             local_offset: |_| 0,

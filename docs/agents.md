@@ -346,7 +346,10 @@ filmcraft-cli --bridge 127.0.0.1:9877 feedback   # the running app's, with its p
 `key=value` values are parsed as JSON when they can be (`3.5`, `true`, `[1,2]`), otherwise taken as
 strings; dotted keys nest (`color.r=1`). `run` prints one JSON line per command
 (`{"line","id","ok","result"|"error"}`) and stops at the first failure unless `--keep-going`.
-`--save` writes back to `--project`; `--save-as path` writes elsewhere. A run that stops at a failed
+`--save` writes back to `--project`; `--save-as path` writes elsewhere. If another session (the
+desktop app, say) saved the project after this run opened it, `--save` writes nothing and reports
+`projectFileChanged: …` with exit 1; run it again to edit what is there now, or add `--overwrite` to
+replace it ([project-files.md](project-files.md#when-the-file-changed-on-disk)). A run that stops at a failed
 line skips that save, so the lines that passed aren't saved either; it says so on stderr and exits 1.
 With `--keep-going`, the lines that pass are saved and the exit status is still 1. Every line is read
 before any runs, so a malformed line is a usage error (exit 2) with nothing run. `export --queue`
@@ -367,7 +370,8 @@ Runs that save over the project they opened take turns, so parallel scripts don'
 holds an OS lock on `.<name>.lock` next to the project from before it reads the file until it exits;
 the next one says so on stderr, waits, and then edits what the first one saved. A crash releases the
 lock, and the empty file left behind is harmless. Only these CLI runs take the lock: the desktop app,
-`mcp`, and a `file.save` line in a script run without `--save` don't. A run through a symbolic link
+`mcp`, and a `file.save` line in a script run without `--save` don't (their saves are refused instead
+when the file changed since they opened it). A run through a symbolic link
 takes the lock of the file the link points to, so it takes turns with runs through the real path or
 another link; a save keeps the link. Another user's lock file, which this one can only read, is
 locked through a read-only handle. OS locks can also be unreliable over network shares and synced

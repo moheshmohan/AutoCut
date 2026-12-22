@@ -196,9 +196,34 @@ An auto-save is always a new file, so it is renamed to its name only if nothing 
 exFAT on macOS can't do that in one step: there FilmCraft first claims the name with an empty file,
 and a crash in between leaves that empty file.
 
-Atomic writes keep the file whole, but they don't merge: of two sessions that opened the same project,
-the one that saves last replaces what the other saved. `filmcraft-cli --save` runs take turns on a lock
-to avoid that ([agents.md](agents.md)); the desktop app and `mcp` sessions don't.
+### When the file changed on disk
+
+Atomic writes keep the file whole, but they don't merge: with one project open in two sessions (the
+desktop app, `mcp`, `filmcraft-cli`), the one that saves last would replace what the other saved. So a
+save first compares the project's file with what this session opened or last saved. If something else
+is there now, **nothing is saved**, the project keeps its unsaved changes, and:
+
+- the app asks: **Overwrite** replaces the other changes, **Save a Copy…** writes this session's work to
+  a new file and leaves the other's alone, **Cancel** does nothing (`saveConflict.overwrite`,
+  `saveConflict.saveCopy`, `saveConflict.cancel`). When the save was part of quitting, closing or opening
+  another project, Overwrite and Save a Copy go on with that and Cancel stops it;
+- commands (`engine.execute`, `command_run`, scripts) get an error starting with `projectFileChanged:`.
+  `overwrite: true` saves anyway, `file.saveCopy` or `file.saveAs` with another path keeps both;
+- `filmcraft-cli --save` (and `--save-as` naming the same file) reports that error and exits 1;
+  `--overwrite` saves anyway;
+- Auto Save's "also saves the current project" leaves the file alone and says so once. Its copies in the
+  `Auto-Save` folder and the recovery journal go on as before.
+
+Contents are compared, not times, so a network drive or cloud folder that only touches the file is no
+conflict. Neither is a deleted file (it is written again), nor Save As onto some other existing file (the
+file dialog has asked about that one). Save As onto the project's own path is a Save.
+
+From the comparison to the rename a save holds an OS lock, so of two sessions saving at the same moment
+the second sees what the first wrote. The locks are a fixed set of small files in `<data>/locks`, never
+beside the project; a crash releases them. A save waits at most 5 seconds for the lock and then goes on
+without it, as it does where files can't be locked. Two computers saving to one network share at the same
+moment don't see each other's lock; each still compares first. `filmcraft-cli --save` runs also take
+turns for their whole run ([agents.md](agents.md)).
 
 A save through a symbolic link follows it. The file the link points to is replaced, with the temp file
 in that file's folder, and the link stays as it was. A link to a file that doesn't exist is an error,
@@ -208,9 +233,9 @@ and nothing is written.
 
 | Id | Menu | |
 |---|---|---|
-| `file.save {path?}` | File ▸ Save (⌘S) | write to the project's path (or `path`) |
-| `file.saveAs {path}` | File ▸ Save As… (⇧⌘S) | write and adopt the new path |
-| `file.saveCopy {path}` | File ▸ Save a Copy… (⌥⌘S) | write a copy; the project keeps its path and unsaved state |
+| `file.save {path?, overwrite?}` | File ▸ Save (⌘S) | write to the project's path (or `path`); refused if that file [changed on disk](#when-the-file-changed-on-disk), unless `overwrite` is true |
+| `file.saveAs {path, overwrite?}` | File ▸ Save As… (⇧⌘S) | write and adopt the new path |
+| `file.saveCopy {path, overwrite?}` | File ▸ Save a Copy… (⌥⌘S) | write a copy; the project keeps its path and unsaved state |
 | `file.revert` | File ▸ Revert | reload the last saved version, discarding changes |
 | `file.open {path}` | File ▸ Open Project… (⌘O) | returns `{schemaVersion, migrated}` |
 
@@ -303,7 +328,8 @@ Premiere's auto-save can lose up to one interval of work. FilmCraft also keeps a
 - If discarding a recovery session fails, FilmCraft reports the error and keeps that session and
   the remaining candidates in the recovery list for retry. Sessions already deleted stay removed.
 - Recovering loads the snapshot as an **unsaved** project with its original path, so Save writes
-  over the original file. The recovered state goes into the new session's own journal before the old
+  over the original file (and [asks first](#when-the-file-changed-on-disk) if that was saved in
+  between). The recovered state goes into the new session's own journal before the old
   journal is deleted; it keeps the old `basedOn`, so a project file saved in between still counts
   as newer if this session dies too.
 - A normal quit with nothing unsaved removes the session directory. Quitting with unsaved changes

@@ -448,6 +448,44 @@ fn parallel_saves_keep_every_edit() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `--save` over a project that another session (the app, say) saved while this run had it open
+/// writes nothing and says why; `--overwrite` replaces it.
+#[test]
+fn a_save_over_a_changed_project_needs_overwrite() {
+    use std::io::{BufRead, Read};
+    let (dir, proj) = lock_test_project("changed");
+    let other = dir.join("other.fcproj").to_str().unwrap().to_string();
+    json_out(&cli(&["--project", &proj, "--save-as", &other, "exec", "file.newBin", "name=theirs"]));
+    let (opened, theirs) = (std::fs::read(&proj).unwrap(), std::fs::read(&other).unwrap());
+    // More output than a pipe holds: the run can't get to its save before the test, which has seen
+    // that the project is open, has put the other session's file in place and reads on.
+    let script: String = (0..3000).map(|i| format!("{}\n", json!({"id": "file.newBin", "params": {"name": format!("ours-{i}")}}))).collect();
+    let run = |extra: &[&str]| {
+        std::fs::write(&proj, &opened).unwrap();
+        let args = [&["--project", proj.as_str(), "--save"][..], extra, &["run", "-"]].concat();
+        let mut child =
+            Command::new(env!("CARGO_BIN_EXE_filmcraft-cli")).args(&args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+        let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+        out.read_line(&mut String::new()).unwrap();
+        std::fs::copy(&other, dir.join("moved")).unwrap();
+        std::fs::rename(dir.join("moved"), &proj).unwrap();
+        std::io::copy(&mut out, &mut std::io::sink()).unwrap();
+        let mut err = String::new();
+        child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+        (child.wait().unwrap().code(), err)
+    };
+    let (code, err) = run(&[]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("projectFileChanged") && err.contains("--overwrite"), "{err}");
+    assert_eq!(std::fs::read(&proj).unwrap(), theirs, "nothing was written");
+    let (code, err) = run(&["--overwrite"]);
+    assert_eq!(code, Some(0), "{err}");
+    let tree = json_out(&cli(&["--project", &proj, "inspect", "project"])).to_string();
+    assert!(tree.contains("\"ours-2999\"") && !tree.contains("\"theirs\""));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_save_in_place_waits_for_the_lock_then_edits_the_latest_project() {
     let (dir, proj) = lock_test_project("wait");

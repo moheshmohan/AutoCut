@@ -990,6 +990,8 @@ OPTIONS
   --save                        save the project back to --project when done; runs saving one
                                 project take turns, so each edits what the last one saved
   --save-as <p.fcproj>          save the project to this path when done
+  --overwrite                   save even if another program (the app, say) changed the project
+                                file since this run opened it; without it that save is refused
   --bridge <127.0.0.1:PORT>     send commands to the running app (`filmcraft --control PORT`); its
                                 token is FILMCRAFT_CONTROL_TOKEN, else the one the app wrote for PORT
   --data-dir <dir>              FilmCraft data directory for user export presets (headless;
@@ -1168,12 +1170,10 @@ impl Backend {
     /// Save to the --project path (`--save`) or to `--save-as`. Bridge mode saves in the app.
     async fn finish(&mut self, a: &Args) {
         let r = if let Some(p) = a.opt("--save-as") {
-            Some(self.exec("file.saveAs", json!({"path": p})).await)
+            Some(self.exec("file.saveAs", json!({"path": p, "overwrite": a.flag("--overwrite")})).await)
         } else if a.flag("--save") {
-            match a.opt("--project") {
-                Some(p) => Some(self.exec("file.save", json!({"path": p})).await),
-                None => Some(self.exec("file.save", json!({})).await),
-            }
+            // refused when another session saved the file since this one opened it, unless --overwrite
+            Some(self.exec("file.save", json!({"path": a.opt("--project"), "overwrite": a.flag("--overwrite")})).await)
         } else {
             None
         };

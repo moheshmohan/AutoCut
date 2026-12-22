@@ -1968,17 +1968,17 @@ fn build() -> Vec<CommandSpec> {
             |s, p| crate::aaf_omf::export_omf(s, p)
         ),
         cmd!("file.importAaf", "Import AAF…", [], None, r#"{"path":str}"#, always, |s, p| crate::aaf_omf::import_document(s, p, "file.importAaf")),
-        cmd!("file.save", "Save", ["File"], Some("Cmd+S"), r#"{"path":str?}"#, always, |s, p| {
+        cmd!("file.save", "Save", ["File"], Some("Cmd+S"), r#"{"path":str?,"overwrite":bool?}"#, always, |s, p| {
             let path = str_p(p, "path").map(str::to_string).or_else(|| s.path.clone()).ok_or_else(|| bad("file.save", "no path (use Save As)"))?;
-            write_project(s, &path, true)
+            write_project(s, &path, true, overwrite_p(p, "file.save")?)
         }),
-        cmd!("file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), r#"{"path":str}"#, always, |s, p| {
+        cmd!("file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), r#"{"path":str,"overwrite":bool?}"#, always, |s, p| {
             let path = str_p(p, "path").ok_or_else(|| bad("file.saveAs", "need `path`"))?.to_string();
-            write_project(s, &path, true)
+            write_project(s, &path, true, overwrite_p(p, "file.saveAs")?)
         }),
-        cmd!("file.saveCopy", "Save a Copy…", ["File"], Some("Cmd+Alt+S"), r#"{"path":str}"#, always, |s, p| {
+        cmd!("file.saveCopy", "Save a Copy…", ["File"], Some("Cmd+Alt+S"), r#"{"path":str,"overwrite":bool?}"#, always, |s, p| {
             let path = str_p(p, "path").ok_or_else(|| bad("file.saveCopy", "need `path`"))?.to_string();
-            write_project(s, &path, false)
+            write_project(s, &path, false, overwrite_p(p, "file.saveCopy")?)
         }),
         cmd!("file.revert", "Revert", ["File"], None, "{}", has_saved_path, |s, _| {
             let path = s.path.clone().ok_or_else(|| bad("file.revert", "project was never saved"))?;
@@ -5554,10 +5554,6 @@ pub fn secs(s: f64) -> Tick {
 
 // ---------- project files ----------
 
-/// Serialize the project in the current schema and write it (atomically) to `path`. `adopt` =
-/// Save / Save As (the file becomes the project's path and the project is clean); otherwise Save a
-/// Copy. The first save over a file upgraded from an older schema keeps the original as
-/// `<name> (schema vN backup).fcproj`.
 /// A project is named after its file (as in Premiere): `/a/b/Trailer v2.fcproj` → `Trailer v2`.
 fn project_name_for(path: &str) -> Option<String> {
     let stem = std::path::Path::new(path).file_stem()?.to_string_lossy().to_string();
@@ -5569,10 +5565,35 @@ fn name_project(p: &mut filmcraft_project::Project, name: String) {
     p.name = name;
 }
 
-fn write_project(s: &mut Session, path: &str, adopt: bool) -> Result<Value> {
+/// The save commands' `overwrite`: replace the project's file even if it changed on disk.
+fn overwrite_p(p: &Value, cmd: &str) -> Result<bool> {
+    match p.get("overwrite") {
+        None | Some(Value::Null) => Ok(false),
+        Some(v) => v.as_bool().ok_or_else(|| bad(cmd, "`overwrite` must be true or false")),
+    }
+}
+
+/// Serialize the project in the current schema and write it (atomically) to `path`. `adopt` =
+/// Save / Save As (the file becomes the project's path and the project is clean); otherwise Save a
+/// Copy. The first save over a file upgraded from an older schema keeps the original as
+/// `<name> (schema vN backup).fcproj`.
+///
+/// The project's own file, whichever command writes it, is replaced only if it still holds what
+/// this session opened or last saved there, or with `overwrite`: another session may have saved
+/// its edits since ([`EngineError::ProjectFileChanged`]; nothing is written and the project stays
+/// as unsaved as it was).
+fn write_project(s: &mut Session, path: &str, adopt: bool, overwrite: bool) -> Result<Value> {
     // `~/…` is the home folder, as in a shell (not a folder named `~` in the working directory)
     let path = &crate::export_tools::expand_home(path);
     let t0 = web_time::Instant::now();
+    let own_file = s.path.as_deref().is_some_and(|p| crate::autosave::same_file(p, path));
+    // held until the new file is in place, so no other saver gets between the check and the write
+    let _turn = crate::autosave::save_turn(path);
+    // a save of the auto-save worker that this session hasn't heard of yet is its own
+    s.apply_worker_events();
+    if own_file && !overwrite && s.project_file_changed() {
+        return Err(EngineError::ProjectFileChanged { path: path.to_string() });
+    }
     // Save As renames the project after its new file (not an edit: no undo step, not dirty).
     let mut renamed_from = None;
     if adopt
@@ -5614,8 +5635,12 @@ fn write_project(s: &mut Session, path: &str, adopt: bool) -> Result<Value> {
         return Err(e);
     }
     // what the project's own file now holds (Save, Save As, or a copy written over it)
-    if adopt || s.path.as_deref() == Some(path) {
-        s.based_on = Some((path.to_string(), crate::autosave::FileStamp::of_bytes(&bytes)));
+    if let Some(at) = if adopt { Some(path.to_string()) } else { s.path.clone().filter(|_| own_file) } {
+        let stamp = crate::autosave::FileStamp::of_bytes(&bytes);
+        if let Some(p) = &s.persistence {
+            p.note_saved(stamp.clone());
+        }
+        s.based_on = Some((at, stamp));
     }
     if adopt {
         s.path = Some(path.to_string());

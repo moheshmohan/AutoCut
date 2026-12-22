@@ -37,10 +37,13 @@
 //!   `quit.save`, `quit.dontSave`, `quit.cancel`;
 //! - New Project, Demo Project and Open Project (asked before they replace a project with unsaved
 //!   changes, see [`ask_before_replace`]) `newProject.*`, `openDemoProject.*` and `openProject.*`,
-//!   each with `save`, `dontSave` and `cancel`.
+//!   each with `save`, `dontSave` and `cancel`;
+//! - Project Changed on Disk (a Save that would replace what another session saved, see
+//!   [`ask_save_conflict`]) `saveConflict.overwrite`, `saveConflict.saveCopy`, `saveConflict.cancel`.
 
 use crate::widgets::CenteredDialog as _;
 use egui::RichText;
+use filmcraft_engine::EngineError;
 use filmcraft_project::{AudioChannelMap, AudioChannels, ItemKind};
 use serde_json::{Value, json};
 
@@ -75,6 +78,7 @@ fn meta(command: &str) -> Option<(&'static str, &'static str)> {
         "file.newProject" => (tl!("Save Project"), "newProject"),
         "file.openDemoProject" => (tl!("Save Project"), "openDemoProject"),
         "file.open" => (tl!("Save Project"), "openProject"),
+        SAVE_CONFLICT => (tl!("Project Changed on Disk"), "saveConflict"),
         _ => return None,
     })
 }
@@ -83,7 +87,12 @@ fn meta(command: &str) -> Option<(&'static str, &'static str)> {
 /// Open Recent, Home's cards and Recent list, the empty Timeline's Open Demo Project).
 pub(crate) const REPLACES_PROJECT: [&str; 3] = ["file.newProject", "file.openDemoProject", "file.open"];
 
-/// The Save / Don't Save / Cancel prompt's width (its text wraps inside it).
+/// The prompt's name in `ClipDialogDraft::command` after a save was refused because the project
+/// file changed on disk ([`ask_save_conflict`]). Not a command: the refused one is in `info`.
+pub(crate) const SAVE_CONFLICT: &str = "app.saveConflict";
+
+/// The width of the Save / Don't Save / Cancel prompt and of the changed-on-disk one (their text
+/// wraps inside it).
 const PROMPT_WIDTH: f32 = 380.0;
 
 /// Whether `command` is answered by the Save / Don't Save / Cancel prompt.
@@ -157,6 +166,28 @@ pub(crate) fn ask_before_replace(app: &mut FilmcraftApp, command: &str, params: 
     let params = if params.is_object() { params.clone() } else { json!({}) };
     app.ui.clip_dialog = Some(ClipDialogDraft { command: command.into(), params, info: Value::Null, error: String::new() });
     Some(Ok(json!({"dialog": pre})))
+}
+
+/// The save `command` (with `params`) was refused: the project file changed on disk since it was
+/// opened or last saved here ([`filmcraft_engine::EngineError::ProjectFileChanged`]). Ask
+/// Overwrite / Save a Copy / Cancel. `then` is the unsaved-changes prompt whose Save it was: what
+/// that prompt was about (quit, close, open) goes on once the work is on disk, and Cancel stops it.
+/// Only the interface asks: `engine.execute` (agents, the MCP bridge) gets the error.
+pub(crate) fn ask_save_conflict(app: &mut FilmcraftApp, command: &str, params: &Value, then: Option<&ClipDialogDraft>) -> Value {
+    let info = json!({"command": command, "params": params, "path": app.session.path, "then": then});
+    app.ui.clip_dialog = Some(ClipDialogDraft { command: SAVE_CONFLICT.into(), params: json!({}), info, error: String::new() });
+    json!({"dialog": "saveConflict"})
+}
+
+/// The unsaved-changes prompt a changed-on-disk prompt goes on with.
+fn conflict_then(d: &ClipDialogDraft) -> Option<ClipDialogDraft> {
+    serde_json::from_value::<Option<ClipDialogDraft>>(d.info.get("then").cloned().unwrap_or_default()).ok().flatten()
+}
+
+/// Whether `d` decides about quitting: the Quit prompt, or the changed-on-disk one its Save led to.
+/// It takes clicks even while a file dialog is open.
+pub(crate) fn asks_about_quitting(d: &ClipDialogDraft) -> bool {
+    d.command == "app.quit" || (d.command == SAVE_CONFLICT && conflict_then(d).is_some_and(|then| then.command == "app.quit"))
 }
 
 /// A request to close the window (Quit, the title bar's close button, the OS): with unsaved
@@ -363,7 +394,8 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let can_save = app.session.path.is_some() || crate::native_dialogs::FileDialog::SaveProject { name: String::new() }.available(&app.hooks);
     // the title is translated; the window keeps one id whatever the interface language
     let id = egui::Id::new(("clip-dialog", pre));
-    let prompt = is_save_prompt(&d.command);
+    let prompt = is_prompt(&d.command);
+    let can_copy = crate::native_dialogs::FileDialog::SaveProject { name: String::new() }.available(&app.hooks);
     let mut body = |ui: &mut egui::Ui| {
         let p = &mut d.params;
         match d.command.as_str() {
@@ -608,6 +640,39 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 });
                 return;
             }
+            SAVE_CONFLICT => {
+                let path = d.info["path"].as_str().unwrap_or_default();
+                let name = std::path::Path::new(path).file_name().map_or_else(|| project_name.clone(), |n| n.to_string_lossy().into_owned());
+                ui.label(tlf!(
+                    "“{name}” was changed on disk after you opened or last saved it, by another window, the command line tool or another program.",
+                    name
+                ));
+                ui.add_space(4.0);
+                ui.label(tl!("Overwrite replaces those changes with yours. Save a Copy keeps both: yours go into a new file."));
+                if !d.error.is_empty() {
+                    ui.add_space(4.0);
+                    ui.colored_label(egui::Color32::from_rgb(0xe0, 0x60, 0x60), &d.error);
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let r = ui.button(tl!("Cancel"));
+                    push(&mut elems, format!("{pre}.cancel"), &r, "Cancel");
+                    if r.clicked() {
+                        action = Some("cancel");
+                    }
+                    let r = ui.add_enabled(can_copy, egui::Button::new(tl!("Save a Copy…")));
+                    push(&mut elems, format!("{pre}.saveCopy"), &r, "Save a Copy…");
+                    if r.clicked() {
+                        action = Some("saveCopy");
+                    }
+                    let r = ui.button(tl!("Overwrite"));
+                    push(&mut elems, format!("{pre}.overwrite"), &r, "Overwrite");
+                    if r.clicked() {
+                        action = Some("overwrite");
+                    }
+                });
+                return;
+            }
             _ => {}
         }
         if !d.error.is_empty() {
@@ -629,7 +694,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
         });
     };
     if prompt {
-        // The Save / Don't Save / Cancel prompt is modal (upstream #6190, 2d7567533): it dims the
+        // The prompts about saving are modal (upstream #6190, 2d7567533): one dims the
         // editor and blocks it, so no edit can be made behind it and then thrown away by Don't
         // Save. A click on the shade does nothing; Escape is Cancel (below).
         egui::Modal::new(id).show(ctx, |ui| {
@@ -661,16 +726,31 @@ pub(crate) fn prefix(command: &str) -> Option<&'static str> {
     meta(command).map(|m| m.1)
 }
 
-/// Whether `command`'s dialog is the Save / Don't Save / Cancel prompt.
+/// Whether `command`'s dialog is a modal prompt about saving: Save / Don't Save / Cancel, or the
+/// one after a save was refused.
 pub(crate) fn is_prompt(command: &str) -> bool {
-    is_save_prompt(command)
+    is_save_prompt(command) || command == SAVE_CONFLICT
+}
+
+/// The buttons `ui.dialog.confirm` presses on `command`'s dialog (`choice`). The first is the
+/// default, except on the changed-on-disk prompt: replacing someone's work is always chosen.
+pub(crate) fn choices(command: &str) -> &'static [&'static str] {
+    match command {
+        SAVE_CONFLICT => &["overwrite", "saveCopy", "cancel"],
+        c if is_save_prompt(c) => &["save", "dontSave", "cancel"],
+        _ => &["ok"],
+    }
 }
 
 /// Press one of dialog `d`'s buttons: `ok` or `cancel`; on the unsaved-changes prompt `save`,
-/// `dontSave` or `cancel` (`ok` there is Save). The buttons, Escape and
+/// `dontSave` or `cancel` (`ok` there is Save); on the changed-on-disk one `overwrite`, `saveCopy`
+/// or `cancel`. The buttons, Escape and
 /// `ui.dialog.confirm|cancel` all come here; `d` is the dialog as it is now (edited this frame).
 /// OK that fails keeps the dialog open with the reason in its `error`.
 pub(crate) fn act(app: &mut FilmcraftApp, ctx: &egui::Context, mut d: ClipDialogDraft, action: &str) {
+    if d.command == SAVE_CONFLICT {
+        return answer_save_conflict(app, ctx, d, action);
+    }
     ctx.data_mut(|m| m.remove::<bool>(egui::Id::new("nest-name-focused")));
     let action = if action == "ok" && is_save_prompt(&d.command) { "save" } else { action };
     match action {
@@ -697,12 +777,16 @@ pub(crate) fn act(app: &mut FilmcraftApp, ctx: &egui::Context, mut d: ClipDialog
             if app.session.path.is_some() {
                 // the save failed: the prompt stays, with the reason on the status line, so
                 // nothing is closed or replaced over changes that are not on disk
-                if let Err(e) = app.session.execute("file.save", json!({})) {
-                    app.ui.status = e.to_string();
-                    app.ui.clip_dialog = Some(d);
-                    return;
+                match app.session.execute("file.save", json!({})) {
+                    Ok(_) => leave(app, ctx, &d),
+                    Err(EngineError::ProjectFileChanged { .. }) => {
+                        ask_save_conflict(app, "file.save", &json!({}), Some(&d));
+                    }
+                    Err(e) => {
+                        app.ui.status = e.to_string();
+                        app.ui.clip_dialog = Some(d);
+                    }
                 }
-                leave(app, ctx, &d);
                 return;
             }
             save_as_then_leave(app, ctx, d);
@@ -747,6 +831,74 @@ fn save_as_then_leave(app: &mut FilmcraftApp, ctx: &egui::Context, prompt: ClipD
     if let Err(e) = r {
         app.ui.status = e;
         app.ui.clip_dialog = Some(prompt);
+    }
+}
+
+/// Press `action` on the changed-on-disk prompt `d` ([`ask_save_conflict`]). A save that fails
+/// keeps the prompt, with the reason in its `error`.
+fn answer_save_conflict(app: &mut FilmcraftApp, ctx: &egui::Context, mut d: ClipDialogDraft, action: &str) {
+    // the work is on disk: what the save was for goes on
+    let go_on = |app: &mut FilmcraftApp, ctx: &egui::Context, d: &ClipDialogDraft| {
+        app.ui.clip_dialog = None;
+        if let Some(prompt) = conflict_then(d) {
+            leave(app, ctx, &prompt);
+        }
+    };
+    match action {
+        "cancel" => app.ui.clip_dialog = None,
+        "overwrite" => {
+            let command = d.info["command"].as_str().unwrap_or("file.save").to_string();
+            let mut params = d.info["params"].as_object().cloned().unwrap_or_default();
+            params.insert("overwrite".into(), json!(true));
+            match app.session.execute(&command, Value::Object(params)) {
+                Ok(_) => go_on(app, ctx, &d),
+                Err(e) => {
+                    d.error = e.to_string();
+                    app.ui.clip_dialog = Some(d);
+                }
+            }
+        }
+        "saveCopy" => {
+            app.ui.clip_dialog = None;
+            // the project the copy is of (not one opened, created or closed while the dialog is open)
+            let epoch = app.session.document_epoch();
+            let name = format!("{} copy.fcproj", app.session.project.name);
+            let (mut again, ctx2) = (d.clone(), ctx.clone());
+            let r = app.pick(crate::native_dialogs::FileDialog::SaveProject { name }, move |app, paths| {
+                if app.session.document_epoch() != epoch {
+                    return Ok(Value::Null);
+                }
+                let r = match paths.into_iter().next() {
+                    // cancelled: the prompt again
+                    None => Ok(Value::Null),
+                    Some(path) => match app.session.execute("file.saveCopy", json!({"path": path})) {
+                        Ok(v) => {
+                            app.ui.status = tlf!("Saved a copy: {path}", path);
+                            go_on(app, &ctx2, &again);
+                            return Ok(v);
+                        }
+                        Err(EngineError::ProjectFileChanged { .. }) => {
+                            Err(tl!("That is the changed project file itself. Choose another name for the copy.").to_string())
+                        }
+                        Err(e) => Err(e.to_string()),
+                    },
+                };
+                // (unless another prompt is open now)
+                if app.ui.clip_dialog.is_none() {
+                    again.error = r.as_ref().err().cloned().unwrap_or_default();
+                    app.ui.clip_dialog = Some(again);
+                }
+                r
+            });
+            // no dialog shown (another one is open): the prompt stays, with the reason
+            if let Err(e) = r
+                && app.ui.clip_dialog.is_none()
+            {
+                d.error = e;
+                app.ui.clip_dialog = Some(d);
+            }
+        }
+        _ => app.ui.clip_dialog = Some(d),
     }
 }
 

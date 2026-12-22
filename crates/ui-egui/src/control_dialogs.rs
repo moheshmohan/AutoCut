@@ -72,8 +72,8 @@ fn choices(kind: Kind, command: Option<&str>) -> &'static [&'static str] {
     match kind {
         Kind::QuickShort => &["go"],
         Kind::DubPack => &["go", "plan"],
-        Kind::Clip if command.is_some_and(crate::panels::clip_dialogs::is_prompt) => &["save", "dontSave", "cancel"],
-        Kind::Clip | Kind::Menu => &["ok"],
+        Kind::Clip => command.map_or(&["ok"], crate::panels::clip_dialogs::choices),
+        Kind::Menu => &["ok"],
     }
 }
 
@@ -226,6 +226,10 @@ pub fn handle(app: &mut FilmcraftApp, ctx: &egui::Context, method: &str, p: &Val
             "ui.dialog.confirm" => {
                 let offered = choices(o.kind, o.command.as_deref());
                 let choice = match name_param(p, "choice")? {
+                    // no default there: overwriting is chosen, never assumed
+                    None | Some("ok") if o.command.as_deref() == Some(crate::panels::clip_dialogs::SAVE_CONFLICT) => {
+                        return Err(format!("`{}` needs a `choice`: {}", o.id, offered.join(", ")));
+                    }
                     None => offered.first().copied().unwrap_or("ok"),
                     // OK is the default button of every dialog
                     Some("ok") => offered.first().copied().unwrap_or("ok"),
