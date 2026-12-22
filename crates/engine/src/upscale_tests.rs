@@ -125,6 +125,33 @@ fn a_photo_is_shown_from_its_sharper_copy_with_its_framing_kept() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The first picture exported to `dir/name` as PNG: its red channel's mean step between
+/// neighbours along the middle row, in code values.
+fn exported_detail(s: &mut Session, dir: &std::path::Path, name: &str) -> f32 {
+    let out = dir.join(name);
+    std::fs::create_dir_all(&out).unwrap();
+    let p = json!({"path": out.join("f.png"), "format": "png", "range": "custom", "startSeconds": 0, "endSeconds": 0.05, "wait": true});
+    s.execute("file.exportMedia", p).unwrap();
+    let mut made: Vec<_> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "png")).collect();
+    made.sort();
+    let img = image::open(&made[0]).unwrap().to_rgba8();
+    assert_eq!((img.width(), img.height()), (1920, 1080));
+    (600..1300).map(|x| f32::from(img.get_pixel(x + 1, 540)[0].abs_diff(img.get_pixel(x, 540)[0]))).sum::<f32>() / 700.0
+}
+
+/// The export asked the copy for no more than the photo's own size, so a clip that was sharp in
+/// `render_program` came out of an export as soft as without the copy.
+#[test]
+fn an_export_has_the_sharper_copys_detail() {
+    let (mut s, item, _, dir) = photo_session("upscale-export");
+    let before = exported_detail(&mut s, &dir, "before");
+    s.execute(CMD, json!({"wait": true})).unwrap();
+    assert!(upscaled(&s, item).is_some());
+    let after = exported_detail(&mut s, &dir, "after");
+    assert!(before < 0.5 && after > 5.0, "{before} before, {after} from the copy");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_copy_is_recorded_with_its_recipe_and_the_items_fingerprint() {
     use filmcraft_project::provenance::{Origin, of_item};

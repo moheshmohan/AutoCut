@@ -912,6 +912,21 @@ impl MediaSource for DamagedAsSlate {
     fn raw_info(&self) -> Option<RawInfo> {
         self.inner.raw_info()
     }
+    fn max_scale(&self) -> f32 {
+        self.inner.max_scale()
+    }
+    fn time_detail(&self) -> u32 {
+        self.inner.time_detail()
+    }
+    fn plain_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
+        self.inner.plain_frame(req)
+    }
+    fn audio_info(&self) -> Option<&filmcraft_media::AudioStreamInfo> {
+        self.inner.audio_info()
+    }
+    fn is_offline_slate(&self) -> bool {
+        self.inner.is_offline_slate()
+    }
 }
 
 /// A proxy standing in for its full-resolution media: reports the full-resolution info and hands
@@ -1469,6 +1484,20 @@ mod tests {
         // is still only the first
         src.set(DAMAGED);
         assert!(frame(&mon).is_err());
+    }
+
+    /// The monitors asked a media's upscaled copy for its pictures through a wrapper that said it
+    /// had no more detail than the media.
+    #[test]
+    fn a_monitors_source_keeps_a_stand_ins_detail() {
+        let (pool, item, src) = flaky();
+        let small: SharedSource = src;
+        let info = small.info().clone();
+        let big = GeneratorSource::new(filmcraft_media::Generator::ColorMatte { color: [0.0; 4] }, 64, 32, Default::default(), filmcraft_time::Tick(100));
+        let sharper = SharperSource { sharp: Arc::new(big), original: small.clone(), info: info.clone() };
+        assert_eq!(pool.monitor_source(item, Arc::new(sharper)).max_scale(), 4.0);
+        let finer = FinerSource { fine: small.clone(), original: small, info, start: Tick(0), end: Tick(100), factor: 3 };
+        assert_eq!(pool.monitor_source(item, Arc::new(finer)).time_detail(), 3);
     }
 
     /// Exports read the pool's own sources: a damaged file never burns the slate into them,

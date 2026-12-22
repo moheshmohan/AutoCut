@@ -13,7 +13,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use filmcraft_frame::{AudioBuffer, VideoFrame};
-use filmcraft_media::{FrameRequest, MediaInfo, MediaSource, SharedSource};
+use filmcraft_media::raw::{RawInfo, RawSettings};
+use filmcraft_media::spherical::LensModel;
+use filmcraft_media::{AudioStreamInfo, FrameRequest, MediaInfo, MediaSource, SharedSource, Spherical};
 use filmcraft_project::ItemId;
 use filmcraft_render::SourceProvider;
 
@@ -124,6 +126,46 @@ impl MediaSource for Wrapped {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.inner.audio_stream(stream, start, frames, sample_rate)
     }
+
+    // What the renderer asks of a source besides its pictures. Left to the trait's defaults, an
+    // upscaled copy was exported at the media's own size, and the frames made for a slowed clip
+    // were blended as if they were not there.
+    fn max_scale(&self) -> f32 {
+        self.inner.max_scale()
+    }
+
+    fn time_detail(&self) -> u32 {
+        self.inner.time_detail()
+    }
+
+    /// Not from the pictures decoded ahead: those are cleaned up (noise reduction).
+    fn plain_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
+        self.inner.plain_frame(req)
+    }
+
+    fn audio_info(&self) -> Option<&AudioStreamInfo> {
+        self.inner.audio_info()
+    }
+
+    fn is_offline_slate(&self) -> bool {
+        self.inner.is_offline_slate()
+    }
+
+    fn spherical(&self) -> Option<Spherical> {
+        self.inner.spherical()
+    }
+
+    fn spherical_by(&self, lens: LensModel) -> Option<Spherical> {
+        self.inner.spherical_by(lens)
+    }
+
+    fn raw_info(&self) -> Option<RawInfo> {
+        self.inner.raw_info()
+    }
+
+    fn with_raw_settings(&self, settings: &RawSettings) -> Option<SharedSource> {
+        self.inner.with_raw_settings(settings)
+    }
 }
 
 #[cfg(test)]
@@ -195,5 +237,62 @@ mod tests {
             src.video_frame(FrameRequest { time: Tick(t), scale: 1.0 }).unwrap();
         }
         assert_eq!(pictures.len(), MAX_PICTURES);
+    }
+    /// A sharper copy with frames made between the media's, and noise reduction: all that a
+    /// source can say about itself, said otherwise than a plain one does.
+    struct StandIn(GeneratorSource);
+
+    impl MediaSource for StandIn {
+        fn info(&self) -> &MediaInfo {
+            self.0.info()
+        }
+        fn video_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
+            self.0.video_frame(req)
+        }
+        fn plain_frame(&self, _: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
+            Ok(Arc::new(VideoFrame::rgba8(2, 2, vec![9; 16])))
+        }
+        fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
+            self.0.audio(start, frames, sample_rate)
+        }
+        fn max_scale(&self) -> f32 {
+            4.0
+        }
+        fn time_detail(&self) -> u32 {
+            3
+        }
+        fn is_offline_slate(&self) -> bool {
+            true
+        }
+        fn spherical(&self) -> Option<Spherical> {
+            Some(Spherical::equirect())
+        }
+        fn spherical_by(&self, _: LensModel) -> Option<Spherical> {
+            Some(Spherical::equirect())
+        }
+        fn raw_info(&self) -> Option<RawInfo> {
+            Some(RawInfo { as_shot: None, settings: RawSettings::default() })
+        }
+    }
+
+    /// An export asked every source through this wrapper, which answered for itself: an upscaled
+    /// copy was drawn no sharper than the media, and made frames were not known of.
+    #[test]
+    fn a_wrapped_source_says_what_its_source_can_do() {
+        let g = GeneratorSource::new(Generator::ColorMatte { color: [0.0, 1.0, 0.0, 1.0] }, 8, 8, FrameRate::FPS_24, Tick(TICKS_PER_SECOND));
+        let id = ItemId(1);
+        let map = SourceMap([(id, Arc::new(StandIn(g)) as SharedSource)].into_iter().collect());
+        let pictures = Arc::new(Pictures::default());
+        let req = FrameRequest { time: Tick(0), scale: 1.0 };
+        for src in
+            [Recording { inner: &map, pictures: &pictures, frame: 0 }.source(id).unwrap(), Serving { inner: &map, pictures: &pictures }.source(id).unwrap()]
+        {
+            assert_eq!((src.max_scale(), src.time_detail()), (4.0, 3));
+            assert!(src.is_offline_slate() && src.raw_info().is_some());
+            assert!(src.spherical().is_some() && src.spherical_by(LensModel::Factory).is_some());
+            // a picture decoded ahead does not stand for the one without noise reduction
+            assert_eq!(src.video_frame(req).unwrap().width, 8);
+            assert_eq!(src.plain_frame(req).unwrap().width, 2);
+        }
     }
 }

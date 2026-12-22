@@ -356,6 +356,36 @@ impl filmcraft_media::MediaSource for TimedSource {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
         self.0.audio_stream(stream, start, frames, sample_rate)
     }
+    // What the renderer asks of a source besides its pictures: with the trait's defaults the
+    // monitors showed an upscaled copy no sharper than the media, and did not know of the frames
+    // made for a slowed clip.
+    fn max_scale(&self) -> f32 {
+        self.0.max_scale()
+    }
+    fn time_detail(&self) -> u32 {
+        self.0.time_detail()
+    }
+    fn plain_frame(&self, req: filmcraft_media::FrameRequest) -> filmcraft_media::Result<Arc<filmcraft_frame::VideoFrame>> {
+        timed_source_of(Some(self.1), || self.0.plain_frame(req))
+    }
+    fn audio_info(&self) -> Option<&filmcraft_media::AudioStreamInfo> {
+        self.0.audio_info()
+    }
+    fn is_offline_slate(&self) -> bool {
+        self.0.is_offline_slate()
+    }
+    fn spherical(&self) -> Option<filmcraft_media::Spherical> {
+        self.0.spherical()
+    }
+    fn spherical_by(&self, lens: filmcraft_media::spherical::LensModel) -> Option<filmcraft_media::Spherical> {
+        self.0.spherical_by(lens)
+    }
+    fn raw_info(&self) -> Option<filmcraft_media::raw::RawInfo> {
+        self.0.raw_info()
+    }
+    fn with_raw_settings(&self, settings: &filmcraft_media::raw::RawSettings) -> Option<filmcraft_media::SharedSource> {
+        self.0.with_raw_settings(settings)
+    }
 }
 
 /// The job's source provider: the pool, with source fetches timed (the time feeds
@@ -1321,9 +1351,10 @@ fn same_view(a: (&FrameKey, u32), b: (&FrameKey, u32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        FrameKey, FrameServer, Lookback, PlaybackMeter, SOURCE_BOUND_AHEAD, SampleOrigin, Target, background_work, current_source_samples, keeps_playback_job,
-        lookback_frames, playback_plan, playback_span, prefetch_depth, same_view, source_cannot_keep_up,
+        FrameKey, FrameServer, Lookback, PlaybackMeter, SOURCE_BOUND_AHEAD, SampleOrigin, Target, TimedSource, background_work, current_source_samples,
+        keeps_playback_job, lookback_frames, playback_plan, playback_span, prefetch_depth, same_view, source_cannot_keep_up,
     };
+    use filmcraft_media::MediaSource;
     use filmcraft_project::ItemId;
     use filmcraft_time::Tick;
     use std::sync::Arc;
@@ -1339,6 +1370,35 @@ mod tests {
         assert!(!same_view((&key(10, 500), 0), (&key(9, 250), 0)), "another size is another picture");
         let other = FrameKey { target: Target::Item(ItemId(2)), ..key(9, 500) };
         assert!(!same_view((&key(10, 500), 0), (&other, 0)), "another item is another picture");
+    }
+
+    /// An upscaled copy with frames made between the media's.
+    struct StandIn(filmcraft_media::MediaInfo);
+
+    impl MediaSource for StandIn {
+        fn info(&self) -> &filmcraft_media::MediaInfo {
+            &self.0
+        }
+        fn video_frame(&self, _: filmcraft_media::FrameRequest) -> filmcraft_media::Result<Arc<filmcraft_frame::VideoFrame>> {
+            Err(filmcraft_media::MediaError::NoStream("video"))
+        }
+        fn audio(&self, _: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
+            Ok(filmcraft_frame::AudioBuffer::silence(sample_rate, 2, frames))
+        }
+        fn max_scale(&self) -> f32 {
+            4.0
+        }
+        fn time_detail(&self) -> u32 {
+            3
+        }
+    }
+
+    #[test]
+    fn a_timed_source_says_what_its_source_can_do() {
+        let g = filmcraft_media::Generator::ColorMatte { color: [0.0; 4] };
+        let info = filmcraft_media::generators::GeneratorSource::new(g, 16, 8, Default::default(), Tick(100)).info().clone();
+        let src = TimedSource(Arc::new(StandIn(info)), ItemId(1));
+        assert_eq!((src.max_scale(), src.time_detail()), (4.0, 3), "else the monitors show the copy no sharper than the media");
     }
 
     #[test]
