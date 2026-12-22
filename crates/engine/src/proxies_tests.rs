@@ -190,6 +190,61 @@ fn a_job_says_why_it_failed() {
     assert_eq!(said, [Some("A001.mov: disk full".to_string()), None, None, None]);
 }
 
+/// A file whose pictures can't be decoded at the times `.1` names, or for which there is no
+/// decoder (`.2`).
+struct Damaged(filmcraft_media::SharedSource, fn(f64) -> bool, bool);
+
+impl filmcraft_media::MediaSource for Damaged {
+    fn info(&self) -> &filmcraft_media::MediaInfo {
+        self.0.info()
+    }
+    fn video_frame(&self, req: filmcraft_media::FrameRequest) -> filmcraft_media::Result<std::sync::Arc<filmcraft_frame::VideoFrame>> {
+        match (self.1(req.time.seconds()), self.2) {
+            (false, _) => self.0.video_frame(req),
+            (true, false) => Err(filmcraft_media::MediaError::Decode("ProRes: slice 0".into())),
+            (true, true) => Err(filmcraft_media::MediaError::Unsupported("ProRes: chroma format".into())),
+        }
+    }
+    fn audio(&self, start: i64, frames: usize, rate: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
+        self.0.audio(start, frames, rate)
+    }
+}
+
+/// A copy of a file whose pictures don't decode has none in it, and was reported as made. Now the
+/// job fails and says why, its file is gone, and the clip beside it has its proxy; a file that
+/// misses a few keeps its proxy, with a warning.
+#[test]
+fn a_proxy_without_a_picture_is_a_failure() {
+    let root = tmp_dir("proxy-blank");
+    let files = [root.join("a.mov"), root.join("b.mov")];
+    make_movie(&files[0], DemoScene::Aurora, W, H, 12);
+    make_movie(&files[1], DemoScene::Plasma, W, H, 12);
+    let cases: [(fn(f64) -> bool, bool, &str); 3] =
+        [(|_| true, false, "none of its pictures could be decoded"), (|_| true, true, "can't be decoded"), (|t| t < 0.1, false, "")];
+    for (k, (fails, unsupported, said)) in cases.into_iter().enumerate() {
+        let (mut s, items, _) = session_with(&[&files[0], &files[1]]);
+        let good = s.media.full_res_source(&s.project, items[0], &*s.services).unwrap();
+        s.media.insert_file(items[0], &files[0].to_string_lossy(), std::sync::Arc::new(Damaged(good, fails, unsupported)));
+        let dir = root.join(format!("proxies-{k}"));
+        let p = json!({"items": [items[0].0, items[1].0], "preset": "h264_quarter", "destination": dir, "wait": true});
+        let r = s.execute("media.createProxies", p);
+        let made = std::fs::read_dir(&dir).unwrap().count();
+        assert!(proxy_of(&s, items[1]).is_some(), "case {k}: the other clip has its proxy");
+        if said.is_empty() {
+            let id = r.unwrap()["job"].as_u64().unwrap();
+            let j = s.jobs.iter().find(|j| j.id == id).unwrap().clone();
+            let warnings = j.result.lock().unwrap().as_ref().unwrap().as_ref().unwrap().warnings.clone();
+            assert!(warnings.len() == 1 && warnings[0].contains("ProRes: slice 0") && warnings[0].contains("missing in the copy"), "{warnings:?}");
+            assert!(made == 2 && proxy_of(&s, items[0]).is_some());
+        } else {
+            let e = r.unwrap_err().to_string();
+            assert!(e.contains(said) && e.contains("ProRes: "), "case {k}: {e}");
+            assert_eq!((made, proxy_of(&s, items[0])), (1, None), "case {k}: no blank copy is left");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Without a window (`filmcraft-cli mcp`) nothing but `jobs.list` applies what a media job made:
 /// a client that polls it for the job's end has the proxies attached by then.
 #[test]

@@ -5,6 +5,8 @@
 //!   LT or H.264 at ¼ or ½ size, audio included) and attaches the results when it finishes
 //!   ([`poll`] applies finished jobs; the frontend calls it every frame through
 //!   `Session::poll_persistence`).
+//!   A clip none of whose pictures can be decoded gets no proxy and fails the job (after the
+//!   others are made); one that misses some is kept, with a warning.
 //! - **Attach.** A proxy must have the original's duration (one frame longer at most, up to
 //!   [`PROXY_SHORT_FRAMES`] shorter: cameras end their own copies a frame or two early) and frame
 //!   rate; its frame size and aspect may differ. `file.import` attaches an Insta360 recording's
@@ -14,11 +16,15 @@
 //! - **Ingest.** With ingest enabled, `file.import` copies (verified by fingerprint), transcodes
 //!   and/or creates proxies.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use filmcraft_export::{ExportSettings, Format, Progress, Report};
-use filmcraft_media::{MediaKind, SharedSource};
+use filmcraft_frame::{AudioBuffer, VideoFrame};
+use filmcraft_media::raw::{RawInfo, RawSettings};
+use filmcraft_media::spherical::LensModel;
+use filmcraft_media::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource, Spherical};
 use filmcraft_project::{IngestAction, ItemId, ItemKind, MediaClip, MediaRef, Project, SequenceSettings, TrackKind};
 use filmcraft_time::{Tick, TimeRange};
 use serde::Serialize;
@@ -294,9 +300,107 @@ fn no_video_in_file(name: &str) -> String {
     format!("{name}: its file has no video")
 }
 
+/// Most pictures [`Watched`] keeps the times of.
+const MAX_UNDECODED: usize = 100_000;
+
+/// A source that remembers which of its pictures could not be decoded. The renderer leaves such a
+/// picture out and carries on, so a copy made of a damaged file has nothing where they were, and
+/// nobody would know.
+struct Watched {
+    inner: SharedSource,
+    seen: Mutex<Seen>,
+}
+
+#[derive(Default)]
+struct Seen {
+    decoded: bool,
+    failed: BTreeSet<Tick>,
+    /// What the decoder said of the first one that failed.
+    why: String,
+}
+
+impl Watched {
+    fn new(inner: SharedSource) -> Arc<Self> {
+        Arc::new(Self { inner, seen: Mutex::default() })
+    }
+
+    /// What the copy made of `name` misses: `Err` when there is no picture in it at all.
+    fn missing(&self, name: &str) -> std::result::Result<Option<String>, String> {
+        let seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(first) = seen.failed.first() else { return Ok(None) };
+        if !seen.decoded {
+            return Err(format!("{name}: none of its pictures could be decoded ({}), so no copy was made", seen.why));
+        }
+        let n = seen.failed.len();
+        let what = if n == 1 { "1 picture".to_string() } else { format!("{n} pictures") };
+        Ok(Some(format!("{name}: {what} could not be decoded and are missing in the copy (first at {:.2} s: {})", first.seconds(), seen.why)))
+    }
+}
+
+impl MediaSource for Watched {
+    fn info(&self) -> &MediaInfo {
+        self.inner.info()
+    }
+    fn video_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
+        let r = self.inner.video_frame(req);
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        match &r {
+            Ok(_) => {
+                seen.decoded = true;
+                // (asked again, it worked)
+                seen.failed.remove(&req.time);
+            }
+            Err(e @ (MediaError::Decode(_) | MediaError::Io(_) | MediaError::Unsupported(_)))
+                if !filmcraft_media::pending::is_set() && seen.failed.len() < MAX_UNDECODED =>
+            {
+                if seen.failed.is_empty() {
+                    seen.why = e.to_string();
+                }
+                seen.failed.insert(req.time);
+            }
+            Err(_) => {}
+        }
+        r
+    }
+    fn plain_frame(&self, req: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
+        self.inner.plain_frame(req)
+    }
+    fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
+        self.inner.audio(start, frames, sample_rate)
+    }
+    fn audio_info(&self) -> Option<&AudioStreamInfo> {
+        self.inner.audio_info()
+    }
+    fn is_offline_slate(&self) -> bool {
+        self.inner.is_offline_slate()
+    }
+    fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
+        self.inner.audio_stream(stream, start, frames, sample_rate)
+    }
+    fn spherical(&self) -> Option<Spherical> {
+        self.inner.spherical()
+    }
+    fn spherical_by(&self, lens: LensModel) -> Option<Spherical> {
+        self.inner.spherical_by(lens)
+    }
+    fn max_scale(&self) -> f32 {
+        self.inner.max_scale()
+    }
+    fn time_detail(&self) -> u32 {
+        self.inner.time_detail()
+    }
+    fn raw_info(&self) -> Option<RawInfo> {
+        self.inner.raw_info()
+    }
+    fn with_raw_settings(&self, settings: &RawSettings) -> Option<SharedSource> {
+        self.inner.with_raw_settings(settings)
+    }
+}
+
 /// Start a background transcode job over `work` (item, output path, preset). Returns the job id.
 /// Every output is reserved under the preset's extension, a video file's, so a source without
-/// video gets none: its reason goes in the job's warnings, and the job goes on to the others.
+/// video gets none: its reason goes in the job's warnings, and the job goes on to the others. It
+/// goes on after one whose pictures can't be decoded too (no copy of it is kept), and fails then.
 fn start_job(s: &mut Session, label: String, work: Vec<(ItemId, ReservedOutput, &'static Preset)>, on_done: OnDone, wait: bool) -> Result<u64> {
     let mut tasks = Vec::new();
     let mut total = 0;
@@ -318,10 +422,12 @@ fn start_job(s: &mut Session, label: String, work: Vec<(ItemId, ReservedOutput, 
     let outputs: Arc<Mutex<Vec<(ItemId, String)>>> = Arc::default();
     let source_durations: Arc<Mutex<Vec<(ItemId, Tick)>>> = Arc::default();
     let (prog, res, outs, durs) = (job.progress.clone(), job.result.clone(), outputs.clone(), source_durations.clone());
+    let unreadable = s.media.offline_statuses();
     let run = move || {
         let t0 = web_time::Instant::now();
         let mut bytes = 0;
         let mut warnings = Vec::new();
+        let mut blank = Vec::new();
         let mut err = None;
         let n = tasks.len();
         for (k, (item, clip, name, src, mut output, pr)) in tasks.into_iter().enumerate() {
@@ -339,8 +445,20 @@ fn start_job(s: &mut Session, label: String, work: Vec<(ItemId, ReservedOutput, 
             }
             // the length of the file actually transcoded
             let source_duration = src.info().duration;
-            match transcode_with_file(&clip, &name, src, None, &out, output.file(), pr, &prog) {
+            let src = Watched::new(src);
+            let made = transcode_with_file(&clip, &name, src.clone(), None, &out, output.file(), pr, &prog);
+            match made {
                 Ok(r) => {
+                    // (a copy without a picture is dropped here, and its file with it; so is one of
+                    // the slate that stands for pictures there is no decoder for)
+                    let slate = unreadable(item).map(|st| format!("{name}: its pictures can't be decoded ({}), so no copy was made", st.error));
+                    match slate.map_or_else(|| src.missing(&name), Err) {
+                        Ok(some) => warnings.extend(some),
+                        Err(why) => {
+                            blank.push(why);
+                            continue;
+                        }
+                    }
                     bytes += r.bytes;
                     warnings.extend(r.warnings);
                     output.preserve();
@@ -355,7 +473,7 @@ fn start_job(s: &mut Session, label: String, work: Vec<(ItemId, ReservedOutput, 
         }
         let secs = t0.elapsed().as_secs_f64();
         let frames = prog.done.load(std::sync::atomic::Ordering::Relaxed);
-        let r = match err {
+        let r = match err.or_else(|| (!blank.is_empty()).then(|| blank.join("; "))) {
             Some(e) => {
                 *prog.error.lock().unwrap_or_else(|x| x.into_inner()) = Some(e.clone());
                 Err(e)
@@ -693,6 +811,18 @@ pub fn ingest(s: &mut Session, items: &[ItemId], wait: bool) -> Result<Value> {
     Ok(out)
 }
 
+/// `media.createProxies`: waited for, a job that failed is the command failing (the proxies it had
+/// made are attached all the same).
+fn create_proxies(s: &mut Session, p: &Value) -> Result<Value> {
+    let out = create(s, p)?;
+    if bool_p(p, "wait") == Some(true)
+        && let Some(e) = out["job"].as_u64().and_then(|id| failure(s, id))
+    {
+        return Err(EngineError::Other(e));
+    }
+    Ok(out)
+}
+
 /// Why job `id` failed, once it has.
 pub(crate) fn failure(s: &Session, id: u64) -> Option<String> {
     let j = s.jobs.iter().find(|j| j.id == id)?;
@@ -708,7 +838,7 @@ pub fn commands() -> Vec<CommandSpec> {
             shortcut: None,
             params: r#"{"items":[id]?,"preset":"prores_proxy_quarter|prores_proxy_half|prores_lt_half|h264_quarter|h264_half","destination":str?,"attach":bool=true,"wait":bool=false}"#,
             enabled: has_file_media,
-            run: create,
+            run: create_proxies,
             journal: true,
         },
         CommandSpec {

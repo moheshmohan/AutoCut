@@ -404,6 +404,12 @@ impl MediaPool {
         self.offline.read().unwrap_or_else(|e| e.into_inner()).get(&item).cloned()
     }
 
+    /// [`Self::offline_status`] for a job on another thread, as it is whenever it asks.
+    pub(crate) fn offline_statuses(&self) -> impl Fn(ItemId) -> Option<OfflineStatus> + Send + use<> {
+        let offline = self.offline.clone();
+        move |item| offline.read().unwrap_or_else(|e| e.into_inner()).get(&item).cloned()
+    }
+
     /// Open a file through the registered openers.
     pub fn open_bytes(&self, name: &str, bytes: Arc<[u8]>) -> Result<SharedSource, MediaError> {
         let openers = self.openers.read().unwrap_or_else(|e| e.into_inner()).clone();
