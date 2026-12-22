@@ -75,7 +75,7 @@ pub fn params(a: &Args) -> Result<(&'static str, Value), String> {
     } else if a.flag("--file") {
         return Err("--file wants the path of the reviewer's answer".into());
     }
-    // the local backend makes long commands wait unless told not to: the inbox only waits when asked
+    // the inbox only waits when asked (its `wait` is for a new comment)
     if action == "inbox" && !p.contains_key("wait") {
         p.insert("wait".into(), json!(false));
     }

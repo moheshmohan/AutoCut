@@ -353,6 +353,16 @@ before any runs, so a malformed line is a usage error (exit 2) with nothing run.
 judges, lists and checks for offline media only the queue items it added, not ones already in the
 app's queue.
 
+**Without `--bridge`, a command is done when the CLI answers.** The process ends after its last command
+and takes its jobs with it, so `exec` and each line of `run` wait for the job a command starts: every
+command whose parameters list `wait` (exports and the export queue, previews, proxies, Project Manager,
+downloads, analyses, tracking, uploads, …), with or without other parameters. A job that fails fails the
+command. `"wait": false` still starts the job and goes on, for a `run` script whose later lines wait for
+it; a job that has not ended when the process exits is lost. `review.inbox` is the exception: its `wait`
+is for the user's next comment, so it waits only with `wait=true`. Downloads and sign-ins ask for consent
+as before. With `--bridge` nothing changes: the job runs in the app, which carries on, and only
+`wait=true` waits for it.
+
 Runs that save over the project they opened take turns, so parallel scripts don't lose edits. Each
 holds an OS lock on `.<name>.lock` next to the project from before it reads the file until it exits;
 the next one says so on stderr, waits, and then edits what the first one saved. A crash releases the

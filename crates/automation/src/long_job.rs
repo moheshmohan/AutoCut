@@ -104,6 +104,14 @@ pub const JOB_EXTRAS: &[&str] = &[
 /// How often the job is polled (and at most how often progress is reported).
 const POLL: Duration = Duration::from_millis(100);
 
+/// Whether a process that ends after command `id` has to wait for the job it starts (the CLI's
+/// headless mode: a job left running there dies with the process, and what it made is lost): every
+/// command that declares a `wait`, except those whose waiting is the work itself
+/// ([`WAITS_IN_A_JOB`]), which wait only when asked.
+pub fn waits_for_its_job(id: &str) -> bool {
+    !WAITS_IN_A_JOB.contains(&id) && filmcraft_engine::find_command(id).is_some_and(|c| c.params.contains("\"wait\""))
+}
+
 /// The job a long command's answer `start` names: its own `job`, or the one an import's ingest
 /// started (`ingest.job.job`), and whether it is the latter. The import is done by then, so a
 /// failure of its ingest belongs in the answer's `errors` ([`add_error`]) and is not the command's.
@@ -306,6 +314,22 @@ mod tests {
         let mut p = json!({"wait": true, "path": "x.mp4"});
         job_params("file.exportMedia", &mut p);
         assert_eq!(p, json!({"wait": false, "path": "x.mp4"}));
+    }
+
+    /// Every command that takes a `wait` is one a short-lived process has to wait for: all the long
+    /// ones, and the queue, proxies, previews and the rest that no list named. `review.inbox` is
+    /// the one whose `wait` means "until there is a new comment".
+    #[test]
+    fn a_process_waits_for_every_command_with_a_job_of_its_own() {
+        for id in LONG_COMMANDS.iter().filter(|id| **id != "review.inbox") {
+            assert!(waits_for_its_job(id), "{id} is long, but declares no `wait`");
+        }
+        for id in ["export.queue.add", "file.projectManager", "media.createProxies", "sequence.renderInToOut", "clip.stabilize360", "masks.track"] {
+            assert!(waits_for_its_job(id), "{id}");
+        }
+        for id in ["review.inbox", "jobs.list", "project.inspect", "no.such.command"] {
+            assert!(!waits_for_its_job(id), "{id}");
+        }
     }
 
     #[test]

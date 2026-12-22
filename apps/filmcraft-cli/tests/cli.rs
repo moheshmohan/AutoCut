@@ -883,6 +883,129 @@ fn run_waits_for_an_export_on_its_last_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Run `lines` (command id, params) with `filmcraft-cli [args] run -`: its stdout, one JSON line
+/// per command, after checking that it succeeded.
+fn run_lines(args: &[&str], lines: &[(&str, Value)]) -> Vec<Value> {
+    let script: String = lines.iter().map(|(id, params)| format!("{}\n", json!({"id": id, "params": params}))).collect();
+    let mut child =
+        Command::new(env!("CARGO_BIN_EXE_filmcraft-cli")).args(args).args(["run", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+    let o = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{stdout}");
+    stdout.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+fn test_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn written(path: &std::path::Path) -> bool {
+    std::fs::metadata(path).map(|m| m.len() > 44).unwrap_or(false)
+}
+
+/// #4143: the export queue and Project Manager finish their jobs before `run` exits, and
+/// `"params": null` waits as `{}` does.
+#[test]
+fn run_waits_for_background_jobs() {
+    let dir = test_dir("fc-cli-run-jobs");
+    let collected = dir.join("collected");
+    for start in [json!({}), Value::Null] {
+        let queued = dir.join(format!("queued-{}.wav", start.is_null()));
+        let out = run_lines(
+            &["--demo"],
+            &[
+                ("export.queue.add", json!({"path": queued.to_str().unwrap(), "format": "wav"})),
+                ("export.queue.start", start.clone()),
+                ("file.projectManager", json!({"destination": collected.to_str().unwrap(), "mode": "collect", "projectName": "collected"})),
+            ],
+        );
+        assert!(written(&queued), "{start}: {out:?}");
+        assert!(collected.join("collected.fcproj").is_file(), "{out:?}");
+        std::fs::remove_dir_all(&collected).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #4143: a caller can still start a job and return at once, from `exec` and from `run`.
+#[test]
+fn run_and_exec_keep_an_explicit_wait_false() {
+    let dir = test_dir("fc-cli-no-wait");
+    let started = cli(&["--demo", "exec", "file.exportMedia", &format!("path={}", dir.join("e.wav").display()), "format=wav", "wait=false"]);
+    let r = json_out(&started);
+    assert!(r["job"].is_u64() && r.get("result").is_none(), "{r}");
+    let out = run_lines(
+        &["--demo"],
+        &[("export.queue.add", json!({"path": dir.join("q.wav").to_str().unwrap(), "format": "wav"})), ("export.queue.start", json!({"wait": false}))],
+    );
+    assert_eq!(out.last().unwrap()["result"]["items"][0]["status"], "encoding", "{out:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `review.inbox`'s `wait` is for a new comment, not for a job: it is not made to wait, and still
+/// waits when asked.
+#[test]
+fn exec_does_not_make_the_review_inbox_wait() {
+    let dir = test_dir("fc-cli-inbox");
+    let project = dir.join("p.fcproj");
+    json_out(&cli(&["new", project.to_str().unwrap()]));
+    let inbox = |more: &[&str]| {
+        let t0 = std::time::Instant::now();
+        let v = json_out(&cli(&[&["--project", project.to_str().unwrap(), "exec", "review.inbox", "timeout=8"], more].concat()));
+        (v, t0.elapsed().as_secs_f64())
+    };
+    let (v, waited) = inbox(&["wait=true"]);
+    assert!(waited > 7.5, "asked to wait, it returned after {waited:.1} s: {v}");
+    let (v, waited) = inbox(&[]);
+    assert!(waited < 7.5, "it waited {waited:.1} s for a comment nobody asked it to wait for: {v}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A movie of a few small frames at `path`.
+fn small_movie(path: &std::path::Path) {
+    let o = cli(&["--demo", "export", path.to_str().unwrap(), "--format", "mjpeg", "--start", "0", "--end", "0.2", "--scale", "0.1", "--no-audio"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+/// An import whose project makes proxies on ingest is over when they are made and attached, so the
+/// saved project has them; the same when another command does the importing. With `wait: false` it
+/// goes on while they are made.
+#[test]
+fn an_import_waits_for_the_proxies_its_ingest_makes() {
+    let dir = test_dir("fc-cli-ingest");
+    let (a, b) = (dir.join("a.mov"), dir.join("b.mov"));
+    small_movie(&a);
+    std::fs::copy(&a, &b).unwrap();
+    let ingest = ("project.ingestSettings", json!({"enabled": true, "action": "createProxies", "preset": "h264_quarter"}));
+    let save = |name: &str| dir.join(name).to_string_lossy().into_owned();
+
+    let project = save("waited.fcproj");
+    let out = run_lines(
+        &["--save-as", &project],
+        &[
+            ingest.clone(),
+            ("file.import", json!({"paths": [a.to_str().unwrap()]})),
+            ("mediaBrowser.import", json!({"paths": [b.to_str().unwrap()]})),
+            ("jobs.list", json!({})),
+        ],
+    );
+    let jobs = out[3]["result"].as_array().unwrap();
+    assert!(jobs.len() == 2 && jobs.iter().all(|j| j["finished"] == true && j["result"]["error"].is_null()), "{out:?}");
+    let saved = std::fs::read_to_string(&project).unwrap();
+    for name in ["a_Proxy", "b_Proxy"] {
+        assert!(written(&dir.join("Proxies").join(format!("{name}.mp4"))), "{name}: {out:?}");
+        assert!(saved.contains(name), "{name} is not attached in the saved project");
+    }
+
+    let started = run_lines(&[], &[ingest, ("file.import", json!({"paths": [a.to_str().unwrap()], "wait": false})), ("jobs.list", json!({}))]);
+    assert!(started[1]["result"]["ingest"]["job"]["job"].is_u64(), "{started:?}");
+    assert!(started[2]["result"][0].get("result").is_none_or(Value::is_null), "the import did not wait: {started:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `export --preset`: a built-in preset by name (dash or en dash), a custom range, a user preset
 /// from `--data-dir`, `--list-presets`, `--queue`, and a clean failure for an unknown preset.
 /// #3952: an H.264 export that asks for hardware encoding and gets the software encoder says so, in

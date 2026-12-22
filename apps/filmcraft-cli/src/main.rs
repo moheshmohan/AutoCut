@@ -92,13 +92,19 @@ SUBCOMMANDS
                                 file, and save it. `--project` with a .fcproj that does not exist
                                 yet makes it the same way before the command
   exec <id> [key=value ...]     run one command; prints its result as JSON
-  exec <id> '<json params>'     same, params as one JSON object
+  exec <id> '<json params>'     same, params as one JSON object. Without --bridge, a command that
+                                starts a job (an export, a download, an analysis, …) waits for it,
+                                and fails when the job does; wait=false doesn't wait, and the job
+                                ends unfinished with this process. With --bridge the job runs on in
+                                the app, and only wait=true waits for it. (review.inbox waits, for
+                                a new comment, only with wait=true)
   call <method> [key=value ...] with --bridge: one control method of the running app (ui.elements,
                                 ui.click, ui.screenshot, project.inspect, …; docs/control-protocol.md),
                                 its result as JSON; the app's token is sent for you
   run <script.jsonl | ->        run commands, one {\"id\",\"params\"} per line (# comments ok), in
-                                order: file.exportMedia waits for its file before the next line
-                                (and before exit) unless its params say \"wait\": false
+                                order: a command that starts a job (an export, a queue, a
+                                download, a proxy, an import with ingest on) is done with it before
+                                the next line (and before exit) unless its params say \"wait\": false
   commands [filter] [--json]    list commands (id, label, shortcut, params)
   describe <id>                 one command as JSON (menu, shortcut, params, enabled now)
   inspect [project|sequence]    project tree or active sequence as JSON (default: both)
@@ -1129,19 +1135,30 @@ impl Backend {
 
     async fn exec(&mut self, id: &str, mut params: Value) -> Result<Value, String> {
         match self {
-            // this process exits after the command, so a background export would never be written:
-            // long commands wait unless the caller says otherwise (#2342)
+            // this process exits after the command, and a job still running dies with it: the file
+            // is never written (#2342), what the job made is never applied (#3302). So every command
+            // that takes a `wait` waits, unless the caller says otherwise.
             Backend::Local(s) => {
-                // mask tracking is applied when its job finishes, which this process never sees (#3302)
-                if (filmcraft_automation::long_job::LONG_COMMANDS.contains(&id) || id == "masks.track")
+                // no params (`null`) is what a command without any gets
+                if params.is_null() {
+                    params = json!({});
+                }
+                let waits = filmcraft_automation::long_job::waits_for_its_job(id);
+                // anything but an explicit `false` (missing, null, a typo'd value) waits
+                let leave = params.get("wait").and_then(Value::as_bool) == Some(false);
+                if waits
+                    && !leave
                     && let Some(p) = params.as_object_mut()
                 {
-                    // anything but an explicit `false` (missing, null, a typo'd value) waits
-                    if p.get("wait").and_then(Value::as_bool) != Some(false) {
-                        p.insert("wait".into(), json!(true));
-                    }
+                    p.insert("wait".into(), json!(true));
                 }
-                s.execute(id, params).map_err(|e| e.to_string())
+                let before: Vec<u64> = s.jobs.iter().map(|j| j.id).collect();
+                let r = s.execute(id, params).map_err(|e| e.to_string())?;
+                // (a review's `wait` is for the reviewer, not for a job)
+                if !leave && id != "review.inbox" {
+                    settle_jobs(s, &before, &r)?;
+                }
+                Ok(r)
             }
             // a blocking export runs as an app job polled by the client (#91, #92)
             Backend::Bridge(b) => b.execute(id, params).await.map_err(|e| e.to_string()),
@@ -1164,6 +1181,50 @@ impl Backend {
             fail(format!("saving: {e}"));
         }
     }
+}
+
+/// See the jobs a command started to their end, and what they made into the project: `r` is the
+/// command's answer, `before` the jobs there were already. Most have ended (the command waited);
+/// the ingest of a file another command imported (a template's, a recording's) has not. The job the
+/// answer is about failing is the command failing; another's failure is a warning, for what the
+/// command itself did stands.
+fn settle_jobs(s: &mut Session, before: &[u64], r: &Value) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let unfinished = |j: &filmcraft_engine::Job| !before.contains(&j.id) && !j.progress.finished.load(Ordering::Relaxed);
+    let no_result = |j: &filmcraft_engine::Job| !before.contains(&j.id) && j.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_none();
+    let mut waited = false;
+    while s.jobs.iter().any(unfinished) {
+        waited = true;
+        // (a job may ask the session to run commands: nothing else in this process does)
+        if s.pump_port(std::time::Duration::from_millis(50)) == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    // (some jobs say they have finished just before they store how)
+    for _ in 0..50 {
+        if !s.jobs.iter().any(no_result) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    if waited {
+        // applies what they made
+        s.execute("jobs.list", json!({})).map_err(|e| e.to_string())?;
+    }
+    let own = r.get("job").and_then(Value::as_u64);
+    let ingest = r.pointer("/ingest/job/job").and_then(Value::as_u64);
+    for j in s.jobs.iter().filter(|j| !before.contains(&j.id)) {
+        let result = j.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(Err(e)) = result.as_ref() else { continue };
+        if own == Some(j.id) {
+            return Err(e.clone());
+        }
+        // (an import lists its ingest's failure in its `errors`)
+        if ingest != Some(j.id) {
+            diag(format_args!("filmcraft-cli: warning: {} failed: {e}", j.label));
+        }
+    }
+    Ok(())
 }
 
 /// The name a project made at `path` gets — its file name without `.fcproj` — when `path` names
@@ -3726,6 +3787,54 @@ fn set_custom_bounds(p: &mut Value, start: Option<&str>, end: Option<&str>) {
     }
     if let Some(s1) = end {
         p["endSeconds"] = parse_value(s1);
+    }
+}
+
+#[cfg(test)]
+mod settle_tests {
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex};
+
+    use filmcraft_engine::{Job, Session, export};
+    use serde_json::json;
+
+    fn job(id: u64, result: Option<Result<export::Report, String>>) -> Job {
+        let job = Job { id, label: format!("Job {id}"), progress: Default::default(), result: Arc::new(Mutex::new(result)) };
+        job.progress.finished.store(true, Ordering::Relaxed);
+        job
+    }
+
+    /// A command's own job failing is the command failing; the failure of one it started on the
+    /// side (another file's proxies) or of an earlier command's is not.
+    #[test]
+    fn a_failed_job_fails_the_command_that_started_it() {
+        let mut s = Session::default();
+        s.jobs.push(job(1, Some(Err("disk full".into()))));
+        s.jobs.push(job(2, Some(Ok(export::Report::default()))));
+        assert_eq!(super::settle_jobs(&mut s, &[], &json!({"job": 1})), Err("disk full".into()));
+        assert_eq!(super::settle_jobs(&mut s, &[], &json!({"job": 2})), Ok(()));
+        assert_eq!(super::settle_jobs(&mut s, &[1], &json!({"job": 1})), Ok(()), "an earlier command's");
+        assert_eq!(super::settle_jobs(&mut s, &[], &json!({"items": [3], "ingest": {"job": {"job": 1}}})), Ok(()), "the import stands");
+    }
+
+    /// A job still running is waited for; one that says it has finished but never how is not
+    /// waited for without end.
+    #[test]
+    fn a_running_job_is_waited_for() {
+        let mut s = Session::default();
+        let running = job(1, None);
+        running.progress.finished.store(false, Ordering::Relaxed);
+        let (progress, result) = (running.progress.clone(), running.result.clone());
+        s.jobs.push(running);
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            progress.finished.store(true, Ordering::Relaxed);
+            *result.lock().unwrap() = Some(Err("late".into()));
+        });
+        assert_eq!(super::settle_jobs(&mut s, &[], &json!({"job": 1})), Err("late".into()));
+        worker.join().unwrap();
+        s.jobs.push(job(2, None));
+        assert_eq!(super::settle_jobs(&mut s, &[1], &json!({"job": 2})), Ok(()));
     }
 }
 
