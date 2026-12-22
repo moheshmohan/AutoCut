@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::Session;
 use crate::autocut::CommandPort;
 use crate::media_test_util::tmp_dir;
-use crate::recipes::{Planned, PlannedCommand, Recipe, RecipePlanner, builtin, builtin_json};
+use crate::recipes::{Planned, PlannedCommand, Recipe, RecipePlanner, builtin, builtin_json, ended_well};
 
 fn session(dir: &Path) -> Session {
     let mut s = Session { prefs_path: Some(dir.join("prefs.json")), ..Default::default() };
@@ -226,6 +226,33 @@ fn a_run_plans_each_intent_runs_each_command_and_reports() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A step whose answer names its job further down (a hyperlapse's stabilising) is over when that
+/// job is, and one whose job ends without making anything has failed.
+#[test]
+fn a_step_is_over_when_what_it_started_is_made() {
+    use crate::vr360::tests_support::{demo_360, first_clip};
+    let mut s = demo_360();
+    let clip = first_clip(&s).0;
+    let r = recipe(json!([
+        {"label": "Hyperlapse", "command": "clip.hyperlapse360", "params": {"clips": [clip.0], "speed": 400.0, "mode": "strong"}},
+        {"label": "Mark", "command": "markers.add", "params": {"name": "after"}},
+    ]));
+    let job = s.execute("recipe.run", json!({"recipe": r})).unwrap()["job"].as_u64().unwrap();
+    let before = markers(&s).len();
+    let made = |s: &Session| {
+        let it = s.active_sequence().unwrap().find_item(clip).unwrap().1.clone();
+        it.effects.iter().flat_map(|e| e.params.values()).any(|p| p.keyframes.len() > 1)
+    };
+    let t0 = web_time::Instant::now();
+    while markers(&s).len() == before {
+        assert!(t0.elapsed().as_secs() < 120, "the second step never ran");
+        s.pump_port(std::time::Duration::from_millis(5));
+    }
+    assert!(made(&s), "the next step ran before the clip was steadied");
+    let j = finish(&mut s, job);
+    assert!(j["result"]["error"].is_null() && j["recipe"]["steps"][0]["commands"][0]["job"].is_u64(), "{j}");
+}
+
 #[test]
 fn a_failing_step_stops_the_run_and_says_which() {
     let dir = tmp_dir("recipes-fail");
@@ -385,4 +412,11 @@ fn hostile_recipes_and_parameters_are_refused() {
         assert!(out.is_ok_and(|o| o.is_err()), "{cmd} {p}");
     }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A mask whose track was lost is answered with how far it came, but ends the recipe.
+#[test]
+fn a_job_that_failed_ends_the_step_whatever_its_command_answers() {
+    assert_eq!(ended_well(&json!({"result": {"error": "lost track after 9 frame(s)"}})), Err("lost track after 9 frame(s)".to_string()));
+    assert_eq!(ended_well(&json!({"result": {"path": "/a.mp4"}})), Ok(json!({"path": "/a.mp4"})));
 }

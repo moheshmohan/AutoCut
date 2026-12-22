@@ -1344,18 +1344,23 @@ fn run_command(
         return Err("cancelled".into());
     }
     // jobs run in the background and are waited for here, so the session stays responsive
-    let takes_wait = crate::commands::find(id).is_some_and(|c| c.params.contains("\"wait\""));
-    if takes_wait && let Some(o) = params.as_object_mut() {
-        o.insert("wait".into(), json!(false));
-    }
     if params.is_null() {
         params = json!({});
     }
+    if crate::commands::find(id).is_some_and(|c| c.params.contains("\"wait\"")) {
+        crate::waited::as_job(id, &mut params);
+    }
     let r = port.call(id, params)?;
     let mut entry = json!({"command": id, "ok": true});
-    if let Some(job) = r.get("job").and_then(Value::as_u64) {
+    let mut waiter = crate::waited::Waiter::new(id, r.clone()).ok();
+    if let Some(job) = waiter.as_ref().map(crate::waited::Waiter::job).or_else(|| r.get("job").and_then(Value::as_u64)) {
         entry["job"] = json!(job);
-        let result = wait_job(job, port, prog, base)?;
+        let result = match &mut waiter {
+            // (its job may be further down in the answer, and may end well without having changed
+            // the project: the next step is for what it made)
+            Some(w) => wait_until(job, port, prog, base, |j| w.see(j).map(|made| made.and_then(|_| ended_well(j))))?,
+            None => wait_job(job, port, prog, base)?,
+        };
         if let Some(p) = result.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) {
             *last_path = p.to_string();
         }
@@ -1372,6 +1377,26 @@ fn run_command(
 
 /// Wait for job `job` (started by a step), polling `jobs.list` through the port.
 pub(crate) fn wait_job(job: u64, port: &CommandPort, prog: &Arc<filmcraft_export::Progress>, base: u64) -> std::result::Result<Value, String> {
+    wait_until(job, port, prog, base, |j| (j["finished"].as_bool() == Some(true)).then(|| ended_well(j)))
+}
+
+/// A finished job's result, or why it failed (also when the command it is for answers with what
+/// it has: a step that lost its track is no base for the next).
+pub(crate) fn ended_well(j: &Value) -> std::result::Result<Value, String> {
+    match j["result"]["error"].as_str() {
+        Some(e) => Err(e.to_string()),
+        None => Ok(j["result"].clone()),
+    }
+}
+
+/// [`wait_job`] until `done` has something to say about the job's `jobs.list` entry.
+fn wait_until(
+    job: u64,
+    port: &CommandPort,
+    prog: &Arc<filmcraft_export::Progress>,
+    base: u64,
+    mut done: impl FnMut(&Value) -> Option<std::result::Result<Value, String>>,
+) -> std::result::Result<Value, String> {
     let t0 = web_time::Instant::now();
     loop {
         if port.cancelled() {
@@ -1384,11 +1409,8 @@ pub(crate) fn wait_job(job: u64, port: &CommandPort, prog: &Arc<filmcraft_export
         };
         let frac = j["progress"].as_f64().filter(|x| x.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
         prog.done.store(base.saturating_add((frac * 99.0) as u64), Ordering::Relaxed);
-        if j["finished"].as_bool() == Some(true) {
-            if let Some(e) = j["result"]["error"].as_str() {
-                return Err(e.to_string());
-            }
-            return Ok(j["result"].clone());
+        if let Some(r) = done(&j) {
+            return r;
         }
         if t0.elapsed() > MAX_JOB_WAIT {
             port.cancel_job(job);
