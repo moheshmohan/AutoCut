@@ -80,6 +80,16 @@ What remains per live decoder is unchanged: the H.264 decoder publishes each mac
 picture as its own allocations (`Frame::make_row`, five per row), which is where the 290 MB per
 decoder comes from.
 
+## Results (the draft plan's box filter, before → after)
+
+With Settings ▸ Playback ▸ Draft decoding on, a draft plan box-filters every decoded picture down to
+the size drawn before the upload (`VideoFrame::box_decimated`). Each output row was a rayon task of its
+own with two fresh `Vec`s. The filter now adds each block with a fixed-size loop, reuses one row of
+sums, and runs on the calling thread for planes up to 4K (upstream FilmCraft 2c05025a1, #6439). One
+3840×2160 8-bit plane at 1/2, release build on a 14-core Mac with other builds running: 1.2 ms of CPU
+instead of 12, in the same 1.2 ms of time. The picture is the same, sample for sample
+(`box_decimation_gives_the_plain_mean_of_every_block` compares it with the earlier filter).
+
 ## Results (CPU compositor: layer rectangles, an opaque bottom layer and recycled images, before → after)
 
 The CPU compositor is what export runs. In a profile of a 9:29 export it took about a third of the
