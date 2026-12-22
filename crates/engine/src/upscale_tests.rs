@@ -229,3 +229,10 @@ fn hostile_parameters_and_unfit_media_are_refused() {
     assert!(st["license"].as_str().unwrap().starts_with("BSD-3-Clause"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn as_a_job_it_answers_the_same() {
+    let item = photo_session("upscale-job").1;
+    let r = crate::waited::tests::both_ways(|| photo_session("upscale-job").0, CMD, &json!({"items": [item.0]}));
+    assert!(r["outcome"].is_object(), "{r}");
+}

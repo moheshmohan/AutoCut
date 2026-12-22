@@ -2101,6 +2101,7 @@ fn build() -> Vec<CommandSpec> {
             crate::motion_graphics::poll(s);
             crate::reframe::poll(s);
             crate::vr360::poll(s);
+            crate::insta360::poll(s);
             crate::upscale::poll(s);
             crate::dereverb::poll(s);
             crate::keep_speakers::poll(s);

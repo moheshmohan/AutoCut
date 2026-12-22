@@ -885,6 +885,9 @@ pub(crate) fn job_json(s: &Session, j: &crate::Job) -> Value {
     if let Some(r) = crate::vr360::outcome_json(s, j.id) {
         v["vr360"] = r;
     }
+    if let Some(r) = crate::insta360::outcome_json(s, j.id) {
+        v["insta360"] = r;
+    }
     if let Some(r) = crate::upscale::outcome_json(s, j.id) {
         v["upscale"] = r;
     }

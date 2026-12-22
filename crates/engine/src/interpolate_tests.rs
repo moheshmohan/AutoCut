@@ -136,3 +136,10 @@ impl crate::upscale::Enlarger for Noop {
         Ok((rgba.to_vec(), w, h))
     }
 }
+
+#[test]
+fn as_a_job_it_answers_the_same() {
+    let item = movie_session("interp-job").1;
+    let r = crate::waited::tests::both_ways(|| movie_session("interp-job").0, CMD, &json!({"items": [item.0], "factor": 2}));
+    assert!(r["outcome"].is_object(), "{r}");
+}

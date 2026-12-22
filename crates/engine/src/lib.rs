@@ -181,6 +181,7 @@ pub mod voice_styles;
 pub mod voiceover;
 pub mod vr360;
 pub mod vr_moves;
+pub mod waited;
 pub mod youtube;
 
 use std::sync::Arc;
@@ -855,6 +856,8 @@ pub struct Session {
     /// Insta360 footage (`insta360.*`): the host's finder and Insta360 Studio driver (None = not
     /// available: the commands are disabled; hosts install filmcraft-insta360's, tests a fake).
     pub insta360: Option<Arc<dyn insta360::Insta360Host>>,
+    /// Its running downloads and what the finished ones fetched.
+    pub insta360_downloads: insta360::Downloads,
     /// Where provenance looks for what the project lost and what it can ask (`provenance.*`):
     /// FrameAtlas's catalogue (None: not connected), the picker's download cache.
     pub provenance: provenance_scan::ProvenanceState,
@@ -1028,6 +1031,7 @@ impl Session {
             narration_voice: None,
             photos: None,
             insta360: None,
+            insta360_downloads: Default::default(),
             provenance: Default::default(),
             photo_uploads: Default::default(),
             photo_locations: Default::default(),
@@ -1159,6 +1163,7 @@ impl Session {
         scene_detect::poll(self);
         reframe::poll(self);
         vr360::poll(self);
+        insta360::poll(self);
         upscale::poll(self);
         dereverb::poll(self);
         keep_speakers::poll(self);

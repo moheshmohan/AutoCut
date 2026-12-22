@@ -5,12 +5,13 @@
 //! |---|---|
 //! | `insta360.list` | the recordings in `folders` (default: Studio's download folder and every mounted camera card), newest first: stem, when it was shot, file, size, proxy, whether it has finished downloading, the camera |
 //! | `insta360.import` | imports recordings (`names` — full stems like `VID_20260913_114003_00_093` or Studio's short `VID_093` — or `since`/`until` dates, or `all`) as 360° media: VR Properties from the file, the camera's `.lrv` attached as the proxy (`proxies`), the lenses aligned (`align`); a file already in the project is reused; optionally `reframe` puts them in the active sequence reframed |
-//! | `insta360.download` | asks Insta360 Studio (signed in to the user's Insta360 cloud) to download `names`, driving its Cloud Media list with the local vision agent (the `chrome` lock, as every agent that moves the mouse), as a job (`jobs.list`); with `wait`, waits for the files and imports them (`import`, default on) |
+//! | `insta360.download` | asks Insta360 Studio (signed in to the user's Insta360 cloud) to download `names`, driving its Cloud Media list with the local vision agent (the `chrome` lock, as every agent that moves the mouse), as a job (`jobs.list`, whose entry then says in `insta360` what was fetched); with `wait`, waits for the files and imports them (`import`, default on); without, it imports them when they are there, one at a time, only if `import` is given as true |
 //!
 //! The engine only runs them: finding files and driving Studio is `filmcraft-insta360`'s, a layer
 //! above, which the host installs as [`Session::insta360`]. Without one (the web build, tests)
 //! the commands are disabled and say so.
 
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::PoisonError;
 
 use serde::{Deserialize, Serialize};
@@ -198,66 +199,62 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
 fn import_recordings(s: &mut Session, recs: &[Recording], p: &Value, cmd: &str) -> Result<Vec<Value>> {
     let proxies = bool_p(p, "proxies").unwrap_or(true);
     let align = bool_p(p, "align").unwrap_or(true);
-    let bin = p.get("bin").filter(|v| !v.is_null()).cloned();
+    let bin = p.get("bin").filter(|v| !v.is_null());
     let n0 = s.history.undo.len();
-    let mut out = Vec::new();
-    for r in recs {
-        if !r.complete {
-            out.push(json!({"stem": r.stem, "imported": false, "why": "still downloading (or not a finished recording)"}));
-            continue;
-        }
-        // (360° photos: the camera's `.insp`; its `.jpg` and `.dng` exports are not read as 360°)
-        if r.kind != "video" && !r.path.to_ascii_lowercase().ends_with(".insp") {
-            out.push(json!({"stem": r.stem, "imported": false, "why": "only the camera's .insp photos are imported as 360°"}));
-            continue;
-        }
-        let mut params = serde_json::Map::new();
-        params.insert("paths".into(), json!([r.path]));
-        params.insert("reuse".into(), json!(true));
-        if let Some(b) = bin.clone() {
-            params.insert("bin".into(), b);
-        }
-        let params = Value::Object(params);
-        let res = match s.execute("file.import", params) {
-            Ok(r) => r,
-            Err(e) => {
-                out.push(json!({"stem": r.stem, "imported": false, "why": e.to_string()}));
-                continue;
-            }
-        };
-        let Some(item) = res["items"].as_array().and_then(|a| a.first()).and_then(Value::as_u64) else {
-            let why = res["errors"].as_array().and_then(|e| e.first()).and_then(Value::as_str).unwrap_or("not imported").to_string();
-            out.push(json!({"stem": r.stem, "imported": false, "why": why}));
-            continue;
-        };
-        // the recording it is, in the same undo step (a reused item gains it too)
-        crate::provenance::record_step(
-            s,
-            "Import Insta360 Recordings",
-            filmcraft_project::ItemId(item),
-            crate::provenance::from_insta360(r, cmd == "insta360.download"),
-        );
-        let mut row = json!({"stem": r.stem, "imported": true, "item": item, "shot": r.shot, "camera": r.camera});
-        if proxies && let Some(px) = &r.proxy {
-            let attached = s.execute("media.attachProxies", json!({"item": item, "path": px}));
-            row["proxy"] = match attached {
-                Ok(_) => json!(px),
-                Err(e) => json!({"error": e.to_string()}),
-            };
-        }
-        if align
-            && crate::vr360::is_360(s, filmcraft_project::ItemId(item))
-            && let Ok(a) = s.execute("media.align360", json!({"items": [item]}))
-        {
-            row["aligned"] = a["items"][0]["aligned"].clone();
-        }
-        out.push(row);
+    let out = recs.iter().map(|r| import_one(s, r, proxies, align, bin, cmd)).collect();
+    crate::clip_ops::collapse_history(s, n0, IMPORT_STEP);
+    imported(cmd, out)
+}
+
+/// The undo step importing recordings makes.
+const IMPORT_STEP: &str = "Import Insta360 Recordings";
+
+/// `rows`, unless there are some and none was imported.
+fn imported(cmd: &str, rows: Vec<Value>) -> Result<Vec<Value>> {
+    if rows.iter().all(|r| r["imported"] != json!(true)) && !rows.is_empty() {
+        return Err(bad(cmd, format!("nothing was imported: {}", rows.iter().filter_map(|r| r["why"].as_str()).collect::<Vec<_>>().join("; "))));
     }
-    crate::clip_ops::collapse_history(s, n0, "Import Insta360 Recordings");
-    if out.iter().all(|r| r["imported"] != json!(true)) && !out.is_empty() {
-        return Err(bad(cmd, format!("nothing was imported: {}", out.iter().filter_map(|r| r["why"].as_str()).collect::<Vec<_>>().join("; "))));
+    Ok(rows)
+}
+
+/// Imports one recording: its row of the answer.
+fn import_one(s: &mut Session, r: &Recording, proxies: bool, align: bool, bin: Option<&Value>, cmd: &str) -> Value {
+    let not = |why: String| json!({"stem": r.stem, "imported": false, "why": why});
+    if !r.complete {
+        return not("still downloading (or not a finished recording)".into());
     }
-    Ok(out)
+    // (360° photos: the camera's `.insp`; its `.jpg` and `.dng` exports are not read as 360°)
+    if r.kind != "video" && !r.path.to_ascii_lowercase().ends_with(".insp") {
+        return not("only the camera's .insp photos are imported as 360°".into());
+    }
+    let mut params = json!({"paths": [r.path], "reuse": true});
+    if let Some(b) = bin {
+        params["bin"] = b.clone();
+    }
+    let res = match s.execute("file.import", params) {
+        Ok(r) => r,
+        Err(e) => return not(e.to_string()),
+    };
+    let Some(item) = res["items"].as_array().and_then(|a| a.first()).and_then(Value::as_u64) else {
+        return not(res["errors"].as_array().and_then(|e| e.first()).and_then(Value::as_str).unwrap_or("not imported").to_string());
+    };
+    // the recording it is, in the same undo step (a reused item gains it too)
+    crate::provenance::record_step(s, IMPORT_STEP, filmcraft_project::ItemId(item), crate::provenance::from_insta360(r, cmd == DOWNLOAD));
+    let mut row = json!({"stem": r.stem, "imported": true, "item": item, "shot": r.shot, "camera": r.camera});
+    if proxies && let Some(px) = &r.proxy {
+        let attached = s.execute("media.attachProxies", json!({"item": item, "path": px}));
+        row["proxy"] = match attached {
+            Ok(_) => json!(px),
+            Err(e) => json!({"error": e.to_string()}),
+        };
+    }
+    if align
+        && crate::vr360::is_360(s, filmcraft_project::ItemId(item))
+        && let Ok(a) = s.execute("media.align360", json!({"items": [item]}))
+    {
+        row["aligned"] = a["items"][0]["aligned"].clone();
+    }
+    row
 }
 
 fn import(s: &mut Session, p: &Value) -> Result<Value> {
@@ -276,8 +273,118 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
 /// The outcome a download job leaves for `insta360.download` with `wait`.
 type Outcomes = std::sync::Arc<std::sync::Mutex<Option<std::result::Result<Vec<Downloaded>, String>>>>;
 
+const DOWNLOAD: &str = "insta360.download";
+/// Finished downloads kept for `jobs.list`.
+const MAX_OUTCOMES: usize = 64;
+
+/// A download nobody waits for: what its job fetched, then the recordings still to import.
+struct PendingDownload {
+    job: u64,
+    /// The command's `proxies`, `align` and `bin`, when it imports what it fetched.
+    import: Option<Value>,
+    fetched: Outcomes,
+    /// `Session::document_epoch` when it started; another one means the project was replaced.
+    epoch: u64,
+    left: Option<VecDeque<Recording>>,
+    rows: Vec<Value>,
+    /// The undo step made so far: how many came before it, and the project's revision after it.
+    step: Option<(usize, u64)>,
+}
+
+/// The session's downloads and what the finished ones fetched.
+#[derive(Default)]
+pub struct Downloads {
+    pending: Vec<PendingDownload>,
+    outcomes: BTreeMap<u64, Value>,
+}
+
+/// Imports what finished downloads fetched, one recording a call: each is read and its lenses
+/// aligned here, which takes a second or two, and the window is drawn in between. Called each UI
+/// frame and by `jobs.list`.
+pub fn poll(s: &mut Session) {
+    if s.insta360_downloads.pending.is_empty() {
+        return;
+    }
+    // (taken out meanwhile: importing runs commands of its own)
+    let mut worked = false;
+    let mut still = Vec::new();
+    for mut d in std::mem::take(&mut s.insta360_downloads.pending) {
+        let outcome = if worked { None } else { advance(s, &mut d, &mut worked) };
+        match outcome {
+            None => still.push(d),
+            Some(o) => {
+                s.insta360_downloads.outcomes.insert(d.job, o);
+                if s.insta360_downloads.outcomes.len() > MAX_OUTCOMES {
+                    s.insta360_downloads.outcomes.pop_first();
+                }
+            }
+        }
+    }
+    still.append(&mut s.insta360_downloads.pending);
+    s.insta360_downloads.pending = still;
+}
+
+/// Takes `d` one step on (`worked` when that was an import): its outcome when it is done.
+fn advance(s: &mut Session, d: &mut PendingDownload, worked: &mut bool) -> Option<Value> {
+    let job = s.jobs.iter().find(|j| j.id == d.job);
+    let finished = job.is_none_or(|j| j.progress.finished.load(std::sync::atomic::Ordering::Relaxed));
+    let cancelled = job.is_some_and(|j| j.progress.cancel.load(std::sync::atomic::Ordering::Relaxed));
+    let fetched = match d.fetched.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+        Some(Ok(f)) => f,
+        Some(Err(e)) => return Some(json!({"error": e})),
+        None if finished => return Some(json!({"error": "stopped: nothing was downloaded"})),
+        None => return None,
+    };
+    let mut out = json!({"downloads": fetched});
+    let Some(import) = &d.import else { return Some(out) };
+    if s.document_epoch() != d.epoch {
+        out["error"] = json!("the project was replaced; the recordings were downloaded but not imported");
+        return Some(out);
+    }
+    if d.left.is_none() {
+        let got: Vec<&str> = fetched.iter().filter(|o| o.path.is_some()).map(|o| o.name.as_str()).collect();
+        if got.is_empty() {
+            return Some(out);
+        }
+        match chosen(s, &json!({"names": got}), DOWNLOAD) {
+            Ok((recs, _)) => d.left = Some(recs.into()),
+            Err(e) => {
+                out["error"] = json!(e.to_string());
+                return Some(out);
+            }
+        }
+    }
+    let left = d.left.get_or_insert_default();
+    if !cancelled && let Some(r) = left.pop_front() {
+        // one undo step for them all, unless something else was edited in between
+        let n0 = s.history.undo.len();
+        let n0 = d.step.filter(|(n, rev)| n0 == n + 1 && s.revision == *rev).map_or(n0, |(n, _)| n);
+        let on = |k: &str| bool_p(import, k).unwrap_or(true);
+        d.rows.push(import_one(s, &r, on("proxies"), on("align"), import.get("bin").filter(|v| !v.is_null()), DOWNLOAD));
+        crate::clip_ops::collapse_history(s, n0, IMPORT_STEP);
+        d.step = (s.history.undo.len() == n0 + 1).then_some((n0, s.revision));
+        *worked = true;
+        if !left.is_empty() {
+            return None;
+        }
+    }
+    match imported(DOWNLOAD, std::mem::take(&mut d.rows)) {
+        Ok(rows) => out["recordings"] = json!(rows),
+        Err(e) => out["error"] = json!(e.to_string()),
+    }
+    Some(out)
+}
+
+/// What a download fetched and imported (`insta360` in `jobs.list`): `importing` while recordings
+/// are still to be imported.
+pub fn outcome_json(s: &Session, job: u64) -> Option<Value> {
+    let d = &s.insta360_downloads;
+    let importing = || d.pending.iter().find(|p| p.job == job).and_then(|p| p.left.as_ref()).map(|l| json!({"importing": l.len()}));
+    d.outcomes.get(&job).cloned().or_else(importing)
+}
+
 fn download(s: &mut Session, p: &Value) -> Result<Value> {
-    let cmd = "insta360.download";
+    let cmd = DOWNLOAD;
     let h = host(s, cmd)?;
     let names = strings(p, "names", cmd)?;
     if names.is_empty() {
@@ -321,6 +428,9 @@ fn download(s: &mut Session, p: &Value) -> Result<Value> {
     })?;
     let mut out = json!({"job": id, "names": names});
     if !wait {
+        let import = (bool_p(p, "import") == Some(true)).then(|| p.clone());
+        let epoch = s.document_epoch();
+        s.insta360_downloads.pending.push(PendingDownload { job: id, import, fetched: outcomes, epoch, left: None, rows: Vec::new(), step: None });
         return Ok(out);
     }
     let done = outcomes.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -518,5 +628,89 @@ mod tests {
         let r = s.execute("insta360.download", json!({"names": ["VID_093"], "wait": true, "import": false})).unwrap();
         assert_eq!(r["downloads"][0]["requested"], true);
         assert!(r["job"].as_u64().is_some());
+    }
+
+    /// A session whose cloud holds two recordings: it, and their folder.
+    fn cloud(name: &str) -> (Session, std::path::PathBuf) {
+        let dir = crate::media_test_util::tmp_dir(name);
+        // (of different lengths: the same content would be the same item)
+        let recs =
+            [("VID_20260913_114003_00_093", "2026-09-13T11:40:03", 6), ("VID_20260913_120000_00_094", "2026-09-13T12:00:00", 9)].map(|(stem, shot, frames)| {
+                let path = dir.join(format!("{stem}.mp4"));
+                crate::media_test_util::make_movie(&path, filmcraft_media::DemoScene::Plasma, 64, 32, frames);
+                Recording { path: path.to_string_lossy().into_owned(), ..rec(stem, shot, true) }
+            });
+        (Session { insta360: Some(std::sync::Arc::new(Fake { recs: recs.into() })), ..Default::default() }, dir)
+    }
+
+    fn entry(s: &mut Session, job: u64) -> Value {
+        let jobs = s.execute("jobs.list", json!({})).unwrap();
+        jobs.as_array().unwrap().iter().find(|j| j["id"].as_u64() == Some(job)).unwrap().clone()
+    }
+
+    /// Waits until job `job` ended, without bringing in what it fetched.
+    fn ended(s: &Session, job: u64) {
+        let t0 = web_time::Instant::now();
+        while s.jobs.iter().find(|j| j.id == job).is_some_and(|j| j.result.lock().unwrap().is_none()) {
+            assert!(t0.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_download_as_a_job_answers_and_imports_like_a_waited_one() {
+        let ((mut a, dir), names) = (cloud("insta360-job"), json!(["VID_093", "VID_094"]));
+        let waited = a.execute(DOWNLOAD, json!({"names": names, "wait": true})).unwrap();
+        let mut b = Session { insta360: a.insta360.clone(), ..Default::default() };
+        let undo0 = b.history.undo.len();
+        let mut p = json!({"names": names, "wait": true});
+        crate::waited::as_job(DOWNLOAD, &mut p);
+        let mut w = crate::waited::Waiter::new(DOWNLOAD, b.execute(DOWNLOAD, p).unwrap()).unwrap();
+        ended(&b, w.job());
+        // one recording at a time: the first look brings in one, and has no answer yet
+        let first = entry(&mut b, w.job());
+        assert_eq!(first["insta360"], json!({"importing": 1}));
+        assert!(w.see(&first).is_none());
+        let answer = w.see(&entry(&mut b, w.job())).unwrap().unwrap();
+        assert_eq!(answer, waited);
+        assert_eq!(b.history.undo.len(), undo0 + 1, "one undo step for both");
+        let rows = answer["recordings"].as_array().unwrap();
+        assert!(rows.len() == 2 && rows[0]["item"] != rows[1]["item"], "{answer}");
+        for r in rows {
+            let item = filmcraft_project::ItemId(r["item"].as_u64().unwrap());
+            let rec = filmcraft_project::provenance::of_item(b.project.item(item).unwrap()).unwrap().unwrap().record;
+            assert_eq!(rec.insta360.unwrap().from_cloud, Some(true), "where it came from is kept");
+        }
+        b.execute("edit.undo", json!({})).unwrap();
+        assert!(b.project.items.values().all(|i| i.as_media().is_none()), "undone together");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_download_imports_only_when_asked_and_into_its_own_project() {
+        let media = |s: &Session| s.project.items.values().filter(|i| i.as_media().is_some()).count();
+        // not asked: the files are there, the project is as it was
+        let (mut s, dir) = cloud("insta360-only-asked");
+        let job = s.execute(DOWNLOAD, json!({"names": ["VID_093"]})).unwrap()["job"].as_u64().unwrap();
+        ended(&s, job);
+        let e = entry(&mut s, job);
+        assert_eq!((e["insta360"]["downloads"][0]["name"].as_str(), e["insta360"].get("recordings")), (Some("VID_093"), None));
+        assert_eq!(media(&s), 0);
+        // another project was opened meanwhile: not into that one
+        let job = s.execute(DOWNLOAD, json!({"names": ["VID_093"], "import": true})).unwrap()["job"].as_u64().unwrap();
+        ended(&s, job);
+        s.execute("file.newProject", json!({})).unwrap();
+        poll(&mut s);
+        assert!(outcome_json(&s, job).unwrap()["error"].as_str().unwrap().contains("not imported"));
+        assert_eq!(media(&s), 0);
+        // an edit in between is a step of its own, and is not swallowed by the import's
+        let job = s.execute(DOWNLOAD, json!({"names": ["VID_093", "VID_094"], "import": true})).unwrap()["job"].as_u64().unwrap();
+        ended(&s, job);
+        let undo0 = s.history.undo.len();
+        poll(&mut s);
+        s.execute("file.newBin", json!({"name": "Mine"})).unwrap();
+        poll(&mut s);
+        assert_eq!((media(&s), s.history.undo.len()), (2, undo0 + 3));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
