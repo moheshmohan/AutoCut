@@ -21,7 +21,8 @@ struct Shape {
 enum Made {
     /// The answer is what the command said when it started the job, once that ended well.
     Plain,
-    /// The entry's `key`, at the pointer `at` of the answer (its last part may be new).
+    /// The entry's `key`, at the pointer `at` of the answer (its last part may be new). One with an
+    /// `answer` is the whole answer (what speaks in a file, not in clips).
     Entry { key: &'static str, at: &'static str },
     /// The fields of the entry's `key` are the answer's too.
     Fields(&'static str),
@@ -216,7 +217,10 @@ impl Waiter {
             return failed(e);
         }
         match shape.made {
-            Made::Entry { at, .. } => put(&mut out, at, made.clone()),
+            Made::Entry { at, .. } => match (made["answer"].as_object(), out.as_object_mut()) {
+                (Some(a), Some(o)) => o.extend(a.iter().map(|(k, v)| (k.clone(), v.clone()))),
+                _ => put(&mut out, at, made.clone()),
+            },
             Made::Fields(_) => {
                 if let (Some(o), Some(m)) = (out.as_object_mut(), made.as_object()) {
                     o.extend(m.iter().map(|(k, v)| (k.clone(), v.clone())));

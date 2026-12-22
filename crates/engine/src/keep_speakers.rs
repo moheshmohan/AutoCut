@@ -8,7 +8,7 @@
 //!
 //! | command | does |
 //! |---|---|
-//! | `audio.keepSpeakers` | job: keep `speakers` (default `"main"`, the one who talks most; or 1-based numbers as the labels say, or names from the media's transcript) in audio clips (`clips`, default the selection; a video clip's linked audio) and lower everyone else's stretches by `depth` dB (−60) with `fade` s ramps (0.04) inside them, as keyframes of a Keep Speakers effect first in each clip's chain; one undo step when the analysis is done (`wait: true` waits). With `path` and `out`: the same on a media file's sound, written to a .wav, where two talk at once the kept voice separated from the other when the separation model is installed (`overlaps`: `separate`, the default; `keep` both; `silence` both). `analyse: true` only reports |
+//! | `audio.keepSpeakers` | job: keep `speakers` (default `"main"`, the one who talks most; or 1-based numbers as the labels say, or names from the media's transcript) in audio clips (`clips`, default the selection; a video clip's linked audio) and lower everyone else's stretches by `depth` dB (−60) with `fade` s ramps (0.04) inside them, as keyframes of a Keep Speakers effect first in each clip's chain; one undo step when the analysis is done (`wait: true` waits). With `path` and `out`: the same on a media file's sound, written to a .wav, where two talk at once the kept voice separated from the other when the separation model is installed (`overlaps`: `separate`, the default; `keep` both; `silence` both); the answer comes when it is written, or with `wait: false` from a job. `analyse: true` only reports |
 //! | `audio.removeSpeakers` | the same, silencing `speakers` (required) and keeping the rest |
 //!
 //! Who speaks when: the media's transcript's speaker labels when it has them (the names the Text
@@ -137,7 +137,22 @@ struct Found {
 #[derive(Default)]
 pub struct KeepJobs {
     pending: Vec<Pending>,
+    /// Jobs on files (`path`), and their answers when done.
+    files: Vec<(u64, FileAnswer)>,
     outcomes: BTreeMap<u64, Value>,
+}
+
+type FileAnswer = Arc<Mutex<Option<std::result::Result<Value, String>>>>;
+
+impl KeepJobs {
+    fn keep(&mut self, job: u64, outcome: Value) {
+        self.outcomes.insert(job, outcome);
+        if self.outcomes.len() > MAX_OUTCOMES
+            && let Some(old) = self.outcomes.keys().min().copied()
+        {
+            self.outcomes.remove(&old);
+        }
+    }
 }
 
 struct Pending {
@@ -257,7 +272,7 @@ fn report(f: &Found, set: &Settings) -> Value {
 fn run(s: &mut Session, p: &Value, cmd: &'static str) -> Result<Value> {
     let set = settings(cmd, p)?;
     if let Some(path) = str_p(p, "path") {
-        return file(p, cmd, path, &set);
+        return file(s, p, cmd, path, set);
     }
     // clips that are named must be readable: an unreadable name never silences the selection
     let named = target_clips_p(s, p, cmd)?;
@@ -384,6 +399,19 @@ fn run(s: &mut Session, p: &Value, cmd: &'static str) -> Result<Value> {
 /// Writes finished analyses into the clips (one undo step a job). Called each UI frame, by
 /// `jobs.list` and after a `wait: true` run.
 pub fn poll(s: &mut Session) {
+    let over = |s: &Session, id: u64| s.jobs.iter().find(|j| j.id == id).is_none_or(|j| j.progress.finished.load(Ordering::Relaxed));
+    for (job, answer) in std::mem::take(&mut s.keep_speakers.files) {
+        // (looked at first: a job that is over has said by then what it will)
+        let finished = over(s, job);
+        let said = lock(&answer).take();
+        match said {
+            // the whole answer (`crate::waited`)
+            Some(Ok(v)) => s.keep_speakers.keep(job, json!({"answer": v})),
+            Some(Err(e)) => s.keep_speakers.keep(job, json!({"error": e})),
+            None if finished => s.keep_speakers.keep(job, json!({"error": "stopped: nothing was written"})),
+            None => s.keep_speakers.files.push((job, answer)),
+        }
+    }
     let mut i = 0;
     while i < s.keep_speakers.pending.len() {
         let Some(pj) = s.keep_speakers.pending.get(i) else { break };
@@ -424,12 +452,7 @@ pub fn poll(s: &mut Session) {
             Some(Err(e)) => json!({"error": e}),
             None => json!({"error": "stopped: nothing was changed"}),
         };
-        s.keep_speakers.outcomes.insert(pj.job, outcome);
-        if s.keep_speakers.outcomes.len() > MAX_OUTCOMES
-            && let Some(old) = s.keep_speakers.outcomes.keys().min().copied()
-        {
-            s.keep_speakers.outcomes.remove(&old);
-        }
+        s.keep_speakers.keep(pj.job, outcome);
     }
 }
 
@@ -458,8 +481,19 @@ fn apply(it: &mut filmcraft_project::TrackItem, keys: &[(f64, f64)]) -> bool {
     true
 }
 
-/// `path`'s sound with the speakers kept or silenced, to `out` (.wav, 24-bit).
-fn file(p: &Value, cmd: &str, path: &str, set: &Settings) -> Result<Value> {
+/// A media file whose sound is to have speakers kept or silenced, checked and open.
+struct FileWork {
+    path: String,
+    /// The .wav to write; `None` only reports.
+    out: Option<String>,
+    src: SharedSource,
+    channels: usize,
+    end: Tick,
+    secs: f64,
+    set: Settings,
+}
+
+fn open_file(p: &Value, cmd: &str, path: &str, set: Settings) -> Result<FileWork> {
     let out = str_p(p, "out");
     let analyse_only = bool_p(p, "analyse").unwrap_or(false);
     if out.is_none() && !analyse_only {
@@ -477,73 +511,127 @@ fn file(p: &Value, cmd: &str, path: &str, set: &Settings) -> Result<Value> {
     if secs.is_nan() || secs <= 0.0 || secs > MAX_FILE_SECONDS {
         return Err(bad(cmd, format!("{path}: files of at most {:.0} minutes are processed (split it)", MAX_FILE_SECONDS / 60.0)));
     }
-    let sr = filmcraft_speech::SAMPLE_RATE;
-    let len16 = (secs * f64::from(sr)).ceil() as usize;
-    let mono = src.audio(0, len16, sr).map(|b| filmcraft_speech::downmix(&b.channels)).map_err(|e| bad(cmd, format!("{path}: {e}")))?;
-    let (analysis, method) = analyse(&mono, None, set.max_speakers).map_err(|e| bad(cmd, e))?;
-    let f = Found { item: ItemId(0), start: Tick::ZERO, end: info.duration, method, analysis, names: Vec::new() };
-    let mut rep = report(&f, set);
-    if let Some(item) = rep.as_object_mut() {
-        item.remove("item");
-    }
-    if analyse_only {
-        return Ok(json!({"path": path, "media": [rep]}));
-    }
-    let out = out.unwrap_or_default();
-    let (keys, _) = keyframes(&f, set);
-    // where a kept and a silenced speaker talk at once: the kept voice alone, when the model is
-    // there (the network finds its own overlaps too, so this runs whenever someone is silenced)
-    let someone_goes = kept(&f, set).0.len() < f.analysis.talk.len();
-    let separated = if set.separate && set.keep_overlaps && someone_goes { separate_overlaps(&mono, &f, set) } else { Ok(Vec::new()) };
-    let (separated, why) = match separated {
-        Ok(v) => (v, None),
-        Err(e) => (Vec::new(), Some(e)),
-    };
     let channels = (a.channels as usize).clamp(1, 8);
-    let frames = (secs * f64::from(FILE_RATE)).ceil() as usize;
-    let buf = src.audio(0, frames, FILE_RATE).map_err(|e| bad(cmd, format!("{path}: {e}")))?;
-    let per: Vec<Vec<f32>> = (0..channels)
-        .map(|c| {
-            let mut x: Vec<f32> = buf.channels.get(c).or(buf.channels.first()).map(|x| x.iter().take(frames).copied().collect()).unwrap_or_default();
-            x.resize(frames, 0.0);
-            keep::kept_signal(&x, FILE_RATE, &keys, &separated, filmcraft_speech::separate::NETWORK_RATE, filmcraft_speech::separate::Band::Hybrid, set.fade)
-        })
-        .collect();
-    let mut inter = Vec::with_capacity(frames * channels);
-    for i in 0..frames {
-        for ch in &per {
-            inter.push(ch.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0));
-        }
+    let out = out.filter(|_| !analyse_only).map(String::from);
+    Ok(FileWork { path: path.to_string(), out, src, channels, end: info.duration, secs, set })
+}
+
+/// `audio.keepSpeakers` of a file: the answer now, or with `wait: false` from a job, which says
+/// it as `speakers` in `jobs.list`.
+fn file(s: &mut Session, p: &Value, cmd: &'static str, path: &str, set: Settings) -> Result<Value> {
+    let work = open_file(p, cmd, path, set)?;
+    if bool_p(p, "wait") != Some(false) {
+        return work.run(&mut |_, _| true).map_err(|e| bad(cmd, e));
     }
-    if let Some(m) = rep.as_object_mut() {
-        let r2 = |v: f64| (v * 100.0).round() / 100.0;
-        let sr = f64::from(filmcraft_speech::SAMPLE_RATE);
-        m.insert(
-            "overlapMethod".into(),
-            json!(if !set.keep_overlaps {
-                "silenced"
-            } else if !separated.is_empty() {
-                "separated"
-            } else {
-                "kept"
-            }),
-        );
-        m.insert(
-            "separated".into(),
-            json!(
-                separated
-                    .iter()
-                    .map(|o| json!({"start": r2(o.range.start as f64 / sr), "end": r2(o.range.end as f64 / sr), "margin": r2(f64::from(o.margin))}))
-                    .collect::<Vec<_>>()
-            ),
-        );
-        if let Some(w) = why.filter(|_| set.separate) {
-            m.insert("separation".into(), json!(w));
+    let name = std::path::Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+    let label = if work.set.remove { "Remove Speakers" } else { "Keep Speakers" };
+    let job = crate::narration::new_job(s, format!("{label} ({name})"));
+    job.progress.total.store(FILE_STEPS, Ordering::Relaxed);
+    let out = FileAnswer::default();
+    let (prog, res, answer) = (job.progress.clone(), job.result.clone(), out.clone());
+    let id = crate::narration::spawn(s, job, false, "filmcraft-speakers", move || {
+        let t0 = web_time::Instant::now();
+        let r = work.run(&mut |step, what| {
+            prog.done.store(step, Ordering::Relaxed);
+            *lock(&prog.status) = format!("{what} {name}");
+            !prog.cancel.load(Ordering::Relaxed)
+        });
+        let status = r.as_ref().map(|_| format!("{name} done")).map_err(Clone::clone);
+        // (before the job reads as finished)
+        *lock(&answer) = Some(r);
+        crate::narration::finish(&prog, &res, status, t0);
+    })?;
+    s.keep_speakers.files.push((id, out));
+    Ok(json!({"job": id}))
+}
+
+/// Steps [`FileWork::run`] tells of.
+const FILE_STEPS: u64 = 3;
+
+impl FileWork {
+    /// The sound with the speakers kept or silenced, to `out` (.wav, 24-bit): the command's
+    /// answer. `go` is told each step (from 0) and what is done to the file, and stops it by
+    /// `false`; nothing is written then.
+    fn run(&self, go: &mut dyn FnMut(u64, &str) -> bool) -> std::result::Result<Value, String> {
+        let Self { path, src, set, .. } = self;
+        let mut step = |n: u64, what: &str| if go(n, what) { Ok(()) } else { Err("stopped: nothing was written".to_string()) };
+        step(0, "Listening for who speaks in")?;
+        let sr = filmcraft_speech::SAMPLE_RATE;
+        let len16 = (self.secs * f64::from(sr)).ceil() as usize;
+        let mono = src.audio(0, len16, sr).map(|b| filmcraft_speech::downmix(&b.channels)).map_err(|e| format!("{path}: {e}"))?;
+        let (analysis, method) = analyse(&mono, None, set.max_speakers)?;
+        let f = Found { item: ItemId(0), start: Tick::ZERO, end: self.end, method, analysis, names: Vec::new() };
+        let mut rep = report(&f, set);
+        if let Some(item) = rep.as_object_mut() {
+            item.remove("item");
         }
+        let Some(out) = &self.out else { return Ok(json!({"path": path, "media": [rep]})) };
+        let (keys, _) = keyframes(&f, set);
+        // where a kept and a silenced speaker talk at once: the kept voice alone, when the model is
+        // there (the network finds its own overlaps too, so this runs whenever someone is silenced)
+        let someone_goes = kept(&f, set).0.len() < f.analysis.talk.len();
+        step(1, "Separating the voices in")?;
+        let separated = if set.separate && set.keep_overlaps && someone_goes { separate_overlaps(&mono, &f, set) } else { Ok(Vec::new()) };
+        let (separated, why) = match separated {
+            Ok(v) => (v, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        step(2, "Writing the voices kept of")?;
+        let channels = self.channels;
+        let frames = (self.secs * f64::from(FILE_RATE)).ceil() as usize;
+        let buf = src.audio(0, frames, FILE_RATE).map_err(|e| format!("{path}: {e}"))?;
+        let per: Vec<Vec<f32>> = (0..channels)
+            .map(|c| {
+                let mut x: Vec<f32> = buf.channels.get(c).or(buf.channels.first()).map(|x| x.iter().take(frames).copied().collect()).unwrap_or_default();
+                x.resize(frames, 0.0);
+                keep::kept_signal(
+                    &x,
+                    FILE_RATE,
+                    &keys,
+                    &separated,
+                    filmcraft_speech::separate::NETWORK_RATE,
+                    filmcraft_speech::separate::Band::Hybrid,
+                    set.fade,
+                )
+            })
+            .collect();
+        let mut inter = Vec::with_capacity(frames * channels);
+        for i in 0..frames {
+            for ch in &per {
+                inter.push(ch.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0));
+            }
+        }
+        if let Some(m) = rep.as_object_mut() {
+            let r2 = |v: f64| (v * 100.0).round() / 100.0;
+            let sr = f64::from(filmcraft_speech::SAMPLE_RATE);
+            m.insert(
+                "overlapMethod".into(),
+                json!(if !set.keep_overlaps {
+                    "silenced"
+                } else if !separated.is_empty() {
+                    "separated"
+                } else {
+                    "kept"
+                }),
+            );
+            m.insert(
+                "separated".into(),
+                json!(
+                    separated
+                        .iter()
+                        .map(|o| json!({"start": r2(o.range.start as f64 / sr), "end": r2(o.range.end as f64 / sr), "margin": r2(f64::from(o.margin))}))
+                        .collect::<Vec<_>>()
+                ),
+            );
+            if let Some(w) = why.filter(|_| set.separate) {
+                m.insert("separation".into(), json!(w));
+            }
+        }
+        let data = filmcraft_export::write_wav(&inter, channels as u16, FILE_RATE, filmcraft_export::SampleFormat::Int24)?;
+        step(FILE_STEPS, "Writing the voices kept of")?;
+        filmcraft_format::atomic_write(std::path::Path::new(out), &data).map_err(|e| format!("{out}: {e}"))?;
+        Ok(json!({"path": path, "out": out, "bytes": data.len(), "media": [rep]}))
     }
-    let data = filmcraft_export::write_wav(&inter, channels as u16, FILE_RATE, filmcraft_export::SampleFormat::Int24).map_err(|e| bad(cmd, e))?;
-    filmcraft_format::atomic_write(std::path::Path::new(out), &data).map_err(|e| bad(cmd, format!("{out}: {e}")))?;
-    Ok(json!({"path": path, "out": out, "bytes": data.len(), "media": [rep]}))
 }
 
 /// The overlaps of `f` with silenced speakers pulled apart (SepFormer), the kept speakers' voice

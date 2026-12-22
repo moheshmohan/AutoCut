@@ -204,6 +204,20 @@ fn files_are_processed_straight() {
     let a = s.execute(KEEP, json!({"path": input.to_string_lossy(), "analyse": true})).unwrap();
     assert_eq!(a["media"][0]["speakers"].as_array().unwrap().len(), 2);
     assert!(s.execute(KEEP, json!({"path": input.to_string_lossy()})).is_err(), "no out");
+    // asked not to wait it is a job, and what that says is the same answer: agents no longer hold
+    // up the app's window for as long as the file takes
+    for p in [
+        json!({"path": input.to_string_lossy(), "out": out.to_string_lossy(), "overlaps": "silence"}),
+        json!({"path": input.to_string_lossy(), "analyse": true}),
+    ] {
+        let now = s.execute(KEEP, p.clone()).unwrap();
+        std::fs::remove_file(&out).unwrap_or_default();
+        let mut later = crate::waited::tests::polled(&mut s, KEEP, p.clone()).unwrap();
+        assert!(later["job"].is_u64(), "{later}");
+        later.as_object_mut().unwrap().remove("job");
+        assert_eq!(later, now);
+        assert_eq!(out.exists(), p.get("out").is_some());
+    }
     assert!(s.execute(KEEP, json!({"path": input.to_string_lossy(), "out": dir.join("x.mp3").to_string_lossy()})).is_err());
     assert!(s.execute(KEEP, json!({"path": dir.join("missing.wav").to_string_lossy(), "out": out.to_string_lossy()})).is_err());
     let _ = std::fs::remove_dir_all(&dir);
