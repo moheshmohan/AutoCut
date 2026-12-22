@@ -606,6 +606,51 @@ fn quit_save_on_a_new_project_uses_the_save_dialog_and_scripted_quit_does_not_as
     assert!(d.app().quit_confirmed);
 }
 
+/// Upstream #5464 (e64c94848): Make Subclip of a timeline clip, and Edit Subclip after it, keep the
+/// clip's exact edges when they are left as they opened; they were rounded to whole media frames,
+/// which moved the edges and refused a clip shorter than a frame. An edited field is that frame.
+#[test]
+fn subclip_dialogs_keep_exact_edges() {
+    use filmcraft_time::{FrameRate, Tick};
+    let mut d = Driver::new();
+    let rate = FrameRate::FPS_23_976;
+    let seq = d.app().session.state.active_sequence.unwrap();
+    // off the media's frame grid at both ends, and shorter than a frame
+    let (from, len) = (rate.tick_of(30) + Tick(1_000), Tick(rate.frame_duration().0 / 3));
+    let clip = {
+        let project = std::sync::Arc::make_mut(&mut d.app().session.project);
+        let it = &mut project.sequence_mut(seq).unwrap().video_tracks[0].items[0];
+        (it.source_in, it.duration) = (from, len);
+        it.id
+    };
+    d.app().session.state.source_item = None;
+    let range = |d: &mut Driver, name: &str| {
+        let id = filmcraft_engine::project::ItemId(d.item_named(name));
+        let ItemKind::Subclip { range, .. } = d.app().session.project.item(id).unwrap().kind.clone() else { panic!("{name} is no subclip") };
+        (range.start, range.end())
+    };
+    d.exec("timeline.select", json!({"clips": [clip.0]}));
+    d.menu("clip.makeSubclip");
+    d.ok("ui.set", json!({"clipDialog": {"name": "Exact"}}));
+    // (the dialog keeps the clip it opened for)
+    d.exec("timeline.select", json!({"clips": []}));
+    d.click("makeSubclip.ok");
+    assert!(d.app().ui.clip_dialog.is_none(), "{:?}", d.app().ui.clip_dialog);
+    assert_eq!(range(&mut d, "Exact"), (from, from + len));
+    // Edit Subclip, OK without a change
+    let sub = d.item_named("Exact");
+    d.exec("project.select", json!({"items": [sub]}));
+    d.menu("clip.editSubclip");
+    d.click("editSubclip.ok");
+    assert!(d.app().ui.clip_dialog.is_none(), "{:?}", d.app().ui.clip_dialog);
+    assert_eq!(range(&mut d, "Exact"), (from, from + len));
+    // a changed end is that frame of the media; the start stays exact
+    d.menu("clip.editSubclip");
+    d.ok("ui.set", json!({"clipDialog": {"endFrame": 48}}));
+    d.click("editSubclip.ok");
+    assert_eq!(range(&mut d, "Exact"), (from, rate.tick_of(48)));
+}
+
 /// #580: Escape while dragging a value in a dialog puts the value back and keeps the dialog open;
 /// Escape with no drag still closes it.
 #[test]

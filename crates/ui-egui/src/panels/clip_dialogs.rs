@@ -219,7 +219,14 @@ fn defaults(app: &FilmcraftApp, id: &str) -> (Value, Value) {
         "clip.nest" => (json!({"name": filmcraft_engine::commands::next_nested_name(s)}), Value::Null),
         "clip.makeSubclip" => {
             let d = filmcraft_engine::clip_ops::subclip_defaults(s, &json!({})).unwrap_or_else(|| json!({}));
-            (json!({"name": d["name"], "startFrame": d["startFrame"], "endFrame": d["endFrame"], "restrictTrims": true}), json!({"fps": d["fps"]}))
+            let mut params = json!({"name": d["name"], "startFrame": d["startFrame"], "endFrame": d["endFrame"], "restrictTrims": true});
+            // the clip the dialog shows, whatever is selected by the time OK is pressed
+            for key in ["clip", "item"] {
+                if let Some(source) = d.get(key) {
+                    params[key] = source.clone();
+                }
+            }
+            (params, d)
         }
         "clip.editSubclip" => {
             let sub = s.state.project_selection.iter().find_map(|i| s.project.item(*i).filter(|it| matches!(it.kind, ItemKind::Subclip { .. })));
@@ -228,7 +235,8 @@ fn defaults(app: &FilmcraftApp, id: &str) -> (Value, Value) {
             let rate = s.project.item(*parent).and_then(|p| p.as_media()).map(|m| m.frame_rate()).unwrap_or_default();
             (
                 json!({"item": it.id.0, "startFrame": rate.frame_at(range.start), "endFrame": rate.frame_at(range.end()), "restrictTrims": restrict_trims, "convertToMaster": false}),
-                json!({"name": it.name, "fps": rate.as_f64()}),
+                json!({"name": it.name, "fps": rate.as_f64(), "startFrame": rate.frame_at(range.start), "endFrame": rate.frame_at(range.end()),
+                    "start": range.start.0, "end": range.end().0, "rateNum": rate.num, "rateDen": rate.den}),
             )
         }
         "clip.audioChannels" => {
@@ -931,11 +939,36 @@ fn leave(app: &mut FilmcraftApp, ctx: &egui::Context, prompt: &ClipDialogDraft) 
     }
 }
 
+/// The frame fields of a subclip dialog as exact ticks (`start`, `end`): one left as it opened is
+/// the range's own edge, which need not be on the media's frame grid (a Timeline clip's often is
+/// not, and a range can be shorter than a media frame), and a changed one is that frame at the
+/// rate the dialog shows. `info` is what the dialog opened with.
+fn exact_subclip_bounds(params: &mut Value, info: &Value) {
+    let (Some(num), Some(den), Some(p)) = (info["rateNum"].as_i64(), info["rateDen"].as_i64(), params.as_object_mut()) else { return };
+    if num <= 0 || den <= 0 {
+        return;
+    }
+    let rate = filmcraft_time::FrameRate { num, den };
+    for (key, ticks) in [("startFrame", "start"), ("endFrame", "end")] {
+        let exact = match p.get(key) {
+            Some(v) if *v == info[key] => info[ticks].clone(),
+            Some(v) => v.as_i64().map_or(Value::Null, |frame| json!(rate.tick_of(frame).0)),
+            None => Value::Null,
+        };
+        // (ticks an agent set itself stand)
+        if exact.is_i64() || exact.is_u64() {
+            p.remove(key);
+            p.entry(ticks).or_insert(exact);
+        }
+    }
+}
+
 /// The parameters sent on OK (dialog-only fields dropped or converted).
 fn finish(d: &ClipDialogDraft) -> Value {
     let mut p = d.params.clone();
     match d.command.as_str() {
         attributes_dialog::PASTE | attributes_dialog::REMOVE => return attributes_dialog::finish(&d.command, &p),
+        "clip.makeSubclip" | "clip.editSubclip" => exact_subclip_bounds(&mut p, &d.info),
         "file.newOfflineFile" if p["name"].as_str().is_some_and(str::is_empty) => {
             p.as_object_mut().map(|m| m.remove("name"));
         }
