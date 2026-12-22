@@ -13,7 +13,9 @@
 //! - **Queue** (session state, not saved with the project). `export.queue.add` snapshots the
 //!   project and resolves the settings; `export.queue.start` encodes the ready items one after
 //!   another as ordinary background jobs ([`crate::Job`], visible in `jobs.list`); the frontend's
-//!   per-frame [`Session::poll_persistence`] (or `export.queue.list`) advances it.
+//!   per-frame [`Session::poll_persistence`] (or `export.queue.list`) advances it. No two items
+//!   write one file: a name taken from the sequence is numbered (`Cut_2.mp4`), a file the caller
+//!   named is refused while another export will write it (`export_outputs`).
 //! - **Quick Export** (`export.quick`): the active sequence with a preset (the last one used,
 //!   initially Match Source – Adaptive High Bitrate) to a default path next to the project.
 //!
@@ -33,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::commands::{CommandSpec, always, bad, bool_p, f64_p, has_seq, str_p, time_p, u64_p};
+use crate::export_outputs::{MAX_QUEUE, Names, Writes};
 use crate::{EngineError, Event, Result, Session};
 
 pub const FILE_FORMAT: &str = "filmcraft.export-presets";
@@ -509,22 +512,42 @@ fn is_folder(x: &str) -> bool {
 }
 
 /// Output path for `seq`: the `path` param (a file, or a directory ending in `/` or existing), else
-/// `<default dir>/<sequence name>.<ext>`; `suffix` distinguishes several items.
-pub(crate) fn output_path(s: &Session, p: &Value, seq: ItemId, settings: &ExportSettings, suffix: Option<usize>) -> String {
+/// `<default dir>/<sequence name>.<ext>`.
+pub(crate) fn output_path(s: &Session, p: &Value, seq: ItemId, settings: &ExportSettings) -> String {
     let name = s.project.item(seq).map(|i| i.name.clone()).unwrap_or_else(|| "Sequence".into());
     let base = match str_p(p, "path").map(expand_home) {
         Some(x) if is_folder(&x) => Path::new(&x).join(file_safe(&name)).to_string_lossy().to_string(),
         Some(x) => x,
         None => default_export_dir(s).join(file_safe(&name)).to_string_lossy().to_string(),
     };
-    let path = with_extension(&base, settings);
-    match suffix {
-        Some(n) if n > 0 => match path.rsplit_once('.') {
-            Some((a, e)) => format!("{a}_{}.{e}", n + 1),
-            None => format!("{path}_{}", n + 1),
-        },
-        _ => path,
-    }
+    with_extension(&base, settings)
+}
+
+/// Whether the caller chose the output's file name: `path` names a file, and is not only what a
+/// form filled in (`uniqueName`). A name nobody chose is numbered when another export has it.
+fn names_file(p: &Value) -> bool {
+    str_p(p, "path").is_some_and(|x| !is_folder(&expand_home(x))) && !bool_p(p, "uniqueName").unwrap_or(false)
+}
+
+/// The output path of one export that starts now ([`output_path`]), kept off the files the queue
+/// and the running exports write.
+fn free_output_path(s: &mut Session, p: &Value, seq: ItemId, settings: &ExportSettings, cmd: &str) -> Result<(String, Writes)> {
+    let path = output_path(s, p, seq, settings);
+    let writes = Writes::new(&s.project, seq, settings);
+    let mut names = Names::new(s, None);
+    let path = if names_file(p) { names.named(&writes, &path, cmd).map(|()| path)? } else { names.numbered(&writes, &path, 1, true, cmd)? };
+    Ok((path, writes))
+}
+
+/// The extension of the caption sidecar `settings` ask for.
+pub(crate) fn sidecar_extension(settings: &ExportSettings) -> Option<String> {
+    let kind = settings.caption_sidecar.as_deref()?;
+    Some(if filmcraft_captions::Format::from_name(kind) == Some(filmcraft_captions::Format::WebVtt) { "vtt".into() } else { kind.into() })
+}
+
+/// The caption sidecar of an export to `path`: the same name with the sidecar's extension.
+pub(crate) fn sidecar_path(path: &str, ext: &str) -> String {
+    format!("{}.{ext}", path.rsplit_once('.').map_or(path, |x| x.0))
 }
 
 /// Write the caption sidecar (`settings.caption_sidecar`) next to `path` for `range` of `seq`.
@@ -575,8 +598,7 @@ fn write_sidecar(s: &Session, project: &Project, seq: ItemId, settings: &ExportS
         cue.start < cue.end
     });
     doc.start_timecode = start_timecode;
-    let ext = if format == filmcraft_captions::Format::WebVtt { "vtt" } else { kind };
-    let path = format!("{}.{ext}", settings.path.rsplit_once('.').map_or(settings.path.as_str(), |x| x.0));
+    let path = sidecar_path(&settings.path, &sidecar_extension(settings).unwrap_or_else(|| kind.to_string()));
     crate::output_safety::protect(s, project, &path, CMD)?;
     crate::captions::write_streamed(s, &path, &doc, format, opts).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     Ok(Some(path))
@@ -713,10 +735,11 @@ pub fn export_media(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let project = s.project.clone();
     settings.range = range_param(s, &project, seq, p.get("range"), p, cmd)?;
-    settings.path = output_path(s, p, seq, &settings, None);
+    let (path, writes) = free_output_path(s, p, seq, &settings, cmd)?;
+    settings.path = path.clone();
     let wait = bool_p(p, "wait").unwrap_or(false);
-    let path = settings.path.clone();
     let id = spawn_export(s, project, seq, settings, format!("Export {}", file_name(&path)), wait)?;
+    s.export_writes.push((id, writes.at(&path)));
     let mut out = json!({"job": id, "path": path});
     if let Some(pr) = preset {
         out["preset"] = json!(pr.name);
@@ -995,8 +1018,15 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
         Some(a) if !a.is_empty() => a.iter().map(Some).collect(),
         _ => vec![p.get("range")],
     };
+    let many = seqs.len().saturating_mul(ranges.len());
+    if s.export_queue.items.len().saturating_add(many) > MAX_QUEUE {
+        return Err(bad(cmd, format!("the export queue holds at most {MAX_QUEUE} exports")));
+    }
     let project = s.project.clone();
-    let many = seqs.len() * ranges.len() > 1;
+    let named = names_file(p);
+    // every item gets files of its own: none that the queue, a running export or another item of
+    // this call writes
+    let mut names = Names::new(s, None);
     let mut ids = Vec::new();
     let mut n = 0usize;
     let mut items = Vec::new();
@@ -1008,10 +1038,18 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
                 _ => p,
             };
             st.range = range_param(s, &project, seq, *r, times, cmd)?;
-            // several ranges of one sequence get numbered names; several sequences their own names
-            let suffix = if many && (ranges.len() > 1 || str_p(p, "path").is_some_and(|x| !is_folder(&expand_home(x)))) { Some(n) } else { None };
-            st.path = output_path(s, p, seq, &st, suffix);
+            let path = output_path(s, p, seq, &st);
+            let writes = Writes::new(&project, seq, &st);
             n += 1;
+            st.path = if named && n == 1 {
+                names.named(&writes, &path, cmd)?;
+                path
+            } else {
+                // several ranges of one sequence, and several exports to one named file, count up;
+                // sequences are told apart by their own names
+                let from = if ranges.len() > 1 || named { n } else { 1 };
+                names.numbered(&writes, &path, from, !named, cmd)?
+            };
             items.push((seq, st));
         }
     }
@@ -1104,10 +1142,14 @@ fn queue_cancel(s: &mut Session, p: &Value) -> Result<Value> {
 fn queue_retry(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "export.queue.retry";
     let i = queue_item_p(s, p, cmd)?;
-    let it = &mut s.export_queue.items[i];
+    let it = &s.export_queue.items[i];
     if matches!(it.status, QueueStatus::Encoding | QueueStatus::Ready) {
         return Err(bad(cmd, "only finished, failed or cancelled exports can be retried"));
     }
+    // its file may have been given to another export since
+    let (id, path, writes) = (it.id, it.settings.path.clone(), Writes::new(&it.project, it.sequence, &it.settings));
+    Names::new(s, Some(id)).named(&writes, &path, cmd)?;
+    let it = &mut s.export_queue.items[i];
     it.status = QueueStatus::Ready;
     it.error = None;
     it.job = None;
@@ -1168,10 +1210,11 @@ fn quick(s: &mut Session, p: &Value) -> Result<Value> {
     let (preset, mut settings) = settings_from_params(s, &q, cmd)?;
     let project = s.project.clone();
     settings.range = range_param(s, &project, seq, q.get("range"), &q, cmd)?;
-    settings.path = output_path(s, &q, seq, &settings, None);
+    let (path, writes) = free_output_path(s, &q, seq, &settings, cmd)?;
+    settings.path = path.clone();
     let wait = bool_p(p, "wait").unwrap_or(false);
-    let path = settings.path.clone();
     let id = spawn_export(s, project, seq, settings, format!("Quick Export {}", file_name(&path)), wait)?;
+    s.export_writes.push((id, writes.at(&path)));
     let used = preset.map(|x| x.name).unwrap_or(name);
     s.export_queue.quick_preset = Some(used.clone());
     Ok(json!({"job": id, "path": path, "preset": used}))
@@ -1183,7 +1226,7 @@ fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
     let (preset, mut settings) = settings_from_params(s, p, cmd)?;
     let project = s.project.clone();
     settings.range = range_param(s, &project, seq, p.get("range"), p, cmd)?;
-    settings.path = output_path(s, p, seq, &settings, None);
+    settings.path = output_path(s, p, seq, &settings);
     let q = project.sequence(seq).ok_or(EngineError::NoSequence)?;
     let range = filmcraft_export::export_range(&project, seq, &settings).map_err(|e| EngineError::Other(e.to_string()))?;
     let (w, h, rate, sr) = (q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.sample_rate);
@@ -1413,7 +1456,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec(
             "export.queue.add",
             "Send to Export Queue",
-            r#"{…settings params,"path":str|dir?,"sequences":[id]?,"ranges":[range]?,"start":bool?,"wait":bool?}"#,
+            r#"{…settings params,"path":str|dir?,"uniqueName":bool?,"sequences":[id]?,"ranges":[range]?,"start":bool?,"wait":bool?}"#,
             has_seq,
             queue_add,
             true,
@@ -1426,7 +1469,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec("export.queue.remove", "Remove Queued Export", r#"{"id":id}"#, always, queue_remove, true),
         spec("export.queue.move", "Reorder Queued Export", r#"{"id":id,"to":index?,"by":int?}"#, always, queue_move, true),
         spec("export.queue.clear", "Clear Finished Exports", r#"{"all":bool=false}"#, always, queue_clear, true),
-        spec("export.quick", "Quick Export", r#"{"preset":str?,"path":str?,"wait":bool?, …settings params}"#, has_seq, quick, true),
+        spec("export.quick", "Quick Export", r#"{"preset":str?,"path":str?,"uniqueName":bool?,"wait":bool?, …settings params}"#, has_seq, quick, true),
     ]
 }
 

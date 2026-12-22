@@ -882,6 +882,16 @@ file.exportMedia {path, preset?, settings?, format?, range?, …}     export.qui
   ordinary jobs, advanced by `Session::poll_persistence` / `pump_jobs` (or synchronously with
   `wait`). Cancel, retry, reorder, remove and clear work per item. The queue is session state, not
   part of the project file.
+- **Output names.** No export writes over a file another one in the queue, or one still running, writes
+  (`engine::export_outputs`). A file name FilmCraft fills in — no `path`, a folder as `path`, or
+  `uniqueName: true` with the path a form filled in — is numbered when it is taken: two sequences
+  called `Cut` give `Cut.mp4` and `Cut_2.mp4`, also when the first is already done but still in the
+  queue's list. A file the caller names is refused while a waiting or running export will write it
+  (`export.queue.retry` too); once that export is done, naming it again replaces it. Names that
+  differ only in case, or in how an accent is written, count as one (macOS and Windows disks keep one
+  file), and so do the files that go with the output: numbered stills (`Shot 1` + `0000` and
+  `Shot 10` + `000` are one name), OP-Atom sound files and the caption sidecar, which only exports of
+  one sequence and range may share.
 
 Video encoders implement `export::VideoEncoder`. Codec crates plug in with `register_encoder` and
 `register_audio_encoder`.

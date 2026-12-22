@@ -2831,6 +2831,7 @@ dependencies = [
  "filmcraft-tts",
  "filmcraft-vision",
  "filmcraft-voice",
+ "icu_normalizer",
  "image",
  "log",
  "miniz_oxide 0.8.9",

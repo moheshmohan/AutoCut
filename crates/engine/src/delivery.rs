@@ -807,7 +807,7 @@ fn prepare(s: &mut Session, p: &Value) -> Result<Value> {
     let seq = s.state.active_sequence.ok_or(EngineError::NoSequence)?;
     // Validate the exact path the exporter will use, including home expansion and
     // its format extension, before checking collisions or naming sidecars.
-    let output_path = crate::export_tools::output_path(s, &export, seq, &resolved, None);
+    let output_path = crate::export_tools::output_path(s, &export, seq, &resolved);
     let path = output_path.as_str();
     export["path"] = json!(path);
     let mut qa = p.get("qa").cloned().unwrap_or(json!({}));

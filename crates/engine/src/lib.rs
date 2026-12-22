@@ -50,6 +50,7 @@ pub mod embed;
 pub mod essential_sound;
 pub mod explainer;
 pub mod explainer_shots;
+mod export_outputs;
 pub mod export_tools;
 pub mod faces;
 pub mod fact_ledger;
@@ -731,6 +732,8 @@ pub struct Session {
     /// Export job → the offline items it drew the slate for, filled when the export finishes
     /// (#1054; `offlineMedia` in `file.exportMedia` and queue results).
     pub export_offline: std::collections::HashMap<u64, Arc<std::sync::Mutex<Vec<media_pool::OfflineMedia>>>>,
+    /// Export jobs started outside the queue → the files they write, while they run (AV548).
+    pub(crate) export_writes: Vec<(u64, export_outputs::Outputs)>,
     /// User preferences (`prefs.*` commands) and where they persist (None = not persisted).
     pub prefs: autosave::Preferences,
     pub prefs_path: Option<std::path::PathBuf>,
@@ -973,6 +976,7 @@ impl Session {
             journal: Vec::new(),
             jobs: Vec::new(),
             export_offline: Default::default(),
+            export_writes: Vec::new(),
             prefs: Default::default(),
             prefs_path: None,
             persistence: None,
@@ -1936,6 +1940,8 @@ mod dub_tests;
 mod essential_sound_tests;
 #[cfg(test)]
 mod explicit_targets_tests;
+#[cfg(test)]
+mod export_outputs_tests;
 #[cfg(test)]
 mod export_tests;
 #[cfg(test)]

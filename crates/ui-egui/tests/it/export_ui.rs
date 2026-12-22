@@ -328,6 +328,30 @@ fn queue_panel_send_reorder_cancel_start_retry() {
     assert!(d.queue().is_empty());
 }
 
+/// AV548: the name filled in from the sequence is numbered when the queue already has it; a name
+/// the user typed is refused instead, with the reason in the status bar.
+#[test]
+fn queued_exports_never_share_a_file() {
+    let mut d = Driver::new("unique-names");
+    let folder = d.dir.to_string_lossy().to_string();
+    d.ok("ui.set", json!({"mode": "export", "export": {"preset": "Waveform Audio 48 kHz 16-bit", "location": folder}}));
+    d.frames(2);
+    let sequence = d.app().ui.export.file_name.clone();
+    let names = |d: &mut Driver| -> Vec<String> {
+        d.queue().iter().map(|i| Path::new(i["path"].as_str().unwrap()).file_stem().unwrap().to_string_lossy().to_string()).collect()
+    };
+    d.click("export.sendToQueue");
+    d.click("export.sendToQueue");
+    assert_eq!(names(&mut d), [sequence.clone(), format!("{sequence}_2")]);
+    d.ok("ui.set", json!({"export": {"fileName": "delivery"}}));
+    d.click("export.sendToQueue");
+    assert_eq!(d.app().ui.status, "Added to the export queue");
+    d.click("export.sendToQueue");
+    assert_eq!(names(&mut d).len(), 3, "the second `delivery` would write over the first");
+    let status = d.app().ui.status.clone();
+    assert!(status.contains("delivery.wav") && status.contains("queued export 3"), "{status}");
+}
+
 #[test]
 fn export_button_and_quick_export_popup() {
     let mut d = Driver::new("quick");

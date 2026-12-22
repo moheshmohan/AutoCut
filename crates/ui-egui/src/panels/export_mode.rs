@@ -160,6 +160,11 @@ pub fn output_path(ex: &ExportUi) -> String {
 pub fn export_params(app: &FilmcraftApp) -> Value {
     let ex = &app.ui.export;
     let mut p = json!({"path": output_path(ex), "settings": settings_json(&ex.settings), "range": ex.range});
+    // the sequence's own name is only filled in: an export already waiting under it keeps its file
+    // (AV548); a name typed here is the user's choice
+    if app.session.state.active_sequence.is_some_and(|seq| filmcraft_engine::export_tools::file_safe(&ex.file_name) == suggested_name(app, seq)) {
+        p["uniqueName"] = json!(true);
+    }
     if ex.range == "custom" {
         p["startSeconds"] = json!(ex.custom_start);
         p["endSeconds"] = json!(ex.custom_end);
@@ -167,11 +172,15 @@ pub fn export_params(app: &FilmcraftApp) -> Value {
     p
 }
 
+/// The file name (without extension) filled in for a sequence: its own.
+fn suggested_name(app: &FilmcraftApp, seq: filmcraft_engine::project::ItemId) -> String {
+    filmcraft_engine::export_tools::file_safe(app.session.project.item(seq).map_or("Sequence", |i| i.name.as_str()))
+}
+
 fn sync_sequence(app: &mut FilmcraftApp) {
     let Some(seq) = app.session.state.active_sequence else { return };
     if app.ui.export.for_sequence != Some(seq.0) || app.ui.export.file_name.is_empty() {
-        app.ui.export.file_name =
-            filmcraft_engine::export_tools::file_safe(&app.session.project.item(seq).map(|i| i.name.clone()).unwrap_or_else(|| "Sequence".into()));
+        app.ui.export.file_name = suggested_name(app, seq);
         app.ui.export.for_sequence = Some(seq.0);
     }
     if app.ui.export.location.is_empty() {
@@ -1890,7 +1899,8 @@ pub fn quick_export(app: &mut FilmcraftApp, ctx: &egui::Context, anchor: egui::P
         });
     }
     if go {
-        let p = json!({"preset": app.ui.export.quick_preset, "path": app.ui.export.quick_path});
+        let filled_in = std::path::Path::new(&file_name).with_extension("").to_string_lossy() == suggested_name(app, seq);
+        let p = json!({"preset": app.ui.export.quick_preset, "path": app.ui.export.quick_path, "uniqueName": filled_in});
         match app.session.execute("export.quick", p) {
             Ok(v) => app.ui.status = tlf!("Quick Export: {path}", path = v["path"].as_str().unwrap_or("")),
             Err(e) => app.ui.status = e.to_string(),

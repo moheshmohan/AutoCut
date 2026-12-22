@@ -74,6 +74,8 @@ serde_json = { workspace = true }
 sha2 = "0.10"
 # export_tools::file_safe keeps the combining marks of a name's letters (Apache-2.0).
 unicode-general-category = "1.1"
+# export_outputs: a composed and a decomposed letter are one file name on a Mac disk (Unicode-3.0).
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 thiserror = { workspace = true }
 log = { workspace = true }
 chrono = { workspace = true }
