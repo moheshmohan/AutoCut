@@ -464,7 +464,8 @@ impl EssentialSound {
             }
             if r.deess.on {
                 let a = r.deess.amount;
-                push("deesser", r.enabled, &[("threshold", f(-6.0 - a * 1.2)), ("reduction", f(a * 2.4))]);
+                // the centre is given too: a new DeEsser starts elsewhere, the panel's stays (upstream FilmCraft 051c32444)
+                push("deesser", r.enabled, &[("frequency", f(DEESS_HZ)), ("threshold", f(-6.0 - a * 1.2)), ("reduction", f(a * 2.4))]);
             }
             if r.reverb.on && r.reverb_wpe() {
                 push("dereverb_wpe", r.enabled, &[("mix", f(r.reverb.amount * 10.0))]);
@@ -542,6 +543,9 @@ fn type_name(v: &Value) -> &'static str {
         Value::Object(_) => "a setting inside this group",
     }
 }
+
+/// The centre of the sibilance Essential Sound's DeEss takes down, Hz.
+const DEESS_HZ: f64 = 6000.0;
 
 /// Reduce Rumble amount (0…10) → highpass cutoff (30…150 Hz).
 pub fn rumble_cutoff(amount: f64) -> f64 {
@@ -935,6 +939,18 @@ mod tests {
         assert_eq!(it.gain_db, 2.0);
         assert_eq!(it.effect("volume").unwrap().f64_at("level", Tick::ZERO), 0.0);
         assert_eq!(it.effect("panner").unwrap().f64_at("balance", Tick::ZERO), 0.0);
+    }
+
+    /// Upstream FilmCraft 051c32444: the panel's DeEss gives every setting the DeEsser has, its centre
+    /// (6 kHz) included, so where a new DeEsser starts never moves the panel's sound.
+    #[test]
+    fn deess_sets_every_deesser_value() {
+        let mut s = EssentialSound::new(AudioType::Dialogue);
+        s.repair.deess = Slot { on: true, amount: 5.0 };
+        let fx = s.effects();
+        let e = fx.iter().find(|e| e.effect == "deesser").unwrap();
+        let values: Vec<(&str, f64)> = e.def().unwrap().params.iter().map(|p| (p.id, e.f64_at(p.id, Tick::ZERO))).collect();
+        assert_eq!(values, [("frequency", 6000.0), ("threshold", -12.0), ("reduction", 12.0)]);
     }
 
     #[test]
