@@ -124,7 +124,7 @@ Merged on 2026-12-22, without conflicts: 32 commits, AV531–AV571, on this reco
 | 2 | export | AV548–AV553 | 6 |
 | 2 | audio | AV558–AV565 | 8 |
 
-Not used: AV536, AV537, AV544–AV547, AV554–AV557, AV566, AV567, AV575–AV579.
+Not used by the sync itself: AV536, AV537, AV544–AV547, AV554–AV557, AV566, AV567, AV575–AV579 (some since used, below).
 
 **The Insta360 factory calibration lost its test and is off.** By a rule set before the numbers, new imports
 would use it only if the aligned seam was better in at least 14 of 19 X5 recordings and in the median. It was
@@ -168,8 +168,24 @@ numbers.
   before. They now run as jobs, for AutoCut and for agents over the bridge and MCP, with the answers `wait: true` gives
   (`crates/engine/src/waited.rs`). Agents' `track.create`, `track.refine`, `track.blurObject`, `track.spotlight` and
   `autocut.direct` as well.
-- Still on the UI thread: importing a downloaded 360° recording and aligning its lenses, one recording at a time (1.4 to
-  1.9 s each, measured on three X5 recordings).
-- Not changed: 47 other commands that take `wait` (previews, proxies, the export queue, voice tools, model downloads…)
-  still hold up the app when an agent sends them over the bridge with `wait: true`. The few of them AutoCut sends run as
-  jobs already, by its own list; a test in `crates/autocut/src/host.rs` keeps it so for whatever it sends next.
+- AV577: the 47 other commands that take `wait` run as jobs too when an agent waits for them, except
+  `export.queue.cancel` (it waits a moment for an export to stop); a test in
+  `crates/automation/src/long_job.rs` refuses a new one that would hold up the app. 360° imports are a job as well,
+  and the lenses are aligned on a thread of their own (1.4 to 1.9 s each on three X5 recordings).
+- AV575: a save the CLI refuses keeps the run's edits as `<name> (not saved).fcproj`.
+- AV576: a recipe step waits for all it started, and a job that failed ends it.
+- AV578: a proxy or transcode without a picture fails; one that misses some warns.
+- AV579: `file.projectManager` and the render previews fail when their job did.
+- AV536: exports and monitors draw an upscaled copy with its own detail, and use the frames made for a slowed clip in
+  Frame Blending, Optical Flow and reversed clips. Both were lost since those features came (October): the wrappers
+  round a source answered `max_scale` and `time_detail` with 1. **Exports with Upscale look sharper than before.**
+- AV537: an export warns of pictures it could not decode.
+- AV544: a cut-out, sky or object mask made as a job is one undo step.
+- AV545: `audio.keepSpeakers` / `audio.removeSpeakers` of a file run as a job with `wait: false`.
+- AV546: `insta360.import` no longer lists `reframe`, which did nothing.
+
+State on 2026-12-22: AV575–AV579, AV536, AV537 and AV544–AV546 compile without warnings (clippy, tests included), but
+**their tests have not run yet**, nor has the full check on AV572–AV574 finished. Free ids: AV547, AV554–AV557, AV566,
+AV567.
+
+Known and left: `media.align360` called by itself still aligns on the session's thread (1 to 2 s a clip).
