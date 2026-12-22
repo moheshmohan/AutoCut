@@ -26,7 +26,7 @@ use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -195,9 +195,19 @@ fn serve_with_timeouts(
     let input = FirstRequestDeadline { socket: read, deadline, timeout_error: &timeout_error };
     let handle = |method, params| {
         let (req, rrx) = ControlRequest::new(method, params);
-        tx.send(req).ok()?;
+        // (logged without the request: its method, params and token are the caller's)
+        if tx.send(req).is_err() {
+            log::warn!("control request dropped: the app no longer receives requests");
+            return None;
+        }
         ctx.request_repaint();
-        Some(rrx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|_| json!({"ok": false, "error": "timeout"})))
+        Some(rrx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|e| {
+            match e {
+                RecvTimeoutError::Timeout => log::warn!("control request got no reply within 60s: {e}"),
+                RecvTimeoutError::Disconnected => log::warn!("control request reply channel closed before a response arrived: {e}"),
+            }
+            json!({"ok": false, "error": "timeout"})
+        }))
     };
     serve_requests(BufReader::new(input), stream, token, |input: &mut FirstRequestDeadline<'_>| input.admit(idle), FirstRequestDeadline::expired, handle);
     timeout_error.take().map_or(Ok(()), Err)
