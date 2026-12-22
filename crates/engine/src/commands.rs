@@ -4379,8 +4379,9 @@ fn build() -> Vec<CommandSpec> {
 fn reset_params(e: &mut filmcraft_project::EffectInstance, only: Option<&str>, frame: (u32, u32), source: (u32, u32), mt: Tick) -> bool {
     let Some(d) = e.def() else { return false };
     let mut fresh = d.instance();
-    // a saved Light Leaks (no washes flag) resets to the look it was made with (#6370)
-    if e.effect == "light_leaks" && !e.uses_light_leak_washes() {
+    // a saved Light Leaks (no washes flag) resets to the look it was made with (#6370), and a saved
+    // Dynamics (no `held_level` flag) to the settings it started with (#6402)
+    if (e.effect == "light_leaks" && !e.uses_light_leak_washes()) || (e.effect == "dynamics_rack" && !e.holds_dynamics_level()) {
         for pd in &d.params {
             if let Some(param) = fresh.params.get_mut(pd.id) {
                 param.value = e.missing_value(pd).clone();

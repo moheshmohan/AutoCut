@@ -566,8 +566,9 @@ mod tests {
         for (id, on) in [("gate_on", true), ("comp_on", false)] {
             new.params.insert(id.into(), Param::new(ParamValue::Bool(on)));
         }
+        // as an old project holds it: without the flag, and here without the values that aren't set above
         let mut saved = new.clone();
-        saved.params.remove(DYNAMICS_HELD_LEVEL);
+        saved.params.retain(|k, _| k != DYNAMICS_HELD_LEVEL && (settings.iter().any(|(id, _)| id == k) || k == "gate_on" || k == "comp_on"));
         let tone: Vec<f32> = (0..24_000).map(|i| 0.1 * (std::f32::consts::TAU * 300.0 * i as f32 / 48000.0).sin()).collect();
         let run = |mut fx: Box<dyn AudioEffect>| {
             let (mut l, mut r) = (tone.clone(), tone.clone());
@@ -588,27 +589,132 @@ mod tests {
         assert!(run(plain).iter().zip(&kept).all(|(a, b)| a.to_bits() == b.to_bits()), "a saved instance changed");
     }
 
+    /// The effects whose starting values moved (upstream FilmCraft 3a9e25dcd, c83c6ffa4, dbabd07b6 for
+    /// #6402; 06be4c820, 1f2aefd87 for #6500; d73d3b0dd, c1ea81127, 52f2dad64 for #6411), and what they
+    /// started from before, spelled out.
+    const MOVED: &[(&str, &[(&str, f64)])] = &[
+        (
+            "dynamics_rack",
+            &[
+                ("gate_threshold", -50.0),
+                ("gate_attack", 2.0),
+                ("gate_hold", 50.0),
+                ("comp_on", 1.0),
+                ("comp_ratio", 2.0),
+                ("comp_attack", 10.0),
+                ("comp_release", 100.0),
+                ("exp_threshold", -60.0),
+                ("exp_ratio", 2.0),
+            ],
+        ),
+        ("deesser", &[("frequency", 6000.0)]),
+        (
+            "notch",
+            &[
+                ("n1_on", 0.0),
+                ("n2_on", 0.0),
+                ("n3_on", 0.0),
+                ("n4_on", 0.0),
+                ("n5_on", 0.0),
+                ("n6_on", 0.0),
+                ("n2_freq", 120.0),
+                ("n3_freq", 180.0),
+                ("n4_freq", 240.0),
+                ("n5_freq", 300.0),
+                ("n6_freq", 360.0),
+                ("n1_gain", -30.0),
+                ("n2_gain", -30.0),
+                ("n3_gain", -30.0),
+                ("n4_gain", -30.0),
+                ("n5_gain", -30.0),
+                ("n6_gain", -30.0),
+            ],
+        ),
+        ("scientific_filter", &[("order", 6.0), ("cutoff", 1000.0), ("gain", 0.0)]),
+        ("chorus_flanger", &[("speed", 0.8), ("width", 50.0), ("intensity", 30.0), ("transience", 0.0)]),
+        (
+            "flanger",
+            &[("initial_delay", 1.0), ("final_delay", 5.0), ("stereo_phasing", 90.0), ("feedback", 50.0), ("rate", 0.5), ("sinusoidal", 1.0), ("mix", 50.0)],
+        ),
+        ("phaser", &[("stages", 4.0), ("intensity", 100.0), ("rate", 0.5), ("phase_diff", 90.0), ("upper_freq", 2500.0)]),
+    ];
+
+    /// An instance saved without the fields whose defaults moved, all of them or any one, renders the
+    /// samples of one that spells the earlier values out, with its sections switched on; a new
+    /// instance sounds different. (`tests/saved_audio_effects.rs` holds the earlier build's samples.)
+    #[test]
+    fn saved_effects_without_the_moved_values_sound_as_before() {
+        use filmcraft_project::{Param, ParamValue};
+        let render = |e: &EffectInstance| {
+            let mut fx = configured(e, Tick::ZERO, 48000).unwrap();
+            let step = |i: usize| [0.7f32, 0.02, 0.2, 0.004][i / 2400 % 4];
+            let tone = |i: usize, hz: f32| (std::f32::consts::TAU * hz * i as f32 / 48000.0).sin();
+            let mut l: Vec<f32> = (0..19_200).map(|i| step(i) * (0.5 * tone(i, 180.0) + 0.2 * tone(i, 1300.0) + 0.3 * tone(i, 5600.0))).collect();
+            let mut r = l.clone();
+            fx.process(&mut [&mut l, &mut r]);
+            l.iter().chain(&r).map(|v| v.to_bits()).collect::<Vec<_>>()
+        };
+        for (id, moved) in MOVED {
+            let def = filmcraft_project::find_effect(id).unwrap();
+            let new = def.instance();
+            let value = |pid: &str, v: f64| match def.param(pid).unwrap().default {
+                ParamValue::Bool(_) => ParamValue::Bool(v != 0.0),
+                _ => ParamValue::Float(v),
+            };
+            // as an old project holds it: every declared value spelled out, no hidden flag
+            let mut old = new.clone();
+            old.params.retain(|k, _| def.param(k).is_some());
+            for (pid, v) in *moved {
+                old.params.insert((*pid).into(), Param::new(value(pid, *v)));
+            }
+            // the sections that start off are switched on, so every value is heard
+            let mut on = old.clone();
+            for (pid, p) in on.params.iter_mut().filter(|(k, _)| k.ends_with("_on")) {
+                p.value = ParamValue::Bool(true);
+                assert!(def.param(pid).is_some());
+            }
+            for full in [&old, &on] {
+                let before = render(full);
+                let mut bare = full.clone();
+                bare.params.retain(|k, p| *p != old.params[k] || !moved.iter().any(|(m, _)| m == k));
+                assert!(render(&bare) == before, "{id}: a saved instance without its values changed");
+                for (pid, _) in moved.iter().filter(|(m, _)| full.params[*m] == old.params[*m]) {
+                    let mut one = full.clone();
+                    one.params.remove(*pid);
+                    assert!(render(&one) == before, "{id}: a saved instance without `{pid}` changed");
+                }
+            }
+            assert!(render(&new) != render(&old), "{id}: a new instance starts as it did before");
+        }
+    }
+
     #[test]
     fn direct_mappings_match_dsp_parameters() {
         for &(pid, dsp, _) in DIRECT {
             let def = filmcraft_project::find_effect(pid).unwrap_or_else(|| panic!("{pid}"));
             let info = filmcraft_audio_dsp::effect_info(dsp).unwrap_or_else(|| panic!("{dsp}"));
+            // where the project's defaults moved for new instances only, the DSP keeps those of a saved
+            // one: a fresh chain ramps from them
+            let mut saved = def.instance();
+            saved.params.clear();
+            let moved = ["dynamics_rack", "notch", "scientific_filter", "chorus_flanger", "flanger", "phaser"].contains(&pid);
             for p in &def.params {
+                let default = if moved { saved.missing_value(p) } else { &p.default };
                 let s = info.params.iter().find(|s| s.id == p.id).unwrap_or_else(|| panic!("{pid}.{} missing in {dsp}", p.id));
                 match &p.kind {
                     ParamKind::Float { min, max, .. } => {
                         assert!(*min >= s.min as f64 - 1e-3 && *max <= s.max as f64 + 1e-3, "{pid}.{}: range {min}..{max} vs {}..{}", p.id, s.min, s.max);
-                        let dv = p.default.as_f64().unwrap();
+                        let dv = default.as_f64().unwrap();
                         assert!((dv - s.default as f64).abs() < 0.02, "{pid}.{}: default {dv} vs {}", p.id, s.default);
                     }
                     ParamKind::Choice(opts) => {
                         assert_eq!(s.unit, Unit::Choice, "{pid}.{}", p.id);
                         assert_eq!(opts.len(), s.choices.len(), "{pid}.{}", p.id);
-                        assert_eq!(p.default.as_f64().unwrap(), s.default as f64, "{pid}.{}", p.id);
+                        assert_eq!(default.as_f64().unwrap(), s.default as f64, "{pid}.{}", p.id);
                     }
                     ParamKind::Bool => {
                         assert_eq!(s.unit, Unit::Toggle, "{pid}.{}", p.id);
-                        assert_eq!(p.default.as_f64().unwrap(), s.default as f64, "{pid}.{}", p.id);
+                        assert_eq!(default.as_f64().unwrap(), s.default as f64, "{pid}.{}", p.id);
                     }
                     k => panic!("{pid}.{}: unsupported kind {k:?}", p.id),
                 }
@@ -668,7 +774,12 @@ mod tests {
         let fx = configured(&inst, Tick::ZERO, 48000).unwrap();
         assert!((fx.response_db(1000.0).unwrap() - 9.0).abs() < 1.0);
         let def = filmcraft_project::find_effect("dynamics_rack").unwrap();
-        let fx = configured(&def.instance(), Tick::ZERO, 48000).unwrap();
+        // a new Dynamics starts with every section off (#6402)
+        assert_eq!(configured(&def.instance(), Tick::ZERO, 48000).unwrap().transfer_db(0, 0.0), Some(0.0));
+        let mut inst = def.instance();
+        inst.param_mut("comp_on").unwrap().value = filmcraft_project::ParamValue::Bool(true);
+        inst.param_mut("comp_ratio").unwrap().value = filmcraft_project::ParamValue::Float(2.0);
+        let fx = configured(&inst, Tick::ZERO, 48000).unwrap();
         assert!((fx.transfer_db(0, 0.0).unwrap() + 10.0).abs() < 1e-3, "−20 dB threshold, 2:1");
         assert_eq!(latency("fft_filter", 48000), 2048);
         assert_eq!(latency("amplify", 48000), 0);

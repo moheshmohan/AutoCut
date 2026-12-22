@@ -128,6 +128,29 @@ fn audio_effect_on_video_clip_applies_to_linked_audio() {
     assert!(v.effects.iter().all(|e| e.effect != "parametric_eq"), "EQ stays off the picture clip");
 }
 
+/// Reset of a Dynamics saved before its gate and expander held their level (no `held_level` flag)
+/// goes back to the settings it started with, the compressor on at 2:1, and leaves the flag alone;
+/// a new one resets to the new settings, every section off (#6402).
+#[test]
+fn reset_keeps_a_saved_dynamics_as_it_started() {
+    let mut s = demo();
+    let clip = a1_clip(&s);
+    let r = s.execute("effects.apply", json!({"clips": [clip], "effect": "dynamics_rack"})).unwrap();
+    let idx = r["applied"][0]["index"].as_u64().unwrap() as usize;
+    let fx = |s: &Session| s.active_sequence().unwrap().find_item(ClipId(clip)).unwrap().1.effects[idx].clone();
+    let values = |s: &Session| ["gate_threshold", "comp_on", "comp_ratio", "exp_ratio"].map(|id| fx(s).f64_at(id, filmcraft_time::Tick::ZERO));
+    s.execute("effects.reset", json!({"clip": clip, "index": idx})).unwrap();
+    assert_eq!((values(&s), fx(&s).holds_dynamics_level()), ([-20.0, 0.0, 1.0, 1.0], true));
+    s.edit_sequence("Old Dynamics", |q, _, _| {
+        let (_, it) = q.find_item_mut(ClipId(clip)).unwrap();
+        it.effects[idx].params.remove(filmcraft_project::effect::DYNAMICS_HELD_LEVEL);
+        Ok(())
+    })
+    .unwrap();
+    s.execute("effects.reset", json!({"clip": clip, "index": idx})).unwrap();
+    assert_eq!((values(&s), fx(&s).holds_dynamics_level()), ([-50.0, 1.0, 2.0, 2.0], false));
+}
+
 /// Reset of an FFT Filter saved before its Linear setting ran in hertz (no `fft_linear_hz` flag)
 /// puts Interpolation back to the Smooth it started with, not the new default Linear, which would
 /// run on its old logarithmic axis; a new FFT Filter resets to Linear and keeps its flag (upstream

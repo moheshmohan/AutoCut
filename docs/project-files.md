@@ -60,7 +60,8 @@ them, and Reset leaves them as they are. No schema step is involved.
 | `reference_light_leaks` | Light Leaks | the washes and streak below |
 
 A field a saved instance lacks takes the value it had then, where a default changed (Lighting
-Effects, Camera Blur, Edge Feather, Strobe Light, Brush Strokes, and the effects above).
+Effects, Camera Blur, Edge Feather, Strobe Light, Brush Strokes, DeEsser, Notch Filter, Scientific
+Filter, Chorus/Flanger, Flanger, Phaser, and the effects above).
 
 FCP7 XML and FCPXML carry declared parameters only, and `held_level`: a file written before it, or
 by another application, reads as a Dynamics saved then. They hold the reference's directions (a saved
