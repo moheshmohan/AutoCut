@@ -704,6 +704,7 @@ mod tests {
             ("vr_projection", "pan", "reference_sign"),
             ("rotate_3d", "rot_x", "reference_sign"),
             ("convolution_reverb", "mix", "reference_stereo"),
+            ("convolution_reverb", "width", "convolution_room_decay"),
             ("fft_filter", "p1_gain", "fft_linear_hz"),
             ("dynamics_rack", "output", "held_level"),
             ("lens_distortion", "curvature", "reference_sign"),

@@ -198,14 +198,22 @@ pub(crate) fn mapping(id: &str) -> Option<Mapping> {
         "convolution_reverb" => Mapping {
             dsp: "convolution_reverb",
             preroll: |e, t| {
-                let rt = [0.45, 0.8, 1.9, 3.2, 1.6, 0.3, 0.2][(e.f64_at("impulse", t) as usize).min(6)];
-                (rt * 1.1 * e.f64_at("room_size", t) / 100.0 + e.f64_at("predelay", t) / 1000.0).clamp(0.12, 4.0)
+                let (preset, size) = (e.f64_at("impulse", t) as usize, e.f64_at("room_size", t));
+                let tail = if e.uses_convolution_room_decay() {
+                    filmcraft_audio_dsp::effects::convolution_room_preroll(preset, size as f32)
+                } else {
+                    let rt = [0.45, 0.8, 1.9, 3.2, 1.6, 0.3, 0.2][preset.min(6)];
+                    rt * 1.1 * size / 100.0
+                };
+                (tail + e.f64_at("predelay", t) / 1000.0).clamp(0.12, 4.0)
             },
             apply: |d, e, t| {
                 direct(d, e, t);
                 // a new instance convolves each channel with its own impulse channel (#6503); one saved before keeps the mono sum
                 let stereo = matches!(e.param(filmcraft_project::effect::REFERENCE_STEREO).map(|p| &p.value), Some(filmcraft_project::ParamValue::Bool(true)));
                 set_if_changed(d, "stereo_in", if stereo { 1.0 } else { 0.0 });
+                // and its Room Size shortens the tail (#6466) instead of squeezing the whole impulse
+                set_if_changed(d, filmcraft_project::effect::CONVOLUTION_ROOM_DECAY, if e.uses_convolution_room_decay() { 1.0 } else { 0.0 });
             },
         },
         // DIRECT, plus the hidden flag that runs a new Linear curve in hertz (#6500); the pre-roll
@@ -388,6 +396,7 @@ pub(crate) fn hash_flags(e: &EffectInstance, h: &mut impl std::hash::Hasher) {
     match e.effect.as_str() {
         "fft_filter" => e.uses_linear_fft_hz().hash(h),
         "dynamics_rack" => e.holds_dynamics_level().hash(h),
+        "convolution_reverb" => e.uses_convolution_room_decay().hash(h),
         _ => {}
     }
 }
@@ -513,6 +522,58 @@ mod tests {
         let (mut pl, mut pr) = (left.clone(), vec![0.0f32; left.len()]);
         plain.process(&mut [&mut pl, &mut pr]);
         assert!(pl.iter().zip(&sl).chain(pr.iter().zip(&sr)).all(|(a, b)| a.to_bits() == b.to_bits()), "a saved instance changed");
+    }
+
+    /// Upstream FilmCraft a673e7587 (#6466): a smaller Room Size takes energy off a new reverb's tail and
+    /// leaves its early reflections where they are; a saved one still squeezes the whole impulse
+    /// (`tests/saved_audio_effects.rs` holds its samples). At 100 % the two are the same. The tail
+    /// fits the pre-roll a fresh chain gets.
+    #[test]
+    fn convolution_room_size_keeps_early_reflection_times() {
+        use filmcraft_project::{ParamValue, effect::CONVOLUTION_ROOM_DECAY};
+        let mut effect = filmcraft_project::find_effect("convolution_reverb").unwrap().instance();
+        effect.param_mut("impulse").unwrap().value = ParamValue::Choice(2);
+        effect.param_mut("mix").unwrap().value = ParamValue::Float(100.0);
+        let wet = |e: &EffectInstance| {
+            let mut dsp = configured(e, Tick::ZERO, 48_000).unwrap();
+            dsp.reset();
+            let mut signal = vec![0.0; 144_000];
+            signal[0] = 1.0;
+            dsp.process(&mut [&mut signal]);
+            signal.drain(..dsp.latency());
+            signal
+        };
+        let saved = |e: &EffectInstance| {
+            let mut e = e.clone();
+            assert!(e.params.remove(CONVOLUTION_ROOM_DECAY).is_some(), "a new instance has no flag");
+            e
+        };
+        let full = wet(&effect);
+        assert!(full == wet(&saved(&effect)), "the full room changed");
+        effect.param_mut("room_size").unwrap().value = ParamValue::Float(25.0);
+        let small = wet(&effect);
+        let squeezed = wet(&saved(&effect));
+        let energy = |x: &[f32]| x.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>();
+        // how far the first 50 ms are from a scaled copy of the full room's
+        let moved = |x: &[f32]| {
+            let (a, b) = (&full[..2400], &x[..2400]);
+            let scale = (energy(a) / energy(b)).sqrt();
+            a.iter().zip(b).map(|(&l, &r)| (f64::from(l) - f64::from(r) * scale).powi(2)).sum::<f64>() / energy(a)
+        };
+        assert!(moved(&small) < 1e-5, "the early reflections moved: {}", moved(&small));
+        assert!(energy(&small[14_400..]) < 0.6 * energy(&full[14_400..]), "a smaller room keeps its late energy");
+        assert!(moved(&squeezed) > 0.05, "a saved instance no longer squeezes the impulse");
+        for (preset, size) in [(2, 25.0), (3, 60.0), (6, 10.0), (0, 100.0)] {
+            effect.param_mut("impulse").unwrap().value = ParamValue::Choice(preset);
+            effect.param_mut("room_size").unwrap().value = ParamValue::Float(size);
+            let pre = (mapping("convolution_reverb").unwrap().preroll)(&effect, Tick::ZERO);
+            let after = &wet(&effect)[((pre * 48_000.0).ceil() as usize + 1).min(143_000)..];
+            assert!(energy(after) < 1e-9 || preset == 3, "impulse {preset} at {size} %: a tail longer than its {pre} s pre-roll");
+        }
+        for size in [f64::NAN, f64::INFINITY, -1e300] {
+            let s = filmcraft_audio_dsp::effects::convolution_room_preroll(usize::MAX, size as f32);
+            assert!(s.is_finite() && s > 0.0, "{size}: {s}");
+        }
     }
 
     /// Upstream FilmCraft ee805ecba (#6500): on a new Linear curve the midpoint in hertz has the mean

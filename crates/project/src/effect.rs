@@ -104,6 +104,7 @@ impl EffectDef {
         }
         if self.id == "convolution_reverb" {
             params.insert(REFERENCE_STEREO.to_string(), Param::new(ParamValue::Bool(true)));
+            params.insert(CONVOLUTION_ROOM_DECAY.to_string(), Param::new(ParamValue::Bool(true)));
         }
         if self.id == "fft_filter" {
             params.insert(FFT_LINEAR_HZ.to_string(), Param::new(ParamValue::Bool(true)));
@@ -134,6 +135,11 @@ pub const REFERENCE_SIGN: &str = "reference_sign";
 /// it keeps the mono sum, so opening a saved project never changes its sound. Like
 /// [`REFERENCE_SIGN`] it is not a declared parameter and no command can set, keyframe or reset it.
 pub const REFERENCE_STEREO: &str = "reference_stereo";
+
+/// Hidden per-instance flag on Convolution Reverb, `true` on an instance made after its Room Size was
+/// changed to shorten the reverb's tail and leave the early reflections in place (#6466). An
+/// instance saved without it squeezes the whole impulse, as it did. Hidden like [`REFERENCE_SIGN`].
+pub const CONVOLUTION_ROOM_DECAY: &str = "convolution_room_decay";
 
 /// Hidden per-instance flag on FFT Filter, `true` on an instance made after its Linear setting
 /// was changed to interpolate the curve in hertz, as the reference does (#6500), and its default
@@ -207,6 +213,11 @@ impl EffectInstance {
     /// Whether the Linear FFT Filter curve runs in hertz rather than on a logarithmic frequency axis.
     pub fn uses_linear_fft_hz(&self) -> bool {
         self.param(FFT_LINEAR_HZ).and_then(|p| p.value.as_bool()) == Some(true)
+    }
+    /// Whether this Convolution Reverb's Room Size shortens its tail (a new instance) rather than squeezing
+    /// the whole impulse.
+    pub fn uses_convolution_room_decay(&self) -> bool {
+        self.param(CONVOLUTION_ROOM_DECAY).and_then(|p| p.value.as_bool()) == Some(true)
     }
     /// Whether this Dynamics instance's gate and expander read a held level (a new instance) rather than
     /// each sample's own peak.
@@ -1120,7 +1131,8 @@ mod tests {
             assert!(e.params.iter().all(|p| inst.params.contains_key(p.id)), "{}", e.id);
             let extra: Vec<&String> = inst.params.keys().filter(|k| e.param(k).is_none()).collect();
             assert!(
-                extra.iter().all(|k| [REFERENCE_SIGN, REFERENCE_STEREO, FFT_LINEAR_HZ, REFERENCE_LIGHT_LEAKS, DYNAMICS_HELD_LEVEL].contains(&k.as_str())),
+                extra.iter().all(|k| [REFERENCE_SIGN, REFERENCE_STEREO, FFT_LINEAR_HZ, REFERENCE_LIGHT_LEAKS, DYNAMICS_HELD_LEVEL, CONVOLUTION_ROOM_DECAY]
+                    .contains(&k.as_str())),
                 "{}: {extra:?}",
                 e.id
             );

@@ -16,7 +16,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use filmcraft_project::effect::{DYNAMICS_HELD_LEVEL, REFERENCE_SIGN, REFERENCE_STEREO, reference_sign_params};
+use filmcraft_project::effect::{CONVOLUTION_ROOM_DECAY, DYNAMICS_HELD_LEVEL, REFERENCE_SIGN, REFERENCE_STEREO, reference_sign_params};
 use filmcraft_project::{EffectDef, EffectInstance, ItemId, ItemKind, ParamValue, Project, Sequence};
 
 use crate::Report;
@@ -32,6 +32,7 @@ fn flagged(e: &EffectInstance, flag: &str) -> bool {
 pub(crate) fn carried_flag(effect: &str) -> Option<&'static str> {
     match effect {
         "dynamics_rack" => Some(DYNAMICS_HELD_LEVEL),
+        "convolution_reverb" => Some(CONVOLUTION_ROOM_DECAY),
         _ => None,
     }
 }

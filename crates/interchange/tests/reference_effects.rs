@@ -179,6 +179,27 @@ fn dynamics_held_level_survives_xml_and_files_without_it_keep_the_earlier_detect
     }
 }
 
+/// #6466: FCP7 XML and FCPXML carry Convolution Reverb's `convolution_room_decay`, so its Room Size means
+/// the same when read back, for a new and a saved instance, and a file without the flag reads as it
+/// did before the flag existed.
+#[test]
+fn convolution_room_size_keeps_its_meaning_through_xml() {
+    const FLAG: &str = "convolution_room_decay";
+    for format in [Format::Fcp7Xml, Format::Fcpxml] {
+        let (mut new, mut saved) = new_and_saved("convolution_reverb", FLAG);
+        for e in [&mut new, &mut saved] {
+            e.param_mut("room_size").unwrap().value = ParamValue::Float(40.0);
+        }
+        let (mut p, s) = project();
+        let a1 = p.sequence(s).unwrap().audio_tracks[0].items[0].id;
+        p.sequence_mut(s).unwrap().find_item_mut(a1).unwrap().1.effects.extend([new.clone(), saved.clone()]);
+        let (imp, text, _) = roundtrip(&p, s, format, &ExportOptions::default());
+        assert!(text.contains(FLAG), "{format:?}: {text}");
+        let after = effects_of(&imp.project, only_seq(&imp), TrackKind::Audio, "convolution_reverb");
+        assert_eq!(after.iter().map(|e| &e.params).collect::<Vec<_>>(), [&new.params, &saved.params], "{format:?}");
+    }
+}
+
 /// The review of #6463 (upstream FilmCraft 051c32444), for every effect whose starting values moved
 /// and for both XML formats. A file that leaves values out (AutoCut's FCPXML had no on/off switches
 /// once; a saved project's missing field is not written) reads with the values the effect had

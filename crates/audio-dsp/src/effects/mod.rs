@@ -30,7 +30,7 @@ pub use modulation::{AnalogDelay, ChorusFlanger, Flanger, MultitapDelay, Phaser}
 pub use multiband::{DynamicsRack, MultibandCompressor, TubeCompressor};
 pub use pitch::PitchShifter;
 pub use restoration::{DeHum, DeNoise};
-pub use reverbs::{ConvolutionReverb, SurroundReverb};
+pub use reverbs::{ConvolutionReverb, SurroundReverb, convolution_room_preroll};
 pub use special::{AmbisonicsPanner, Binauralizer, ChannelMixer, Distortion, GuitarSuite, LoudnessMeterFx, Mastering, Mute, StereoExpander, VocalEnhancer};
 pub use time::{Delay, Reverb};
 pub use voice::VoiceIsolation;

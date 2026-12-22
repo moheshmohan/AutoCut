@@ -40,6 +40,44 @@ fn ir_len(spec: &IrSpec, sr: f32) -> usize {
     ((spec.rt60 * 1.1 + spec.er_ms * 0.001) * sr) as usize + 1
 }
 
+/// How Room Size shapes the generated impulse with `convolution_room_decay` on: the early
+/// reflections keep their times, and the tail after them dies away faster (#6466). The trend was
+/// tuned upstream to measurements of generated impulses.
+struct RoomEnvelope {
+    early_seconds: f32,
+    /// Length of the tail against the full room's.
+    decay_scale: f32,
+    /// Decay added to the tail's own (1/s, natural).
+    extra_decay: f32,
+    gain: f32,
+}
+
+impl RoomEnvelope {
+    /// `size` is 0.1–1.
+    fn new(spec: &IrSpec, size: f32) -> Self {
+        let decay_scale = size.powf(0.35);
+        Self {
+            early_seconds: spec.er_ms.max(spec.onset_ms) * 0.001,
+            decay_scale,
+            extra_decay: 6.907_755 * (decay_scale.recip() - 1.0) / spec.rt60,
+            gain: size.powf(-0.15),
+        }
+    }
+    /// Length of an impulse of `base` seconds in this room.
+    fn duration(&self, base: f32) -> f32 {
+        self.early_seconds + (base - self.early_seconds).max(0.0) * self.decay_scale
+    }
+}
+
+/// Seconds of sound before a fresh render that impulse `preset` reaches back to at `room_size` %,
+/// for a reverb with `convolution_room_decay` on.
+pub fn convolution_room_preroll(preset: usize, room_size: f32) -> f64 {
+    let spec = &IR_SPECS[preset.min(IR_SPECS.len() - 1)];
+    let base = spec.rt60 * 1.1 + spec.er_ms * 0.001;
+    let size = if room_size.is_finite() { (room_size / 100.0).clamp(0.1, 1.0) } else { 1.0 };
+    f64::from(RoomEnvelope::new(spec, size).duration(base))
+}
+
 /// Fill `out` (stereo, equal lengths) with a synthetic impulse response: sparse early
 /// reflections plus exponentially decaying noise whose bandwidth narrows over time (high
 /// frequencies decay faster), fading in over the onset, each channel normalised to unit energy.
@@ -76,6 +114,9 @@ fn generate_ir(index: usize, sr: f32, out: [&mut [f32]; 2]) {
 /// its own impulse channel (left input with the left impulse, right with the right), so a channel
 /// feeds only its own output. That mode costs one more FFT per block. Any other channel count (a
 /// 5.1 strip is six wide) is summed as before.
+///
+/// Room Size below 100 % squeezes the whole impulse, early reflections included, as it always has;
+/// with `convolution_room_decay` on it shortens the tail and leaves the reflections where they are.
 pub struct ConvolutionReverb {
     pv: ParamValues,
     sr: f32,
@@ -106,7 +147,7 @@ pub struct ConvolutionReverb {
     pre: DelayLine,
     pre_r: DelayLine,
     dry_delay: Vec<DelayLine>,
-    key: (usize, f32, f32, f32),
+    key: (usize, f32, f32, f32, bool),
     mix: Smoothed,
     gain: Smoothed,
     width: Smoothed,
@@ -124,6 +165,8 @@ impl ConvolutionReverb {
         ParamSpec::new("width", "Width", 0.0, 100.0, 100.0, Unit::Percent),
         ParamSpec::new("gain", "Gain", -24.0, 12.0, 0.0, Unit::Decibels),
         ParamSpec::toggle("stereo_in", "Stereo Input", false),
+        // Room Size shortens the tail; off keeps an instance saved before it as it was
+        ParamSpec::toggle("convolution_room_decay", "Room Size Shapes Decay", false),
     ];
 
     pub fn new(sample_rate: f32, channels: usize) -> Self {
@@ -154,7 +197,7 @@ impl ConvolutionReverb {
             pre: DelayLine::new((0.5 * sample_rate) as usize + 2),
             pre_r: DelayLine::new((0.5 * sample_rate) as usize + 2),
             dry_delay: vec![DelayLine::new(PART + 2); channels.max(1)],
-            key: (usize::MAX, 0.0, 0.0, 0.0),
+            key: (usize::MAX, 0.0, 0.0, 0.0, false),
             mix: Smoothed::with_ms(0.0, sample_rate, 20.0),
             gain: Smoothed::with_ms(1.0, sample_rate, 20.0),
             width: Smoothed::with_ms(1.0, sample_rate, 20.0),
@@ -166,26 +209,36 @@ impl ConvolutionReverb {
 
     /// Rebuild the partition spectra (only when the impulse, size or damping changed).
     fn rebuild(&mut self) {
-        let key = (self.pv.idx("impulse"), self.pv.v("room_size"), self.pv.v("damping_lf"), self.pv.v("damping_hf"));
+        let key = (self.pv.idx("impulse"), self.pv.v("room_size"), self.pv.v("damping_lf"), self.pv.v("damping_hf"), self.pv.on("convolution_room_decay"));
         if key == self.key {
             return;
         }
+        let spec = &IR_SPECS[key.0.min(IR_SPECS.len() - 1)];
         if key.0 != self.key.0 {
-            let len = ir_len(&IR_SPECS[key.0.min(IR_SPECS.len() - 1)], self.sr).min(self.base[0].len());
+            let len = ir_len(spec, self.sr).min(self.base[0].len());
             let [a, b] = &mut self.base;
             generate_ir(key.0, self.sr, [&mut a[..len], &mut b[..len]]);
             self.base_len = len;
         }
         self.key = key;
-        // Room size shortens the impulse by resampling it (linear interpolation).
+        // Room size shortens the impulse: its tail with the room envelope, or all of it by
+        // resampling (linear interpolation). At 100 % both leave it as it is.
         let scale = (key.1 / 100.0).clamp(0.1, 1.0);
-        let len = ((self.base_len as f32 * scale) as usize).max(1);
+        let envelope = (key.4 && scale < 1.0).then(|| RoomEnvelope::new(spec, scale));
+        let len = match &envelope {
+            Some(room) => ((room.duration(self.base_len as f32 / self.sr) * self.sr).ceil() as usize).clamp(1, self.base_len.max(1)),
+            None => ((self.base_len as f32 * scale) as usize).max(1),
+        };
+        // the tail's added decay, sample by sample from where the early reflections end
+        let early = envelope.as_ref().map_or(0, |room| (room.early_seconds * self.sr).ceil() as usize);
+        let step = envelope.as_ref().map_or(1.0, |room| (-room.extra_decay / self.sr).exp());
         self.parts = len.div_ceil(PART).min(self.max_parts);
         let (alf, ahf) = (OnePole::alpha(key.2, self.sr), OnePole::alpha(key.3, self.sr));
         let bins2 = 2 * (PART + 1);
         for c in 0..2 {
             let mut hp = OnePole::default();
             let mut lp = OnePole::default();
+            let mut room_gain = envelope.as_ref().map_or(1.0, |room| room.gain);
             for p in 0..self.parts {
                 for k in 0..2 * PART {
                     self.re[k] = 0.0;
@@ -196,13 +249,20 @@ impl ConvolutionReverb {
                     if i >= len {
                         break;
                     }
-                    let src = i as f32 / scale;
-                    let i0 = src as usize;
-                    let fr = src - i0 as f32;
                     let b = &self.base[c];
-                    let v0 = b.get(i0).copied().unwrap_or(0.0);
-                    let v1 = b.get(i0 + 1).copied().unwrap_or(0.0);
-                    let mut v = (v0 + (v1 - v0) * fr) * scale.sqrt().recip();
+                    let mut v = if envelope.is_some() {
+                        if i >= early {
+                            room_gain *= step;
+                        }
+                        b.get(i).copied().unwrap_or(0.0) * room_gain
+                    } else {
+                        let src = i as f32 / scale;
+                        let i0 = src as usize;
+                        let fr = src - i0 as f32;
+                        let v0 = b.get(i0).copied().unwrap_or(0.0);
+                        let v1 = b.get(i0 + 1).copied().unwrap_or(0.0);
+                        (v0 + (v1 - v0) * fr) * scale.sqrt().recip()
+                    };
                     if key.2 > 10.5 {
                         v = hp.hp(alf, v);
                     }
