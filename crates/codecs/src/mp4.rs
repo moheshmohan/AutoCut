@@ -612,6 +612,9 @@ impl Mp4Source {
         track.samples.get(..a.held).and_then(|s| s.get(i)).ok_or_else(|| CodecError::Container("audio packet out of range".into()))?;
         let pk_start = a.starts.get(i).copied().unwrap_or(0);
         let data = self.read(ti, i)?;
+        // false when an ordinary I/O pre-roll read failed: the packet is concealed for this request
+        // without caching, while a deferred web read stops the request immediately (AV581)
+        let mut primed = true;
         let (samples, failed) = match &entry.codec {
             CodecConfig::Pcm(p) => (decode_pcm(&data, p), false),
             c => {
@@ -621,6 +624,7 @@ impl Mp4Source {
                 // Non-sequential access: reset and prime with the preceding packets (codec pre-roll:
                 // one packet, or `OPUS_PRE_ROLL` worth for Opus).
                 if st.last_decoded.is_none_or(|l| l + 1 != i) {
+                    st.last_decoded = None;
                     let d = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?;
                     d.reset();
                     let from = if a.preroll > 0 {
@@ -629,15 +633,18 @@ impl Mp4Source {
                         i.saturating_sub(1)
                     };
                     for j in from..i {
-                        if let Ok(prev) = self.read(ti, j) {
-                            let _ = d.decode(&prev, 0);
+                        match crate::audio::read_preroll(|| self.read(ti, j))? {
+                            Some(prev) => {
+                                let _ = d.decode(&prev, 0);
+                            }
+                            None => primed = false,
                         }
                     }
                 }
                 let result = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data, pk_start.max(0) as u64);
                 // A failed packet may have advanced the decoder: its position is forgotten, so the
                 // next packet resets and primes it instead of decoding on from a half-consumed state.
-                st.last_decoded = result.is_ok().then_some(i);
+                st.last_decoded = (primed && result.is_ok()).then_some(i);
                 match result {
                     Ok(samples) => (samples, false),
                     Err(_) => (Vec::new(), true),
@@ -645,7 +652,9 @@ impl Mp4Source {
             }
         };
         let p = Arc::new(DecodedAudioPacket { samples, failed });
-        crate::audio::cache_packet(&mut st.packets, &mut st.order, &mut st.bytes, i, &p);
+        if primed {
+            crate::audio::cache_packet(&mut st.packets, &mut st.order, &mut st.bytes, i, &p);
+        }
         Ok(p)
     }
 }

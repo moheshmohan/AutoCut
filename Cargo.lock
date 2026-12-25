@@ -2711,6 +2711,7 @@ dependencies = [
  "filmcraft-isobmff",
  "filmcraft-matroska",
  "filmcraft-media",
+ "filmcraft-mp3enc",
  "filmcraft-mpa",
  "filmcraft-mpeg2v",
  "filmcraft-mpegts",

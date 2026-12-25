@@ -1292,6 +1292,31 @@ pub(crate) fn cache_packet<P: PacketBytes>(packets: &mut HashMap<usize, Arc<P>>,
     }
 }
 
+/// Marks the thread's request deferred again when dropped, if it was before.
+struct RestorePending(bool);
+
+impl Drop for RestorePending {
+    fn drop(&mut self) {
+        if self.0 {
+            filmcraft_media::pending::mark();
+        }
+    }
+}
+
+/// Read a decoder pre-roll packet, telling a deferred web read from an ordinary I/O error: a
+/// deferred read is an `Err`, which stops the request at once, and an I/O error is `Ok(None)`, so
+/// the target packet can still be decoded without its history, for this request only.
+pub(crate) fn read_preroll<T>(read: impl FnOnce() -> crate::Result<T>) -> crate::Result<Option<T>> {
+    let _restore = RestorePending(filmcraft_media::pending::take());
+    let result = read();
+    let deferred = filmcraft_media::pending::is_set();
+    match result {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if deferred => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
 /// The indices of a `len`-sample read window starting at sample `window_start` that samples
 /// `start..end` cover (empty when they miss it), for silencing a packet that failed to decode in
 /// place. Any positions, however hostile, give a range inside `0..len`.
