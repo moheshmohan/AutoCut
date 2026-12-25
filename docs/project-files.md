@@ -676,6 +676,9 @@ Keyframe times are relative to the in point of the clip the preset was saved fro
 them over the target clip, `AnchorToIn` / `AnchorToOut` keep their distance from the target's in /
 out point. Point parameters, mask paths, feather and expansion are scaled by the target / source
 frame-size ratio. Intrinsic effects (Motion, Opacity…) replace the clip's own instance; other
-effects are added. Applying is one undo step; saving, renaming, deleting and importing change the
+effects are added. `presets.applyEffect {preset, clip, index}` (Effect Controls ▸ right-click an
+effect ▸ Apply Preset, which lists the presets that have that effect) sets up the effect already
+there instead: it stays in its row, on or off as it was, with its keyframes outside the span the
+preset animates; the preset's other effects are added. Applying is one undo step; saving, renaming, deleting and importing change the
 library, not the project, and are not undoable. Files with another `format`, a newer `version` or
 unknown effect ids are refused.

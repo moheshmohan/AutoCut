@@ -312,3 +312,132 @@ fn a_preset_without_a_point_places_it_like_a_new_effect() {
     assert!(applied.iter().all(|(_, v)| v.as_vec2().is_some_and(|p| !p.x.is_nan() && !p.y.is_nan())), "{applied:?}");
     assert_eq!(points(b), applied, "presets.apply");
 }
+
+#[test]
+fn apply_effect_replaces_that_effect_in_place() {
+    let (mut s, clips) = demo();
+    let (a, b) = (clips[0], clips[2]);
+    s.state.selection = vec![a];
+    s.execute("effects.apply", json!({"effect": "gaussian_blur"})).unwrap();
+    s.execute("effects.setParam", json!({"clip": a.0, "effect": "gaussian_blur", "param": "blurriness", "value": 35.0})).unwrap();
+    let ai = item(&s, a).effects.iter().position(|e| e.effect == "gaussian_blur").unwrap();
+    s.execute("presets.save", json!({"clip": a.0, "name": "soft blur", "keyframes": "none", "effects": [ai]})).unwrap();
+
+    s.state.selection = vec![b];
+    s.execute("effects.apply", json!({"effect": "gaussian_blur"})).unwrap();
+    let bi = item(&s, b).effects.iter().position(|e| e.effect == "gaussian_blur").unwrap();
+    s.execute("effects.toggleEnabled", json!({"clip": b.0, "index": bi})).unwrap();
+    let before = item(&s, b);
+    assert!(!before.effects[bi].enabled);
+
+    s.execute("presets.applyEffect", json!({"clip": b.0, "index": bi, "preset": "soft blur"})).unwrap();
+    let after = item(&s, b);
+    assert_eq!(after.effects.len(), before.effects.len(), "the effect is configured, not duplicated");
+    assert_eq!(after.effects[bi].effect, "gaussian_blur", "same row");
+    assert!(!after.effects[bi].enabled, "the row keeps its enabled state");
+    assert_eq!(after.effects[bi].param("blurriness").unwrap().value, ParamValue::Float(35.0));
+
+    s.undo();
+    let undone = item(&s, b);
+    assert_eq!(undone.effects.len(), before.effects.len(), "apply is one undo step");
+    assert_ne!(undone.effects[bi].param("blurriness").unwrap().value, ParamValue::Float(35.0));
+}
+
+#[test]
+fn apply_effect_adds_the_other_effects_of_the_preset_once() {
+    let (mut s, clips) = demo();
+    let (a, b) = (clips[0], clips[1]);
+    s.state.selection = vec![a];
+    s.execute("effects.apply", json!({"effect": "gaussian_blur"})).unwrap();
+    s.execute("effects.apply", json!({"effect": "brightness_contrast"})).unwrap();
+    s.execute("effects.setParam", json!({"clip": a.0, "effect": "gaussian_blur", "param": "blurriness", "value": 12.0})).unwrap();
+    let ia = item(&s, a);
+    let blur = ia.effects.iter().position(|e| e.effect == "gaussian_blur").unwrap();
+    let bc = ia.effects.iter().position(|e| e.effect == "brightness_contrast").unwrap();
+    s.execute("presets.save", json!({"clip": a.0, "name": "blur and contrast", "keyframes": "none", "effects": [blur, bc]})).unwrap();
+
+    s.state.selection = vec![b];
+    s.execute("effects.apply", json!({"effect": "gaussian_blur"})).unwrap();
+    let bi = item(&s, b).effects.iter().position(|e| e.effect == "gaussian_blur").unwrap();
+    let r = s.execute("presets.applyEffect", json!({"clip": b.0, "index": bi, "preset": "blur and contrast"})).unwrap();
+    assert_eq!(r["applied"], 1);
+    assert_eq!(r["added"], 1);
+    let it = item(&s, b);
+    assert_eq!(it.effects.iter().filter(|e| e.effect == "gaussian_blur").count(), 1);
+    assert_eq!(it.effects.iter().filter(|e| e.effect == "brightness_contrast").count(), 1);
+    assert_eq!(it.effects[bi].param("blurriness").unwrap().value, ParamValue::Float(12.0));
+    // the extra effect goes at the end of the stack, as `effects.apply` does
+    let bc = it.effects.iter().position(|e| e.effect == "brightness_contrast").unwrap();
+    assert_eq!(bc, it.effects.len() - 1);
+    s.undo();
+    let undone = item(&s, b);
+    assert_eq!(undone.effects.len(), 2 + 2, "one undo step removed both the replacement and the added effect");
+}
+
+#[test]
+fn apply_effect_refuses_a_preset_without_that_effect() {
+    let (mut s, clips) = demo();
+    let b = clips[1];
+    s.state.selection = vec![b];
+    s.execute("effects.apply", json!({"effect": "gaussian_blur"})).unwrap();
+    let bi = item(&s, b).effects.iter().position(|e| e.effect == "gaussian_blur").unwrap();
+    let before = item(&s, b);
+    // Fade In only carries opacity
+    let e = s.execute("presets.applyEffect", json!({"clip": b.0, "index": bi, "preset": "Fade In"})).unwrap_err();
+    assert!(e.to_string().contains("Fade In"), "{e}");
+    let after = item(&s, b);
+    assert_eq!(after.effects.len(), before.effects.len());
+    assert_eq!(after.effects[bi].effect, "gaussian_blur");
+    assert!(!after.effect("opacity").unwrap().param("opacity").unwrap().is_animated(), "nothing was applied");
+    // hostile parameters: a missing effect index and an unknown preset are errors, not panics
+    assert!(s.execute("presets.applyEffect", json!({"clip": b.0, "index": 999, "preset": "Fade In"})).is_err());
+    assert!(s.execute("presets.applyEffect", json!({"clip": b.0, "index": bi, "preset": "nope"})).is_err());
+    assert!(s.execute("presets.applyEffect", json!({"clip": 9999, "index": 0, "preset": "Fade In"})).is_err());
+    assert!(s.execute("presets.applyEffect", json!({"preset": "Fade In"})).is_err());
+}
+
+#[test]
+fn apply_effect_keeps_keyframes_outside_the_presets_span() {
+    let (mut s, clips) = demo();
+    let (a, b) = (clips[0], clips[2]);
+    s.state.selection = vec![a];
+    s.execute("effects.apply", json!({"effect": "gaussian_blur"})).unwrap();
+    let ia = item(&s, a);
+    let k1 = ia.start + secs(0.5);
+    let k2 = ia.end() - secs(1.0);
+    s.execute("effects.toggleAnimation", json!({"clip": a.0, "effect": "gaussian_blur", "param": "blurriness", "time": k1.0})).unwrap();
+    s.execute("effects.setParam", json!({"clip": a.0, "effect": "gaussian_blur", "param": "blurriness", "value": 20.0, "time": k1.0})).unwrap();
+    s.execute("effects.setParam", json!({"clip": a.0, "effect": "gaussian_blur", "param": "blurriness", "value": 0.0, "time": k2.0})).unwrap();
+    let ai = item(&s, a).effects.iter().position(|e| e.effect == "gaussian_blur").unwrap();
+    s.execute("presets.save", json!({"clip": a.0, "name": "soft blur", "keyframes": "anchorIn", "effects": [ai]})).unwrap();
+
+    s.state.selection = vec![b];
+    s.execute("effects.apply", json!({"effect": "gaussian_blur"})).unwrap();
+    let ib = item(&s, b);
+    let early = ib.start + secs(0.1);
+    let bi = ib.effects.iter().position(|e| e.effect == "gaussian_blur").unwrap();
+    s.execute("effects.toggleAnimation", json!({"clip": b.0, "effect": "gaussian_blur", "param": "blurriness", "time": early.0})).unwrap();
+    s.execute("effects.setParam", json!({"clip": b.0, "effect": "gaussian_blur", "param": "blurriness", "value": 5.0, "time": early.0})).unwrap();
+
+    s.execute("presets.applyEffect", json!({"clip": b.0, "index": bi, "preset": "soft blur"})).unwrap();
+    let after = item(&s, b);
+    let keyframes = &after.effects[bi].param("blurriness").unwrap().keyframes;
+    assert!(
+        keyframes.iter().any(|k| k.value == ParamValue::Float(5.0)),
+        "the keyframe before the preset's span was dropped: {:?}",
+        keyframes.iter().map(|k| (k.time, k.value.clone())).collect::<Vec<_>>()
+    );
+}
+
+/// A graphic's layers keep their identities: pins and template controls point at them.
+#[test]
+fn apply_effect_refuses_a_graphics_layer() {
+    let (mut s, _) = demo();
+    s.execute("graphics.newText", json!({"text": "Title", "seconds": 2.0, "time": 0})).unwrap();
+    let clip = s.active_sequence().unwrap().video_tracks.iter().flat_map(|t| &t.items).find(|it| it.graphic_layers().next().is_some()).unwrap().id;
+    let layer = item(&s, clip).effects.iter().position(filmcraft_project::graphic::is_layer).unwrap();
+    let before = item(&s, clip);
+    let e = s.execute("presets.applyEffect", json!({"clip": clip.0, "index": layer, "preset": "Fade In"})).unwrap_err();
+    assert!(e.to_string().contains("layer"), "{e}");
+    assert_eq!(serde_json::to_value(&item(&s, clip).effects).unwrap(), serde_json::to_value(&before.effects).unwrap());
+}

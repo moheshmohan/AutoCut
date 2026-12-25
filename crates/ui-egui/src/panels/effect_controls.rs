@@ -325,6 +325,34 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         save_preset = true;
                         ui.close();
                     }
+                    // the presets that set up this effect: one replaces this instance's settings
+                    // in place instead of adding a second effect
+                    if !filmcraft_project::graphic::is_layer_id(&fx_id) {
+                        let menu = ui.menu_button(tl!("Apply Preset"), |ui| {
+                            let fits = |p: &filmcraft_engine::presets::EffectPreset| p.effects.iter().any(|x| x.effect == fx_id);
+                            let names: Vec<String> = app.session.presets.all().into_iter().filter(fits).map(|p| p.name).collect();
+                            if names.is_empty() {
+                                ui.add_enabled(false, egui::Button::new(tl!("No Presets for This Effect")));
+                            }
+                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                                for name in names {
+                                    let r = ui.button(crate::i18n::t(&name));
+                                    app.auto.add(&format!("effectControls.effect.{fx_id}.applyPreset.{name}"), r.rect, &name);
+                                    if r.clicked() {
+                                        actions.push(("presets.applyEffect".into(), json!({"clip": clip.0, "index": idx, "preset": name})));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        });
+                        app.auto.add(&format!("effectControls.effect.{fx_id}.applyPreset"), menu.response.rect, "Apply Preset");
+                    }
+                    let reset = ui.button(tl!("Reset Effect"));
+                    app.auto.add(&format!("effectControls.effect.{fx_id}.resetEffect"), reset.rect, "Reset Effect");
+                    if reset.clicked() {
+                        actions.push(("effects.reset".into(), json!({"clip": clip.0, "index": idx})));
+                        ui.close();
+                    }
                     if !def.intrinsic && ui.button(tl!("Clear")).clicked() {
                         actions.push(("effects.remove".into(), json!({"clip": clip.0, "index": idx})));
                         ui.close();

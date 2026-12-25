@@ -14,8 +14,9 @@
 //!   in `<data dir>/effect-presets.json`. Preset files (export/import) are JSON:
 //!   `{"format": "filmcraft.effect-presets", "version": 1, "presets": [EffectPreset…]}`.
 //!
-//! Commands: `presets.list`, `presets.save`, `presets.apply` (undoable), `presets.delete`,
-//! `presets.rename`, `presets.export`, `presets.import`.
+//! Commands: `presets.list`, `presets.save`, `presets.apply` (undoable), `presets.applyEffect`
+//! (undoable: a preset onto one effect already on a clip), `presets.delete`, `presets.rename`,
+//! `presets.export`, `presets.import`.
 
 use std::path::{Path, PathBuf};
 
@@ -25,7 +26,7 @@ use filmcraft_time::{TICKS_PER_SECOND, Tick};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::commands::{CommandSpec, always, bad, clip_p, has_seq, str_p};
+use crate::commands::{CommandSpec, always, bad, clip_p, has_seq, str_p, u64_p};
 use crate::{EngineError, Result, Session};
 
 pub const FILE_FORMAT: &str = "filmcraft.effect-presets";
@@ -459,6 +460,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             true,
         ),
         spec("presets.apply", "Apply Preset", r#"{"preset":str,"clips":[id]?}"#, has_seq, apply, true),
+        spec("presets.applyEffect", "Apply Preset to Effect", r#"{"preset":str,"clip":id,"index":n}"#, has_seq, apply_effect, true),
         spec("presets.delete", "Delete Preset", r#"{"name":str}"#, always, delete, true),
         spec("presets.rename", "Rename Preset", r#"{"name":str,"to":str}"#, always, rename, true),
         spec("presets.export", "Export Presets", r#"{"path":str,"names":[str]?}"#, always, export, false),
@@ -561,6 +563,59 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(n)
     })?;
     Ok(json!({"applied": n}))
+}
+
+/// Apply a preset to one effect already on a clip (Effect Controls ▸ right-click ▸ Apply Preset):
+/// the preset's effect of the same type takes the place of the one clicked (same row, same enabled
+/// state, its keyframes outside the span the preset animates), so it sets that effect up instead of
+/// adding a second one; the preset's other effects are added to the clip like [`apply`]. One undo
+/// step.
+///
+/// A preset without an effect of that type is refused instead of applying half of it, and so are
+/// graphic layers: their identities (pins, template controls) are the graphic's.
+fn apply_effect(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "presets.applyEffect";
+    let name = str_p(p, "preset").or_else(|| str_p(p, "name")).ok_or_else(|| bad(cmd, "need `preset`"))?;
+    let clip = clip_p(p, "clip").ok_or_else(|| bad(cmd, "need `clip`"))?;
+    let index = u64_p(p, "index").and_then(|n| usize::try_from(n).ok()).ok_or_else(|| bad(cmd, "need `index`"))?;
+    let preset = s.presets.find(name).ok_or_else(|| bad(cmd, format!("no preset `{name}`")))?;
+    let (target, audio, frame) = {
+        let seq = s.active_sequence().ok_or(EngineError::NoSequence)?;
+        let (track, it) = seq.find_item(clip).ok_or_else(|| bad(cmd, "no such clip"))?;
+        (it.clone(), seq.track(track).is_some_and(|t| t.kind == TrackKind::Audio), (seq.settings.width, seq.settings.height))
+    };
+    let current = target.effects.get(index).ok_or_else(|| bad(cmd, "no such effect on the clip"))?;
+    if filmcraft_project::graphic::is_layer(current) {
+        return Err(bad(cmd, "a graphic's layer takes no effect preset"));
+    }
+    let effect = current.effect.clone();
+    let effect_name = current.def().map_or(effect.as_str(), |d| d.name).to_string();
+    let size = clip_size(s, &target);
+    // an imported preset can carry effects of the other kind (audio on a video clip): dropped, as
+    // `presets.apply` does with whole clips
+    let mut effects: Vec<EffectInstance> = instantiate(&preset, &target, size)
+        .into_iter()
+        .filter(|e| !filmcraft_project::graphic::is_layer(e) && e.def().is_some_and(|d| (d.kind == filmcraft_project::EffectKind::Audio) == audio))
+        .collect();
+    resolve_new_points(&mut effects, frame, size);
+    let pos = effects.iter().position(|e| e.effect == effect).ok_or_else(|| bad(cmd, format!("the preset `{name}` has no {effect_name} effect")))?;
+    let mut replacement = effects.remove(pos);
+    // a second copy of an intrinsic effect would take the same row and undo what is kept below
+    if replacement.def().is_some_and(|d| d.intrinsic) && effects.iter().any(|e| e.effect == effect) {
+        return Err(bad(cmd, format!("the preset `{name}` has more than one {effect_name} effect")));
+    }
+    let added = effects.len();
+    let label = format!("Apply Preset {}", preset.name);
+    s.edit_sequence(&label, |q, _, _| {
+        let (_, it) = q.find_item_mut(clip).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
+        let slot = it.effects.get_mut(index).filter(|e| e.effect == effect).ok_or_else(|| bad(cmd, "the effect is gone"))?;
+        replacement.enabled = slot.enabled;
+        merge_keyframes(&mut replacement, slot);
+        *slot = replacement;
+        put_effects(it, effects);
+        Ok(())
+    })?;
+    Ok(json!({"applied": 1, "added": added}))
 }
 
 fn delete(s: &mut Session, p: &Value) -> Result<Value> {

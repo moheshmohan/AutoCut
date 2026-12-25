@@ -4744,3 +4744,5 @@ speech	Language	Язык
 	The search failed; the project is unchanged.	Поиск не удался; проект не изменён.
 	The search could not start: {error}	Не удалось начать поиск: {error}
 	Searching…	Поиск…
+	Apply Preset	Применить пресет
+	No Presets for This Effect	Нет пресетов для этого эффекта

@@ -4743,3 +4743,5 @@ speech	Language	Sprache
 	The search failed; the project is unchanged.	Die Suche ist fehlgeschlagen; das Projekt ist unverändert.
 	The search could not start: {error}	Die Suche konnte nicht gestartet werden: {error}
 	Searching…	Suche läuft…
+	Apply Preset	Vorgabe anwenden
+	No Presets for This Effect	Keine Vorgaben für diesen Effekt

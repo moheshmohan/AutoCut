@@ -4905,3 +4905,5 @@ speech	Language	语言
 	The search failed; the project is unchanged.	搜索失败；项目未更改。
 	The search could not start: {error}	无法开始搜索：{error}
 	Searching…	正在搜索…
+	Apply Preset	应用预设
+	No Presets for This Effect	此效果没有预设

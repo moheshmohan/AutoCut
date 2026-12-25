@@ -5262,3 +5262,5 @@ speech	Language	言語
 	The search failed; the project is unchanged.	検索に失敗しました。プロジェクトは変更されていません。
 	The search could not start: {error}	検索を開始できませんでした: {error}
 	Searching…	検索中…
+	Apply Preset	プリセットを適用
+	No Presets for This Effect	このエフェクトのプリセットはありません

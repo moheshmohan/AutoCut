@@ -4776,3 +4776,5 @@ speech	Language	언어
 	The search failed; the project is unchanged.	검색에 실패했습니다. 프로젝트는 변경되지 않았습니다.
 	The search could not start: {error}	검색을 시작할 수 없습니다: {error}
 	Searching…	검색 중…
+	Apply Preset	사전 설정 적용
+	No Presets for This Effect	이 효과의 사전 설정 없음
