@@ -151,6 +151,10 @@ impl MediaSource for Wrapped {
         self.inner.is_offline_slate()
     }
 
+    fn reel(&self) -> Option<String> {
+        self.inner.reel()
+    }
+
     fn spherical(&self) -> Option<Spherical> {
         self.inner.spherical()
     }
@@ -264,6 +268,9 @@ mod tests {
         fn is_offline_slate(&self) -> bool {
             true
         }
+        fn reel(&self) -> Option<String> {
+            Some("A001".into())
+        }
         fn spherical(&self) -> Option<Spherical> {
             Some(Spherical::equirect())
         }
@@ -289,6 +296,7 @@ mod tests {
         {
             assert_eq!((src.max_scale(), src.time_detail()), (4.0, 3));
             assert!(src.is_offline_slate() && src.raw_info().is_some());
+            assert_eq!(src.reel().as_deref(), Some("A001"));
             assert!(src.spherical().is_some() && src.spherical_by(LensModel::Factory).is_some());
             // a picture decoded ahead does not stand for the one without noise reduction
             assert_eq!(src.video_frame(req).unwrap().width, 8);

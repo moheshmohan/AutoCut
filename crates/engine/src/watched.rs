@@ -105,6 +105,9 @@ impl MediaSource for Watched {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.inner.audio_stream(stream, start, frames, sample_rate)
     }
+    fn reel(&self) -> Option<String> {
+        self.inner.reel()
+    }
     fn spherical(&self) -> Option<Spherical> {
         self.inner.spherical()
     }

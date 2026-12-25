@@ -374,6 +374,9 @@ impl filmcraft_media::MediaSource for TimedSource {
     fn is_offline_slate(&self) -> bool {
         self.0.is_offline_slate()
     }
+    fn reel(&self) -> Option<String> {
+        self.0.reel()
+    }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.0.spherical()
     }
@@ -1391,6 +1394,9 @@ mod tests {
         fn time_detail(&self) -> u32 {
             3
         }
+        fn reel(&self) -> Option<String> {
+            Some("A001".into())
+        }
     }
 
     #[test]
@@ -1399,6 +1405,7 @@ mod tests {
         let info = filmcraft_media::generators::GeneratorSource::new(g, 16, 8, Default::default(), Tick(100)).info().clone();
         let src = TimedSource(Arc::new(StandIn(info)), ItemId(1));
         assert_eq!((src.max_scale(), src.time_detail()), (4.0, 3), "else the monitors show the copy no sharper than the media");
+        assert_eq!(src.reel().as_deref(), Some("A001"));
     }
 
     #[test]

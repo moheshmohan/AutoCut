@@ -870,6 +870,9 @@ impl MediaSource for UnsupportedAsSlate {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.inner.audio_stream(stream, start, frames, sample_rate)
     }
+    fn reel(&self) -> Option<String> {
+        self.inner.reel()
+    }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.inner.spherical()
     }
@@ -930,6 +933,9 @@ impl MediaSource for DamagedAsSlate {
     }
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.inner.audio_stream(stream, start, frames, sample_rate)
+    }
+    fn reel(&self) -> Option<String> {
+        self.inner.reel()
     }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.inner.spherical()
@@ -1042,6 +1048,9 @@ impl MediaSource for SharperSource {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.original.audio_stream(stream, start, frames, sample_rate)
     }
+    fn reel(&self) -> Option<String> {
+        self.original.reel()
+    }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.original.spherical()
     }
@@ -1095,6 +1104,9 @@ impl MediaSource for FinerSource {
     }
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.original.audio_stream(stream, start, frames, sample_rate)
+    }
+    fn reel(&self) -> Option<String> {
+        self.original.reel()
     }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.original.spherical()
@@ -1155,6 +1167,9 @@ impl MediaSource for EchoFreeSource {
             }
         }
         Ok(out)
+    }
+    fn reel(&self) -> Option<String> {
+        self.original.reel()
     }
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
         self.original.spherical()
@@ -1450,6 +1465,9 @@ mod tests {
         fn audio(&self, _start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
             Ok(AudioBuffer::silence(sample_rate, 1, frames))
         }
+        fn reel(&self) -> Option<String> {
+            Some("A001".into())
+        }
     }
 
     fn flaky() -> (MediaPool, ItemId, Arc<Flaky>) {
@@ -1526,6 +1544,27 @@ mod tests {
         assert_eq!(pool.monitor_source(item, Arc::new(sharper)).max_scale(), 4.0);
         let finer = FinerSource { fine: small.clone(), original: small, info, start: Tick(0), end: Tick(100), factor: 3 };
         assert_eq!(pool.monitor_source(item, Arc::new(finer)).time_detail(), 3);
+    }
+
+    /// Whatever stands for a file names its reel as the file does.
+    #[test]
+    fn every_stand_in_names_the_files_reel() {
+        let (pool, item, src) = flaky();
+        pool.insert_file(item, "/media/a.mov", src.clone());
+        let original: SharedSource = src;
+        let info = original.info().clone();
+        let (start, end) = (Tick(0), Tick(100));
+        let stand_ins: [(&str, SharedSource); 6] = [
+            ("the pool's", pool.cached(item).unwrap()),
+            ("a monitor's", pool.monitor_source(item, original.clone())),
+            ("an export's", Watched::new(original.clone(), Default::default())),
+            ("a sharper", Arc::new(SharperSource { sharp: original.clone(), original: original.clone(), info: info.clone() })),
+            ("a finer", Arc::new(FinerSource { fine: original.clone(), original: original.clone(), info: info.clone(), start, end, factor: 2 })),
+            ("an echo-free", Arc::new(EchoFreeSource { copy: original.clone(), original: original.clone(), info, start, end })),
+        ];
+        for (what, s) in stand_ins {
+            assert_eq!(s.reel().as_deref(), Some("A001"), "{what}");
+        }
     }
 
     /// Exports read the pool's own sources: a damaged file never burns the slate into them,

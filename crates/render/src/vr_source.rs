@@ -88,6 +88,10 @@ impl MediaSource for PanoramaSource {
         self.inner.audio_stream(stream, start, frames, sample_rate)
     }
 
+    fn reel(&self) -> Option<String> {
+        self.inner.reel()
+    }
+
     fn spherical(&self) -> Option<Spherical> {
         Some(Spherical::equirect())
     }
