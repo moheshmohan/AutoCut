@@ -1098,6 +1098,9 @@ pub fn menu_items(app: &FilmcraftApp) -> Vec<MenuItem> {
         {
             it.enabled = enabled;
         }
+        if it.id == "clip.multicamEnable" {
+            it.checked = Some(multicam_enabled(&app.session));
+        }
         if it.id.starts_with("view.") {
             it.checked = crate::panels::monitor_view::checked(app, &it.id).or(crate::panels::menu_dialogs::checked(app, &it.id));
             it.enabled &= crate::panels::monitor_view::enabled(app, &it.id);
@@ -1106,6 +1109,15 @@ pub fn menu_items(app: &FilmcraftApp) -> Vec<MenuItem> {
     crate::panels::workspaces::menu(app, &mut v);
     open_recent(&mut v, &app.session, |n| app.ui.language.tr(n).to_string());
     v
+}
+
+/// Checkmark of Clip ▸ Multi-Camera ▸ Enable: the selected nested sequence clips (with their
+/// linked clips) are all enabled multi-camera clips, as in the Timeline's clip menu.
+fn multicam_enabled(session: &filmcraft_engine::Session) -> bool {
+    let Some(q) = session.active_sequence() else { return false };
+    let clips = filmcraft_engine::commands::with_links(session, &session.state.selection);
+    let mut nests = clips.iter().filter_map(|c| q.find_item(*c)).map(|(_, it)| it).filter(|it| session.project.sequence(it.item).is_some()).peekable();
+    nests.peek().is_some() && nests.all(|it| it.multicam.is_some_and(|m| m.enabled))
 }
 
 /// File ▸ Open Recent, after Open Project…: the recent projects (General ▸ `recentProjects`),
