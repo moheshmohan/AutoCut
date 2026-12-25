@@ -1231,6 +1231,33 @@ fn metadata_columns_keep_distinct_headers_and_sort_targets() {
     d.snapshot("project-metadata-identities", Some("panel.Project"));
 }
 
+/// A bin's menu ▸ Send to Export Queue: every clip in it, with the preset and folder of Export mode.
+#[test]
+fn a_bins_menu_sends_it_to_the_export_queue() {
+    let mut d = project_driver();
+    let bin = d.exec("file.newBin", json!({"name": "For review"}))["bin"].as_u64().unwrap();
+    let make = |d: &mut Driver, id: &str, name: &str| {
+        let item = d.exec(id, json!({"name": name, "width": 64, "height": 36, "seconds": 0.25}))["item"].clone();
+        d.exec("project.moveToBin", json!({"bin": bin, "items": [item]}));
+        item
+    };
+    let bars = make(&mut d, "file.newBarsAndTone", "Bars");
+    // a picture alone can't go to a sound preset: the status names it
+    make(&mut d, "file.newColorMatte", "Silent matte");
+    let wav = "Waveform Audio 48 kHz 16-bit";
+    d.ok("ui.set", json!({"export": {"location": "batch-review", "preset": wav}}));
+    d.frames(3);
+    d.ok("ui.menu.invoke", json!({"id": "projectPanel.queueBin", "params": {"bin": bin}}));
+    d.frames(2);
+    let queue = d.exec("export.queue.list", json!({}));
+    let items = queue["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{queue}");
+    assert_eq!((&items[0]["sourceItem"], &items[0]["preset"]), (&bars, &json!(wav)));
+    assert_eq!(std::path::Path::new(items[0]["path"].as_str().unwrap()), std::path::Path::new("batch-review").join("Bars.wav"));
+    let status = d.app().ui.status.clone();
+    assert!(status.starts_with("1 added to the export queue, 1 skipped") && status.contains("Silent matte ("), "{status}");
+}
+
 /// #4281: File ▸ Import offers FilmCraft projects, and one chosen there is merged into the bin the
 /// Project panel shows, leaving the current project's name and file alone.
 #[test]

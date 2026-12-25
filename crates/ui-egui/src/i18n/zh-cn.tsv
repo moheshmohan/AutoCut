@@ -4850,3 +4850,7 @@ speech	Language	语言
 	Default Output Folder	默认输出文件夹
 	Captions in this range will be omitted.	导出时将忽略此范围内的字幕。
 	Caption burning is enabled.	已启用字幕烧录。
+	Send to Export Queue	发送到导出队列
+	Select a bin in the Project panel	在“项目”面板中选择一个素材箱
+	{added} added to the export queue	已将 {added} 项添加到导出队列
+	{added} added to the export queue, {skipped} skipped: {details}	已将 {added} 项添加到导出队列，跳过 {skipped} 项：{details}

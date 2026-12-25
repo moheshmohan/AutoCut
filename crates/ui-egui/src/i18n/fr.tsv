@@ -4723,3 +4723,7 @@ speech	Language	Langue
 	Default Output Folder	Dossier de sortie par défaut
 	Captions in this range will be omitted.	Les sous-titres de cette plage seront omis.
 	Caption burning is enabled.	L'incrustation des sous-titres est activée.
+	Send to Export Queue	Envoyer vers la file d'attente d'exportation
+	Select a bin in the Project panel	Sélectionnez un chutier dans le panneau Projet
+	{added} added to the export queue	{added} ajoutés à la file d'attente d'exportation
+	{added} added to the export queue, {skipped} skipped: {details}	{added} ajoutés à la file d'attente d'exportation, {skipped} ignorés : {details}

@@ -50,6 +50,7 @@ pub mod embed;
 pub mod essential_sound;
 pub mod explainer;
 pub mod explainer_shots;
+mod export_bin;
 mod export_outputs;
 pub mod export_tools;
 pub mod faces;
@@ -1965,6 +1966,8 @@ mod dub_tests;
 mod essential_sound_tests;
 #[cfg(test)]
 mod explicit_targets_tests;
+#[cfg(test)]
+mod export_bin_tests;
 #[cfg(test)]
 mod export_outputs_tests;
 #[cfg(test)]

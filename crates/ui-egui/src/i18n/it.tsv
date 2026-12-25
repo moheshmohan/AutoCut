@@ -4726,3 +4726,7 @@ speech	Language	Lingua
 	Default Output Folder	Cartella di output predefinita
 	Captions in this range will be omitted.	I sottotitoli in questo intervallo verranno omessi.
 	Caption burning is enabled.	La stampa dei sottotitoli nel video è attivata.
+	Send to Export Queue	Invia alla coda di esportazione
+	Select a bin in the Project panel	Seleziona un raccoglitore nel pannello Progetto
+	{added} added to the export queue	{added} aggiunti alla coda di esportazione
+	{added} added to the export queue, {skipped} skipped: {details}	{added} aggiunti alla coda di esportazione, {skipped} saltati: {details}

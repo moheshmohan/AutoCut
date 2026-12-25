@@ -358,6 +358,7 @@ filmcraft-cli --project p.fcproj export out.mp4  # format from the extension; wa
 filmcraft-cli --project p.fcproj export out --preset "YouTube 1080p Full HD" --start 0 --end 10
 filmcraft-cli export --list-presets prores       # built-in + user presets (--data-dir for another library)
 filmcraft-cli --project p.fcproj exec export.queue.add preset="Apple ProRes 422 HQ" path=renders/ start=true wait=true
+filmcraft-cli --project p.fcproj exec export.queue.addBin bin=14 preset="Apple ProRes 422 HQ" path=renders start=true wait=true
 echo '{"id":"file.newBin","params":{"name":"Selects"}}' | filmcraft-cli --project p.fcproj --save run -
 filmcraft-cli --bridge 127.0.0.1:9877 exec window.workspace.color   # the running app
 filmcraft-cli feedback /tmp/fc-feedback          # a redacted feedback bundle (logs, crashes, history…)

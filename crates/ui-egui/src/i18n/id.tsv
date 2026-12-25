@@ -4700,3 +4700,7 @@ speech	Language	Bahasa
 	Default Output Folder	Folder Keluaran Bawaan
 	Captions in this range will be omitted.	Takarir dalam rentang ini tidak akan disertakan.
 	Caption burning is enabled.	Penanaman takarir ke video diaktifkan.
+	Send to Export Queue	Kirim ke Antrean Ekspor
+	Select a bin in the Project panel	Pilih bin di panel Proyek
+	{added} added to the export queue	{added} ditambahkan ke antrean ekspor
+	{added} added to the export queue, {skipped} skipped: {details}	{added} ditambahkan ke antrean ekspor, {skipped} dilewati: {details}

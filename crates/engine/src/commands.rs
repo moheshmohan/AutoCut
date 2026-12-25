@@ -1289,6 +1289,20 @@ fn set_matte_color(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"item": item.0, "color": filmcraft_color::to_hex(color)}))
 }
 
+/// A 360° clip is edited flat: a virtual camera framing the sequence (the whole stitched sphere in
+/// a 2:1 sequence) makes its picture, of the `frame`'s size. Whether `clip`, of `item`, is one.
+pub(crate) fn frame_360(p: &Project, item: ItemId, clip: &mut filmcraft_project::TrackItem, frame: (u32, u32)) -> bool {
+    if p.vr_of(item).is_none() {
+        return false;
+    }
+    if let Some(e) = crate::vr360::ensure_reframe(clip, frame)
+        && frame.0 == frame.1.saturating_mul(2)
+    {
+        e.params.insert("output".into(), filmcraft_project::Param::new(filmcraft_project::ParamValue::Choice(1)));
+    }
+    true
+}
+
 /// One audio clip of a placement: how many tracks below the destination it goes, and the source
 /// channels it plays (`None` = the clip's own default, used for the first one).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1545,15 +1559,7 @@ pub(crate) fn place_item(
         if let Some(vdest) = vdest.filter(|_| has_v) {
             let mut v = p.make_track_item(item, TrackKind::Video, at, range, rate).ok_or_else(|| bad(label, "bad item"))?;
             v.link = link;
-            // A 360° clip is edited flat: a virtual camera framing the sequence (the whole
-            // stitched sphere in a 2:1 sequence) makes its picture, of the frame's size.
-            let vr = is_media && p.vr_of(item).is_some();
-            if vr
-                && let Some(e) = crate::vr360::ensure_reframe(&mut v, frame)
-                && frame.0 == frame.1.saturating_mul(2)
-            {
-                e.params.insert("output".into(), filmcraft_project::Param::new(filmcraft_project::ParamValue::Choice(1)));
-            }
+            let vr = is_media && frame_360(p, item, &mut v, frame);
             let picture = if vr { frame } else { src_size };
             for e in &mut v.effects {
                 resolve_auto_points(e, frame, picture);

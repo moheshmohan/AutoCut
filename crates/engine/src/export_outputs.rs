@@ -195,6 +195,13 @@ fn file_key(path: &str) -> String {
     path.with_file_name(name).to_string_lossy().into_owned()
 }
 
+/// `dir` as the folder of a [`file_key`] has it (a folder's own case counts on Linux).
+fn folder_key(dir: &Path) -> PathBuf {
+    let mut key = PathBuf::from(file_key(&dir.join("x").to_string_lossy()));
+    key.pop();
+    key
+}
+
 /// An export whose files others must keep off.
 struct Taken {
     /// How to name it in an error: "is already the output of …", "is still being written by …".
@@ -211,8 +218,9 @@ pub(crate) struct Names {
     /// Output path → the last number tried after its name, so that many exports of one name don't
     /// each start again from `_2`.
     tried: HashMap<String, usize>,
-    /// The Default Output Folder ([`crate::export_tools::configured_export_dir`]), as a name to
-    /// compare, and how to ask for a file in it.
+    /// The folder whose files are kept, as a name to compare, and how to ask for a file in it: the
+    /// Default Output Folder ([`crate::export_tools::configured_export_dir`]), or a bin's
+    /// ([`Names::in_folder`]).
     shared: Option<(PathBuf, Arc<dyn Services>)>,
 }
 
@@ -238,8 +246,15 @@ impl Names {
             pending: true,
             outputs: w.clone(),
         }));
-        let shared = crate::export_tools::configured_export_dir(s).map(|d| (PathBuf::from(file_key(&d.to_string_lossy())), s.services.clone()));
+        let shared = crate::export_tools::configured_export_dir(s).map(|d| (folder_key(&d), s.services.clone()));
         Names { taken, tried: HashMap::new(), shared }
+    }
+
+    /// As [`Names::new`], for exports that all go to `dir`, keeping off the files already there: a
+    /// bin's exports are named after its clips, and the folder may hold those very clips.
+    pub(crate) fn in_folder(s: &mut Session, dir: &Path) -> Names {
+        let shared = Some((folder_key(dir), s.services.clone()));
+        Names { shared, ..Names::new(s, None) }
     }
 
     /// Give an export the file its caller named: an error while another export will write it, or
@@ -270,7 +285,8 @@ impl Names {
         Err(bad(cmd, format!("no free file name like {path}; choose another path")))
     }
 
-    /// Whether the export would be written over a file that is already in the Default Output Folder.
+    /// Whether the export would be written over a file that is already in the folder whose files
+    /// are kept.
     fn on_shared_disk(&self, o: &Outputs) -> bool {
         let Some((dir, services)) = &self.shared else { return false };
         if Path::new(&file_key(&o.path)).parent() != Some(dir) {

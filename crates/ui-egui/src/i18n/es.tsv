@@ -5208,3 +5208,7 @@ speech	Language	Idioma
 	Default Output Folder	Carpeta de salida predeterminada
 	Captions in this range will be omitted.	Se omitirán los subtítulos de este rango.
 	Caption burning is enabled.	La grabación de los subtítulos en el video está activada.
+	Send to Export Queue	Enviar a la cola de exportación
+	Select a bin in the Project panel	Selecciona una bandeja en el panel Proyecto
+	{added} added to the export queue	{added} añadidos a la cola de exportación
+	{added} added to the export queue, {skipped} skipped: {details}	{added} añadidos a la cola de exportación, {skipped} omitidos: {details}

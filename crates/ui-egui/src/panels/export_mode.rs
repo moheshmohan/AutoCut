@@ -182,6 +182,23 @@ pub fn export_params(app: &FilmcraftApp) -> Value {
     p
 }
 
+/// Engine params for exports that each have a name and a range of their own
+/// (`export.queue.addBin`): the settings, the preset they came from and the folder.
+pub(crate) fn batch_params(app: &FilmcraftApp) -> Value {
+    let ex = &app.ui.export;
+    let mut p = json!({"settings": settings_json(&ex.settings)});
+    // the folder filled in before the project was saved elsewhere, or another default was set, is
+    // not one the user chose: the engine finds today's
+    if !ex.location.trim().is_empty() && ex.location_from.is_none() {
+        p["path"] = json!(ex.location);
+    }
+    if ex.preset != CUSTOM {
+        // the queue shows which preset an item came from
+        p["preset"] = json!(ex.preset);
+    }
+    p
+}
+
 /// The file name (without extension) filled in for a sequence: its own.
 fn suggested_name(app: &FilmcraftApp, seq: filmcraft_engine::project::ItemId) -> String {
     filmcraft_engine::export_tools::file_safe(app.session.project.item(seq).map_or("Sequence", |i| i.name.as_str()))

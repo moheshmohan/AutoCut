@@ -889,6 +889,7 @@ pub fn route(app: &mut FilmcraftApp, ctx: &egui::Context, op: &str, params: &Val
     Some(match op {
         "markIn" | "markOut" => hover_mark(app, ctx, op == "markIn"),
         "rename" => start_rename(app, params),
+        "queueBin" => queue_bin(app, params),
         "openBin" => {
             let Some(bin) = params.get("bin").and_then(Value::as_u64).or(app.ui.project_panel.selected_bin) else {
                 return Some(Err("need `bin` (or select a bin)".into()));
@@ -995,6 +996,30 @@ fn start_rename(app: &mut FilmcraftApp, params: &Value) -> Result<Value, String>
     let panel = view_of(app, shown_inst(app)).prefix;
     app.ui.project_panel.rename = Some(Rename { item, bin, text, panel });
     Ok(json!({"item": item, "bin": bin}))
+}
+
+/// Send to Export Queue in a bin's menu: every clip and sequence in the bin (`bin`, else the
+/// selected one), with the preset, the settings and the folder Export mode shows.
+fn queue_bin(app: &mut FilmcraftApp, params: &Value) -> Result<Value, String> {
+    let bin = params.get("bin").filter(|v| !v.is_null()).cloned().or(app.ui.project_panel.selected_bin.map(|b| json!(b)));
+    let bin = bin.ok_or_else(|| tl!("Select a bin in the Project panel").to_string())?;
+    let mut p = crate::panels::export_mode::batch_params(app);
+    p["bin"] = bin;
+    let r = app.session.execute("export.queue.addBin", p).map_err(|e| e.to_string())?;
+    let added = r["added"].as_array().map_or(0, Vec::len);
+    let skipped = r["skipped"].as_array().map(Vec::as_slice).unwrap_or_default();
+    app.ui.status = if skipped.is_empty() {
+        tlf!("{added} added to the export queue", added)
+    } else {
+        let mut names: Vec<String> =
+            skipped.iter().take(3).map(|x| format!("{} ({})", x["name"].as_str().unwrap_or("?"), x["reason"].as_str().unwrap_or_default())).collect();
+        if skipped.len() > names.len() {
+            names.push("…".into());
+        }
+        let (skipped, details) = (skipped.len(), names.join("; "));
+        tlf!("{added} added to the export queue, {skipped} skipped: {details}", added, skipped, details)
+    };
+    Ok(r)
 }
 
 /// New Bin from a menu, a shortcut or the panel's buttons (no `name`): make a "New Bin" in `parent`

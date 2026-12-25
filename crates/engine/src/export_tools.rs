@@ -22,7 +22,7 @@
 //!   Settings ▸ General (`general.defaultOutputFolder`) when set, else next to the project.
 //!
 //! Commands: `export.presets.{list,get,save,delete,favorite,import,export}`, `export.formats`,
-//! `export.resolve`, `export.queue.{add,list,start,stop,cancel,retry,remove,move,clear}`,
+//! `export.resolve`, `export.queue.{add,addBin,list,start,stop,cancel,retry,remove,move,clear}`,
 //! `export.quick`; `file.exportMedia` uses the same settings builder.
 
 use std::path::{Path, PathBuf};
@@ -807,6 +807,9 @@ pub enum QueueStatus {
 pub struct QueueItem {
     pub id: u64,
     pub sequence: ItemId,
+    /// The clip a bin's export is of (`export.queue.addBin`): `sequence` was made for it and is in
+    /// `project` only.
+    pub source_item: Option<ItemId>,
     pub sequence_name: String,
     /// Preset the settings came from ("" = custom).
     pub preset: String,
@@ -977,6 +980,7 @@ fn item_json(s: &Session, it: &QueueItem) -> Value {
     json!({
         "id": it.id,
         "sequence": it.sequence.0,
+        "sourceItem": it.source_item.map(|i| i.0),
         "sequenceName": it.sequence_name,
         "preset": it.preset,
         "format": it.settings.format.id(),
@@ -1199,7 +1203,6 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
     // every item gets files of its own: none that the queue, a running export or another item of
     // this call writes
     let mut names = Names::new(s, None);
-    let mut ids = Vec::new();
     let mut n = 0usize;
     let mut items = Vec::new();
     for &seq in &seqs {
@@ -1225,16 +1228,32 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
             items.push((seq, st));
         }
     }
-    for (seq, st) in items {
+    let items = items.into_iter().map(|(sequence, settings)| Pending { sequence, source_item: None, settings }).collect();
+    Ok(enqueue(s, p, &project, preset.as_ref(), items))
+}
+
+/// An export on its way into the queue.
+pub(crate) struct Pending {
+    pub(crate) sequence: ItemId,
+    /// The Project item `sequence` was made for (`export.queue.addBin`).
+    pub(crate) source_item: Option<ItemId>,
+    pub(crate) settings: ExportSettings,
+}
+
+/// Put exports of `project` in the queue, and start it when the caller asked for that (`start`,
+/// with `wait` or `job`): the answer of the commands that add to it.
+pub(crate) fn enqueue(s: &mut Session, p: &Value, project: &Arc<Project>, preset: Option<&ExportPreset>, items: Vec<Pending>) -> Value {
+    let mut ids = Vec::new();
+    for Pending { sequence, source_item, settings } in items {
         s.export_queue.next_id += 1;
         let id = s.export_queue.next_id;
-        let name = s.project.item(seq).map(|i| i.name.clone()).unwrap_or_default();
         s.export_queue.items.push(QueueItem {
             id,
-            sequence: seq,
-            sequence_name: name,
-            preset: preset.as_ref().map(|x| x.name.clone()).unwrap_or_default(),
-            settings: st,
+            sequence,
+            source_item,
+            sequence_name: project.item(sequence).map(|i| i.name.clone()).unwrap_or_default(),
+            preset: preset.map(|x| x.name.clone()).unwrap_or_default(),
+            settings,
             status: QueueStatus::Ready,
             job: None,
             error: None,
@@ -1248,7 +1267,7 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
         wait_for_queue(s, p, &mut out);
     }
     out["items"] = queue_list_json(s);
-    Ok(out)
+    out
 }
 
 fn queue_list_json(s: &Session) -> Value {
@@ -1648,6 +1667,14 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             r#"{…settings params,"path":str|dir?,"uniqueName":bool?,"sequences":[id]?,"ranges":[range]?,"start":bool?,"wait":bool?,"job":bool? (with start, not wait: a job that ends when the exports do)}"#,
             has_seq,
             queue_add,
+            true,
+        ),
+        spec(
+            "export.queue.addBin",
+            "Send Bin to Export Queue",
+            r#"{"bin":id,…settings params,"path":dir?,"start":bool?,"wait":bool?,"job":bool? (with start, not wait: a job that ends when the exports do)}"#,
+            always,
+            crate::export_bin::queue_add_bin,
             true,
         ),
         spec("export.queue.list", "List Export Queue", "{}", always, queue_list, false),

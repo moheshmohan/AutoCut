@@ -96,6 +96,7 @@ const SHAPES: &[Shape] = &[
     made("voice.prosody", Made::Fields("voice")),
     made("voice.seed", Made::Fields("voice")),
     made("export.queue.add", Made::Fields("exportQueue")),
+    made("export.queue.addBin", Made::Fields("exportQueue")),
     made("export.queue.retry", Made::Fields("exportQueue")),
     made("export.queue.start", Made::Fields("exportQueue")),
     made("tts.render", Made::Plain),
@@ -140,7 +141,7 @@ pub fn as_job(command: &str, params: &mut Value) {
     let also = match command {
         "insta360.download" => "import",
         "photos.locations" => "apply",
-        "export.queue.add" | "export.queue.retry" | "export.queue.start" => "job",
+        "export.queue.add" | "export.queue.addBin" | "export.queue.retry" | "export.queue.start" => "job",
         _ => return,
     };
     if p.get(also).is_none_or(Value::is_null) {

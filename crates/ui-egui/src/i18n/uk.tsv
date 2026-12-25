@@ -1495,3 +1495,7 @@ speech	Language	Мова
 	Default Output Folder	Типова папка виводу
 	Captions in this range will be omitted.	Субтитри в цьому діапазоні буде пропущено.
 	Caption burning is enabled.	Вшивання субтитрів увімкнено.
+	Send to Export Queue	Надіслати до черги експорту
+	Select a bin in the Project panel	Виберіть контейнер на панелі «Проєкт»
+	{added} added to the export queue	{added} додано до черги експорту
+	{added} added to the export queue, {skipped} skipped: {details}	{added} додано до черги експорту, {skipped} пропущено: {details}

@@ -4694,3 +4694,7 @@ speech	Language	Jezik
 	Default Output Folder	Zadani izlazni folder
 	Captions in this range will be omitted.	Titlovi u ovom rasponu bit će izostavljeni.
 	Caption burning is enabled.	Utiskivanje titlova je uključeno.
+	Send to Export Queue	Pošalji u red izvoza
+	Select a bin in the Project panel	Odaberite korpu na panelu Projekat
+	{added} added to the export queue	{added} dodano u red izvoza
+	{added} added to the export queue, {skipped} skipped: {details}	{added} dodano u red izvoza, {skipped} preskočeno: {details}

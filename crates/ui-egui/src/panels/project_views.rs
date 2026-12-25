@@ -362,6 +362,13 @@ fn bin_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, v: &View, bin: u64, actio
         }
     }
     ui.separator();
+    let b = ui.button(tl!("Send to Export Queue"));
+    app.auto.add(&format!("{}.binMenu.queue", v.prefix), b.rect, "Send to Export Queue");
+    if b.clicked() {
+        actions.push(("projectPanel.queueBin".into(), json!({"bin": bin})));
+        ui.close();
+    }
+    ui.separator();
     if ui.button(tl!("Rename")).clicked() {
         actions.push(("projectPanel.rename".into(), json!({"bin": bin})));
         ui.close();

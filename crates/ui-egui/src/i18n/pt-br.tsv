@@ -4728,3 +4728,7 @@ speech	Language	Idioma
 	Default Output Folder	Pasta de saída padrão
 	Captions in this range will be omitted.	As legendas deste intervalo serão omitidas.
 	Caption burning is enabled.	A gravação das legendas no vídeo está ativada.
+	Send to Export Queue	Enviar para a fila de exportação
+	Select a bin in the Project panel	Selecione uma pasta no painel Projeto
+	{added} added to the export queue	{added} adicionados à fila de exportação
+	{added} added to the export queue, {skipped} skipped: {details}	{added} adicionados à fila de exportação, {skipped} ignorados: {details}

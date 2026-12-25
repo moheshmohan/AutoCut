@@ -882,6 +882,12 @@ file.exportMedia {path, preset?, settings?, format?, range?, …}     export.qui
   ordinary jobs, advanced by `Session::poll_persistence` / `pump_jobs` (or synchronously with
   `wait`). Cancel, retry, reorder, remove and clear work per item. The queue is session state, not
   part of the project file.
+- **Bins.** `export.queue.addBin` (a bin's menu ▸ **Send to Export Queue**) queues every clip,
+  subclip and sequence in a bin and the bins inside it, each over its own range: its In/Out marks or
+  the subclip's range, so a range given to the command is refused. A clip goes through a sequence
+  made to match it, which is in the queue's copy of the project only (`sourceItem` is the clip).
+  Files are named after the items and keep off the files already in the folder; what the format
+  can't take (a sound file sent to a video format) and what isn't footage is listed in `skipped`.
 - **Output names.** No export writes over a file another one in the queue, or one still running, writes
   (`engine::export_outputs`). A file name FilmCraft fills in — no `path`, a folder as `path`, or
   `uniqueName: true` with the path a form filled in — is numbered when it is taken: two sequences

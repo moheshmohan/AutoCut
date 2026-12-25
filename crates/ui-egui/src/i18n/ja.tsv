@@ -5207,3 +5207,7 @@ speech	Language	言語
 	Default Output Folder	既定の出力フォルダー
 	Captions in this range will be omitted.	この範囲のキャプションは書き出されません。
 	Caption burning is enabled.	キャプションの焼き込みが有効です。
+	Send to Export Queue	書き出しキューに送信
+	Select a bin in the Project panel	プロジェクトパネルでビンを選択してください
+	{added} added to the export queue	{added} 件を書き出しキューに追加しました
+	{added} added to the export queue, {skipped} skipped: {details}	{added} 件を書き出しキューに追加しました。{skipped} 件はスキップしました: {details}

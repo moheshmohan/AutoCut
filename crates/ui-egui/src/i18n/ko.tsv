@@ -4721,3 +4721,7 @@ speech	Language	언어
 	Default Output Folder	기본 출력 폴더
 	Captions in this range will be omitted.	이 범위의 자막은 내보내기에서 제외됩니다.
 	Caption burning is enabled.	자막 번인이 켜져 있습니다.
+	Send to Export Queue	내보내기 대기열로 보내기
+	Select a bin in the Project panel	프로젝트 패널에서 빈을 선택하세요
+	{added} added to the export queue	{added}개를 내보내기 대기열에 추가함
+	{added} added to the export queue, {skipped} skipped: {details}	{added}개를 내보내기 대기열에 추가함, {skipped}개 건너뜀: {details}
