@@ -506,6 +506,31 @@ pub fn number_drag<Num: egui::emath::Numeric>(value: &mut Num) -> egui::DragValu
     egui::DragValue::new(value).custom_parser(move |s| crate::calc::eval(s, current))
 }
 
+/// A number field whose drag is one edit: its response, and the value to commit (`Some` once, on
+/// release, or when one was typed). `current` is the value it shows when nothing is in progress.
+///
+/// `DragValue` changes the value only on a frame the pointer moved, and the caller passes the stored
+/// one again every frame, so a pointer resting before the release committed nothing (upstream
+/// 3851e9588). The value dragged to is kept under `key` until then. Escape puts `current` back (#580).
+pub fn committed_drag(
+    ui: &mut egui::Ui,
+    key: impl std::hash::Hash + std::fmt::Debug,
+    current: f32,
+    add: impl FnOnce(&mut egui::Ui, &mut f32) -> egui::Response,
+) -> (egui::Response, Option<f32>) {
+    let draft = egui::Id::new(("committed-drag", key));
+    let mut value = ui.data(|d| d.get_temp::<f32>(draft)).unwrap_or(current);
+    let resp = add(ui, &mut value);
+    if resp.dragged() {
+        ui.data_mut(|d| d.insert_temp(draft, value));
+        return (resp, None);
+    }
+    ui.data_mut(|d| d.remove::<f32>(draft));
+    let escaped = resp.drag_stopped() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let commit = (resp.drag_stopped() || resp.changed()) && !escaped && value != current;
+    (resp, commit.then_some(value))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

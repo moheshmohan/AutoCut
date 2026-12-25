@@ -204,7 +204,7 @@ fn captions(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     }
 
     // ---- style strip
-    let style_h = 30.0;
+    let style_h = style_strip_height(ui, rect.width() - 20.0);
     let style_rect = Rect::from_min_max(pos2(rect.min.x + 10.0, rect.max.y - style_h), pos2(rect.max.x - 10.0, rect.max.y - 2.0));
     style_strip(app, ui, style_rect, track_idx, &mut actions);
     // ---- animated caption styles: a live preview of each, the platform, word timing
@@ -753,78 +753,166 @@ fn filmcraft_speech_available(app: &FilmcraftApp) -> bool {
     app.session.transcriber.is_some() || filmcraft_engine::transcript::speech_available()
 }
 
+/// The height of one row of the caption style strip.
+const STYLE_ROW_H: f32 = 28.0;
+
+/// The groups of the caption style strip, which wrap whole: the font, the box and the outline,
+/// Align, Position. Their widths are measured as they are drawn; these serve the first frame.
+const STYLE_GROUPS: [f32; 4] = [320.0, 250.0, 110.0, 125.0];
+
+fn style_widths(ui: &egui::Ui) -> [f32; 4] {
+    ui.data(|d| d.get_temp(egui::Id::new("caption-style-widths"))).unwrap_or(STYLE_GROUPS)
+}
+
+/// The row each group of the strip goes in when it is `width` wide: as many in a row as fit
+/// (upstream #6267).
+fn style_rows(widths: [f32; 4], width: f32) -> [u8; 4] {
+    let (mut row, mut x) = (0u8, 0.0f32);
+    widths.map(|w| {
+        if x > 0.0 && x + w > width {
+            (row, x) = (row.saturating_add(1), 0.0);
+        }
+        x += w + 8.0;
+        row
+    })
+}
+
+/// The height the strip takes in a panel `width` wide.
+fn style_strip_height(ui: &egui::Ui, width: f32) -> f32 {
+    let rows = style_rows(style_widths(ui), width).last().map_or(1.0, |r| f32::from(*r) + 1.0);
+    rows * STYLE_ROW_H + 2.0
+}
+
 fn style_strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, r: Rect, track_idx: usize, actions: &mut Vec<(String, Value)>) {
     let Some(tr) = app.session.active_sequence().and_then(|q| q.caption_tracks.get(track_idx)).cloned() else { return };
-    let st = tr.style.clone();
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("caption-style"));
-    child.horizontal_centered(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        caption_style_actions_menu(app, ui, tr.id.0, actions);
-        let r = egui::ComboBox::from_id_salt(("caption-font", tr.id.0)).selected_text(&st.font).width(130.0).height(400.0).show_ui(ui, |ui| {
-            if !filmcraft_text::fonts::system_scanned() {
-                filmcraft_text::fonts::scan_system();
-            }
-            // names starting with '.' are macOS-private system faces (UI/fallback fonts, some without a space glyph)
-            for (f, _) in filmcraft_text::families().into_iter().filter(|(f, _)| !f.starts_with('.')) {
-                let resp = ui.selectable_label(f.eq_ignore_ascii_case(&st.font), &f);
-                // An edge row may be only partly visible; automation must click its visible portion.
-                let visible = resp.rect.intersect(ui.clip_rect());
-                if visible.is_positive() {
-                    app.auto.add(&format!("text.captions.style.font.option.{f}"), visible, &f);
-                }
-                if resp.clicked() {
-                    actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "font": f})));
-                }
+    let mut widths = style_widths(ui);
+    let rows = style_rows(widths, r.width());
+    for row in 0..=rows.last().copied().unwrap_or(0) {
+        let top = r.min.y + f32::from(row) * STYLE_ROW_H;
+        let line = Rect::from_min_max(pos2(r.min.x, top), pos2(r.max.x, top + STYLE_ROW_H));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(line).id_salt(("caption-style", row)));
+        child.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (group, width) in widths.iter_mut().enumerate().filter(|(g, _)| rows.get(*g) == Some(&row)) {
+                let drawn = ui.horizontal(|ui| match group {
+                    0 => style_font_group(app, ui, &tr, actions),
+                    1 => style_box_group(app, ui, &tr, actions),
+                    2 => style_align_group(app, ui, &tr, actions),
+                    _ => style_position_group(app, ui, &tr, actions),
+                });
+                *width = drawn.response.rect.width();
             }
         });
-        app.auto.add("text.captions.style.font", r.response.rect, "Caption font");
-        let mut size = st.size;
-        let resp = ui.add(crate::widgets::number_drag(&mut size).range(8.0..=200.0).speed(0.5).suffix(" px"));
-        app.auto.add("text.captions.style.size", resp.rect, "Caption size");
-        // a drag ended by Escape keeps the size it had (#580)
-        let escaped = resp.drag_stopped() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-        if !escaped && (resp.drag_stopped() || (resp.changed() && !resp.dragged())) {
-            actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "size": size})));
+    }
+    ui.data_mut(|d| d.insert_temp(egui::Id::new("caption-style-widths"), widths));
+    caption_style_preset_save_dialog(app, ui.ctx(), actions);
+}
+
+/// The Style menu, the font, its size and the text colour.
+fn style_font_group(app: &mut FilmcraftApp, ui: &mut egui::Ui, tr: &filmcraft_project::CaptionTrack, actions: &mut Vec<(String, Value)>) {
+    let st = &tr.style;
+    caption_style_actions_menu(app, ui, tr.id.0, actions);
+    let r = egui::ComboBox::from_id_salt(("caption-font", tr.id.0)).selected_text(&st.font).width(130.0).height(400.0).show_ui(ui, |ui| {
+        if !filmcraft_text::fonts::system_scanned() {
+            filmcraft_text::fonts::scan_system();
         }
-        let mut col = Color32::from_rgba_unmultiplied(st.color[0], st.color[1], st.color[2], st.color[3]);
-        let resp = egui::color_picker::color_edit_button_srgba(ui, &mut col, egui::color_picker::Alpha::Opaque);
-        app.auto.add("text.captions.style.color", resp.rect, "Text colour");
-        if resp.changed() {
-            let c = col.to_srgba_unmultiplied();
-            actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "color": c})));
-        }
-        let mut bg = st.background;
-        let resp = ui.checkbox(&mut bg, tl!("Box"));
-        app.auto.add("text.captions.style.background", resp.rect, "Background box");
-        if resp.changed() {
-            actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "background": bg})));
-        }
-        ui.label(egui::RichText::new(tl!("Align")).size(11.0).color(app.tokens.text_dim));
-        for (a, icon_txt, name, tip) in [
-            (CaptionAlign::Left, "L", "left", tl!("Align left")),
-            (CaptionAlign::Center, "C", "center", tl!("Align center")),
-            (CaptionAlign::Right, "R", "right", tl!("Align right")),
-        ] {
-            let resp = ui.selectable_label(st.align == a, icon_txt).on_hover_text(tip);
-            app.auto.add(&format!("text.captions.style.align.{name}"), resp.rect, name);
-            if resp.clicked() {
-                actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "align": name})));
+        // names starting with '.' are macOS-private system faces (UI/fallback fonts, some without a space glyph)
+        for (f, _) in filmcraft_text::families().into_iter().filter(|(f, _)| !f.starts_with('.')) {
+            let resp = ui.selectable_label(f.eq_ignore_ascii_case(&st.font), &f);
+            // An edge row may be only partly visible; automation must click its visible portion.
+            let visible = resp.rect.intersect(ui.clip_rect());
+            if visible.is_positive() {
+                app.auto.add(&format!("text.captions.style.font.option.{f}"), visible, &f);
             }
-        }
-        ui.label(egui::RichText::new(tl!("Position")).size(11.0).color(app.tokens.text_dim));
-        for (a, name, tip) in [
-            (CaptionAnchor::Top, "top", tl!("Position: top")),
-            (CaptionAnchor::Middle, "middle", tl!("Position: middle")),
-            (CaptionAnchor::Bottom, "bottom", tl!("Position: bottom")),
-        ] {
-            let resp = ui.selectable_label(st.anchor == a, name[..1].to_uppercase()).on_hover_text(tip);
-            app.auto.add(&format!("text.captions.style.anchor.{name}"), resp.rect, name);
             if resp.clicked() {
-                actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "anchor": name})));
+                actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "font": f})));
             }
         }
     });
-    caption_style_preset_save_dialog(app, child.ctx(), actions);
+    app.auto.add("text.captions.style.font", r.response.rect, "Caption font");
+    let (resp, size) = crate::widgets::committed_drag(ui, ("caption-size", tr.id.0), st.size, |ui, size| {
+        ui.add(crate::widgets::number_drag(size).range(8.0..=200.0).speed(0.5).suffix(" px"))
+    });
+    app.auto.add("text.captions.style.size", resp.rect, "Caption size");
+    if let Some(size) = size {
+        actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "size": size})));
+    }
+    let mut col = Color32::from_rgba_unmultiplied(st.color[0], st.color[1], st.color[2], st.color[3]);
+    let resp = egui::color_picker::color_edit_button_srgba(ui, &mut col, egui::color_picker::Alpha::Opaque);
+    app.auto.add("text.captions.style.color", resp.rect, "Text colour");
+    if resp.changed() {
+        let c = col.to_srgba_unmultiplied();
+        actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "color": c})));
+    }
+}
+
+/// The background box, and the outline with its width and colour (upstream #5542).
+fn style_box_group(app: &mut FilmcraftApp, ui: &mut egui::Ui, tr: &filmcraft_project::CaptionTrack, actions: &mut Vec<(String, Value)>) {
+    let st = &tr.style;
+    let mut bg = st.background;
+    let resp = ui.checkbox(&mut bg, tl!("Box"));
+    app.auto.add("text.captions.style.background", resp.rect, "Background box");
+    if resp.changed() {
+        actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "background": bg})));
+    }
+
+    // the width an outline switched on starts with
+    const DEFAULT_WIDTH: f32 = 2.0;
+    let mut on = st.outline > 0.0;
+    let width = if on { st.outline } else { DEFAULT_WIDTH };
+    let resp = ui.checkbox(&mut on, tl!("Outline"));
+    app.auto.add_response("text.captions.style.outline", &resp, "Outline");
+    if resp.changed() {
+        actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "outline": if on { width } else { 0.0 }})));
+    }
+    let (resp, picked) = crate::widgets::committed_drag(ui, ("caption-outline", tr.id.0), width, |ui, width| {
+        ui.add_enabled(on, crate::widgets::number_drag(width).range(0.1..=40.0).clamp_existing_to_range(false).speed(0.2).suffix(" px"))
+            .on_hover_text(tl!("Outline Width"))
+    });
+    app.auto.add_response("text.captions.style.outlineWidth", &resp, "Outline Width");
+    if let Some(width) = picked {
+        actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "outline": width})));
+    }
+    let [r, g, b, a] = st.outline_color;
+    let mut col = Color32::from_rgba_unmultiplied(r, g, b, a);
+    let resp = ui
+        .add_enabled_ui(on, |ui| egui::color_picker::color_edit_button_srgba(ui, &mut col, egui::color_picker::Alpha::OnlyBlend))
+        .inner
+        .on_hover_text(tl!("Outline Color"));
+    app.auto.add_response("text.captions.style.outlineColor", &resp, "Outline Color");
+    if resp.changed() {
+        actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "outlineColor": col.to_srgba_unmultiplied()})));
+    }
+}
+
+fn style_align_group(app: &mut FilmcraftApp, ui: &mut egui::Ui, tr: &filmcraft_project::CaptionTrack, actions: &mut Vec<(String, Value)>) {
+    ui.label(egui::RichText::new(tl!("Align")).size(11.0).color(app.tokens.text_dim));
+    for (a, icon_txt, name, tip) in [
+        (CaptionAlign::Left, "L", "left", tl!("Align left")),
+        (CaptionAlign::Center, "C", "center", tl!("Align center")),
+        (CaptionAlign::Right, "R", "right", tl!("Align right")),
+    ] {
+        let resp = ui.selectable_label(tr.style.align == a, icon_txt).on_hover_text(tip);
+        app.auto.add(&format!("text.captions.style.align.{name}"), resp.rect, name);
+        if resp.clicked() {
+            actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "align": name})));
+        }
+    }
+}
+
+fn style_position_group(app: &mut FilmcraftApp, ui: &mut egui::Ui, tr: &filmcraft_project::CaptionTrack, actions: &mut Vec<(String, Value)>) {
+    ui.label(egui::RichText::new(tl!("Position")).size(11.0).color(app.tokens.text_dim));
+    for (a, label, name, tip) in [
+        (CaptionAnchor::Top, "T", "top", tl!("Position: top")),
+        (CaptionAnchor::Middle, "M", "middle", tl!("Position: middle")),
+        (CaptionAnchor::Bottom, "B", "bottom", tl!("Position: bottom")),
+    ] {
+        let resp = ui.selectable_label(tr.style.anchor == a, label).on_hover_text(tip);
+        app.auto.add(&format!("text.captions.style.anchor.{name}"), resp.rect, name);
+        if resp.clicked() {
+            actions.push(("captions.setStyle".into(), json!({"track": tr.id.0, "anchor": name})));
+        }
+    }
 }
 
 fn caption_style_actions_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, track: u64, actions: &mut Vec<(String, Value)>) {
@@ -1065,6 +1153,17 @@ fn run(app: &mut FilmcraftApp, ui: &egui::Ui, actions: Vec<(String, Value)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The caption style strip wraps between its groups, never inside one.
+    #[test]
+    fn the_style_strip_wraps_whole_groups() {
+        let widths = [300.0, 200.0, 100.0, 120.0];
+        assert_eq!(style_rows(widths, 1000.0), [0, 0, 0, 0]);
+        assert_eq!(style_rows(widths, 640.0), [0, 0, 0, 1]);
+        assert_eq!(style_rows(widths, 400.0), [0, 1, 1, 2]);
+        assert_eq!(style_rows(widths, 50.0), [0, 1, 2, 3], "one a row at the least");
+        assert_eq!(style_rows([f32::NAN; 4], f32::NAN), [0; 4]);
+    }
 
     /// Latin labels keep the 7 px per character they were laid out with; Japanese labels are as
     /// wide as they are drawn, so they no longer run into the next tab.

@@ -182,3 +182,54 @@ fn caption_style_menu_copies_and_saves_reusable_styles() {
     let list = d.ok("engine.execute", json!({"command": "captions.stylePreset.list", "params": {}}));
     assert_eq!(list["presets"][0]["name"], json!("Broadcast Blue"));
 }
+
+/// The strip's outline controls set the active track's style only, a drag of its number fields
+/// commits the value where it ended even when the pointer rested first.
+#[test]
+fn caption_outline_controls_and_drags_that_rest() {
+    let mut d = Driver::demo();
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    let new = |d: &mut Driver| d.ok("engine.execute", json!({"command": "captions.newTrack", "params": {"format": "Subtitle"}}))["track"].as_u64().unwrap();
+    let (other, track) = (new(&mut d), new(&mut d));
+    d.ok("engine.execute", json!({"command": "captions.setStyle", "params": {"track": track, "outline": 0.0}}));
+    d.ok("engine.execute", json!({"command": "captions.add", "params": {"track": track, "text": "Hello", "seconds": 1.0}}));
+    d.ok("ui.click", json!({"id": "text.tab.Captions"}));
+    d.frames(4);
+    let untouched = d.style(other);
+    let element = |d: &mut Driver, id: &str| {
+        let v = d.ok("ui.elements", json!({"prefix": id}));
+        v.as_array().unwrap().iter().find(|e| e["id"] == id).unwrap_or_else(|| panic!("no {id}")).clone()
+    };
+    for key in ["outlineWidth", "outlineColor"] {
+        assert_eq!(element(&mut d, &format!("text.captions.style.{key}"))["enabled"], false, "{key}: no outline yet");
+    }
+    d.ok("ui.click", json!({"id": "text.captions.style.outline"}));
+    d.frames(3);
+    assert_eq!(d.style(track)["outline"], json!(2.0));
+
+    for (key, field) in [("outlineWidth", "outline"), ("size", "size")] {
+        let before = d.style(track)[field].as_f64().unwrap();
+        let r: Vec<f32> =
+            element(&mut d, &format!("text.captions.style.{key}"))["rect"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+        let from = egui::pos2(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        let to = from + egui::vec2(40.0, 0.0);
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        d.harness.input_mut().events.extend([egui::Event::PointerMoved(from), button(from, true)]);
+        d.frames(1);
+        for i in 1..=8 {
+            d.harness.input_mut().events.push(egui::Event::PointerMoved(from.lerp(to, i as f32 / 8.0)));
+            d.frames(1);
+        }
+        // the pointer rests, then lets go
+        d.frames(3);
+        d.harness.input_mut().events.push(button(to, false));
+        d.frames(3);
+        let after = d.style(track)[field].as_f64().unwrap();
+        assert!(after > before + 2.0, "{key}: {before} to {after}");
+    }
+    assert_eq!(d.style(other), untouched);
+
+    d.ok("ui.click", json!({"id": "text.captions.style.outline"}));
+    d.frames(3);
+    assert_eq!(d.style(track)["outline"], json!(0.0));
+}
