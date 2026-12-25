@@ -310,8 +310,10 @@ file ──► codecs (MP4/MOV, MKV, audio)        demux + decode, GOP-aware see
   is logged and counted. A run too long to replay is decoded again from its key frame within the same
   request (`VideoDecoder::must_restart`). A source
   already open keeps its decoder when the setting changes, until it is reopened. `perf.stats`
-  `decode.hardware` reports hardware vs software frames, sessions, declines and fallbacks, and the
-  registered `backend`.
+  `decode.hardware` reports hardware vs software frames, sessions, declines and fallbacks, the
+  registered `backend`, and in `reasons` why streams were decoded in software: the reason each
+  decoder gave when it turned a stream down or failed part-way, tallied by decoder, codec and
+  picture size (a bounded list; `reasonsOmitted` counts what did not fit).
   On Windows the decoder (`platform::media_foundation`) is a Direct3D-aware decoder MFT driven at
   the level of single access units (no Source Reader: the demuxer above already delivers the
   samples): the `avcC` / `hvcC` sample becomes Annex B, the MFT is given the process's Direct3D 11
