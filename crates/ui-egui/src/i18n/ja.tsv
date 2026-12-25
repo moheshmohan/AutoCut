@@ -5211,3 +5211,4 @@ speech	Language	言語
 	Select a bin in the Project panel	プロジェクトパネルでビンを選択してください
 	{added} added to the export queue	{added} 件を書き出しキューに追加しました
 	{added} added to the export queue, {skipped} skipped: {details}	{added} 件を書き出しキューに追加しました。{skipped} 件はスキップしました: {details}
+	Gradient Position	グラデーションの位置

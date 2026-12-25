@@ -4725,3 +4725,4 @@ speech	Language	언어
 	Select a bin in the Project panel	프로젝트 패널에서 빈을 선택하세요
 	{added} added to the export queue	{added}개를 내보내기 대기열에 추가함
 	{added} added to the export queue, {skipped} skipped: {details}	{added}개를 내보내기 대기열에 추가함, {skipped}개 건너뜀: {details}
+	Gradient Position	그레이디언트 위치

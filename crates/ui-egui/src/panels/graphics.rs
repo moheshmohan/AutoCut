@@ -1913,6 +1913,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 cx.color(&mut vui, "gradient_start");
                 cx.color(&mut vui, "gradient_end");
                 cx.number(ui, tl!("   Angle"), "gradient_angle", 0.5, (-3600.0, 3600.0), 0, " °");
+                cx.number(ui, tl!("Gradient Position"), "gradient_offset", 0.5, (-100.0, 100.0), 0, " %");
             }
             for (on, col, w, kind, label) in [
                 ("stroke", "stroke_color", "stroke_width", "stroke_type", tl!("Stroke")),

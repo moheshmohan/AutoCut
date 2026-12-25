@@ -4727,3 +4727,4 @@ speech	Language	Langue
 	Select a bin in the Project panel	Sélectionnez un chutier dans le panneau Projet
 	{added} added to the export queue	{added} ajoutés à la file d'attente d'exportation
 	{added} added to the export queue, {skipped} skipped: {details}	{added} ajoutés à la file d'attente d'exportation, {skipped} ignorés : {details}
+	Gradient Position	Position du dégradé

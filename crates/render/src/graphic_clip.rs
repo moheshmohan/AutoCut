@@ -217,6 +217,7 @@ pub(crate) fn over_linear_gradient(px: &mut [f32], msk: &Mask, grad: &LinearGrad
     let half = corners.iter().map(|(x, y)| ((x - cx) * ax + (y - cy) * ay).abs()).fold(1e-3_f32, f32::max);
     let w = msk.w;
     let (start, end) = (grad.start, grad.end);
+    let center = 1.0 - grad.offset / 50.0;
     px.par_chunks_mut(4 * w).enumerate().for_each(|(row, dest)| {
         let py = origin.1 as f32 + row as f32 + 0.5;
         let mrow = &msk.a[row * w..(row + 1) * w];
@@ -225,7 +226,7 @@ pub(crate) fn over_linear_gradient(px: &mut [f32], msk: &Mask, grad: &LinearGrad
                 continue;
             }
             let (lx, ly) = apply(inv, origin.0 as f32 + col as f32 + 0.5, py);
-            let t = (((((lx - cx) * ax + (ly - cy) * ay) / half) + 1.0) * 0.5).clamp(0.0, 1.0);
+            let t = (((((lx - cx) * ax + (ly - cy) * ay) / half) + center) * 0.5).clamp(0.0, 1.0);
             let c = premul_linear_lerp(start, end, t);
             let k = 1.0 - c[3] * cov;
             for i in 0..4 {
@@ -944,6 +945,28 @@ mod tests {
         assert!(top[3] > 0.9 && bot[3] > 0.9, "the rotated ramp is inside the shape: {top:?} {bot:?}");
         assert!(top[0] > top[2], "clockwise 90° carries the start colour to the top {top:?}");
         assert!(bot[2] > bot[0], "and the end colour to the bottom {bot:?}");
+    }
+
+    #[test]
+    fn gradient_position_slides_the_ramp_without_moving_the_shape() {
+        let mut shape = new_shape_layer(0, Vec2::new(100.0, 100.0), Vec2::new(80.0, 40.0), vec![]);
+        set(&mut shape, "fill_kind", ParamValue::Choice(1));
+        set(&mut shape, "gradient_start", ParamValue::Color([0.0, 0.0, 0.0, 1.0]));
+        set(&mut shape, "gradient_end", ParamValue::Color([1.0, 1.0, 1.0, 1.0]));
+        let render = |shape: &EffectInstance| {
+            let mut img = Image::new(200, 200);
+            render_graphic_layers(std::slice::from_ref(shape), Tick::ZERO, (200, 200), &Affine::IDENTITY, &mut img);
+            img
+        };
+        let default = render(&shape);
+        shape.params.remove("gradient_offset");
+        assert_eq!(render(&shape).px, default.px, "older projects keep their centred gradient");
+        shape.params.insert("gradient_offset".into(), filmcraft_project::Param::new(ParamValue::Float(25.0)));
+        let shifted = render(&shape);
+        assert!(shifted.get(100, 100)[0] < default.get(100, 100)[0]);
+        assert!((shifted.get(120, 100)[0] - default.get(100, 100)[0]).abs() < 0.01, "the middle of the ramp moves by a quarter of its span");
+        let alpha = |i: &Image| i.px.iter().skip(3).step_by(4).copied().collect::<Vec<f32>>();
+        assert_eq!(alpha(&shifted), alpha(&default), "the shape stays in place");
     }
 
     #[test]
