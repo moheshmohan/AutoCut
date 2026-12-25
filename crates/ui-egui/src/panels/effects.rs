@@ -39,9 +39,12 @@ fn english_label(d: &filmcraft_project::EffectDef) -> Cow<'static, str> {
 }
 
 /// Whether the search `filter` finds `d`: by its name or its whole label, in English or the
-/// interface's language.
+/// interface's language, or by another name of it (`"Color Mixer"` finds Channel Mix).
 fn matches_effect(d: &filmcraft_project::EffectDef, filter: &str) -> bool {
-    crate::i18n::matches_query(d.name, filter) || crate::i18n::matches_query(&english_label(d), filter) || crate::i18n::matches_query(&effect_label(d), filter)
+    crate::i18n::matches_query(d.name, filter)
+        || crate::i18n::matches_query(&english_label(d), filter)
+        || crate::i18n::matches_query(&effect_label(d), filter)
+        || filmcraft_project::search_aliases(d).iter().any(|name| crate::i18n::matches_query(name, filter))
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
@@ -369,5 +372,15 @@ mod tests {
             }
         }
         i18n::set_current(before);
+    }
+
+    /// The reference's current names find the closest effect, and only that one.
+    #[test]
+    fn effects_are_found_by_their_other_names() {
+        let found = |query: &str| -> Vec<&str> { filmcraft_project::effect_defs().iter().filter(|d| matches_effect(d, query)).map(|d| d.id).collect() };
+        assert_eq!(found("color mixer"), ["channel_mix"]);
+        assert_eq!(found("motion tile"), ["clone"]);
+        assert!(found("channel mixer").contains(&"channel_mixer_a") && !found("channel mixer").contains(&"channel_mix"));
+        assert!(found("channel mix").contains(&"channel_mix") && found("clone").contains(&"clone"));
     }
 }

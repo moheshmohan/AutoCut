@@ -135,3 +135,40 @@ fn transcript_tab_selects_and_extracts_words() {
     assert_eq!(left, ["Hello", "there", "friend."]);
     assert_eq!(d.ids("text.transcript.word.").len(), 3);
 }
+
+/// The toolbar's Remove Pauses does what the command does, and all five buttons stay in reach in a
+/// narrow panel.
+#[test]
+fn transcript_toolbar_removes_pauses() {
+    let mut d = Driver::demo();
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.frames(2);
+    d.ok("ui.click", json!({"id": "text.tab.Transcript"}));
+    d.frames(3);
+    let item = demo_session().active_sequence().unwrap().audio_tracks[0].items[0].clone();
+    let tk = |s: f64| item.source_in.0 + (s * filmcraft_time::TICKS_PER_SECOND as f64) as i64;
+    let words = json!([
+        {"text": "Hello", "start": tk(0.5), "end": tk(0.9)},
+        {"text": "there.", "start": tk(3.0), "end": tk(3.4)}
+    ]);
+    d.ok("engine.execute", json!({"command": "transcript.set", "params": {"item": item.item.0, "transcript": {"language": "en", "words": words}}}));
+    d.frames(3);
+    let gap = |d: &mut Driver| {
+        let r = d.ok("engine.execute", json!({"command": "transcript.inspect", "params": {}}));
+        let w = r["words"].as_array().unwrap();
+        w[1]["start"].as_f64().unwrap() - w[0]["end"].as_f64().unwrap()
+    };
+    let before = gap(&mut d);
+    assert!(before > 2.0, "the fixture starts with a long gap: {before}");
+
+    d.harness.set_size(egui::vec2(737.0, 980.0));
+    d.frames(3);
+    for id in ["extract", "lift", "removeFillers", "removePauses", "createCaptions"] {
+        let id = format!("text.transcript.{id}");
+        assert!(d.ids(&id).contains(&id), "{id} in a narrow panel");
+    }
+    d.ok("ui.click", json!({"id": "text.transcript.removePauses"}));
+    d.frames(3);
+    let after = gap(&mut d);
+    assert!(after < before / 2.0, "the pause was removed: {before} -> {after}");
+}

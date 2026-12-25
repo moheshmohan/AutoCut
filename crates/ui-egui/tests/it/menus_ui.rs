@@ -164,6 +164,17 @@ fn import_image_sequence_from_the_file_menu_and_media_browser() {
     let r = d.ok("ui.menu.invoke", json!({"id": "file.importImageSequence"}));
     let id = ItemId(r["items"][0].as_u64().expect("imported through the dialog"));
     assert_eq!(d.app().session.project.root.parent_of(id).map(|b| b.0), Some(bin), "the sequence is in the shown bin: {r}");
+    // the Project panel's own menu (a right click on its empty area) has it too
+    d.ok("ui.panel.show", json!({"panel": "Project"}));
+    d.frames(3);
+    let before = d.app().session.project.items.len();
+    d.ok("ui.click", json!({"id": "project.empty", "fy": 0.95, "button": "right"}));
+    d.frames(2);
+    let first = paths[0].clone();
+    d.app().hooks.pick_files = Some(Box::new(move |_| vec![first.clone()]));
+    d.click("project.backgroundMenu.importImageSequence");
+    d.frames(3);
+    assert_eq!(d.app().session.project.items.len(), before + 1, "status: {}", d.app().ui.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

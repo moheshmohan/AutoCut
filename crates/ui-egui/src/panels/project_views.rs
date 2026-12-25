@@ -693,14 +693,17 @@ fn marquee(app: &mut FilmcraftApp, ui: &egui::Ui, v: &View, bg: &egui::Response,
 }
 
 fn background_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, v: &View, bin: Option<u64>, actions: &mut Actions) {
-    for (label, cmd) in [
-        (tl!("New Bin"), "file.newBin"),
-        (tl!("New Search Bin"), "file.newSearchBin"),
-        (tl!("Find…"), "edit.find"),
-        (tl!("Automate to Sequence…"), "clip.automateToSequence"),
-        (tl!("Import…"), "file.import"),
+    for (id, label, cmd) in [
+        ("newBin", tl!("New Bin"), "file.newBin"),
+        ("newSearchBin", tl!("New Search Bin"), "file.newSearchBin"),
+        ("find", tl!("Find…"), "edit.find"),
+        ("automateToSequence", tl!("Automate to Sequence…"), "clip.automateToSequence"),
+        ("import", tl!("Import…"), "file.import"),
+        ("importImageSequence", tl!("Import Image Sequence…"), "file.importImageSequence"),
     ] {
-        if ui.button(label).clicked() {
+        let b = ui.button(label);
+        app.auto.add(&format!("{}.backgroundMenu.{id}", v.prefix), b.rect, label);
+        if b.clicked() {
             let p = if cmd == "file.newBin" { json!({"parent": bin, "panel": v.prefix}) } else { json!({}) };
             actions.push((cmd.into(), p));
             ui.close();

@@ -1082,6 +1082,17 @@ pub fn find_effect_by_name(name: &str) -> Option<&'static EffectDef> {
     effect_defs().iter().find(|e| e.id == n || e.name.to_ascii_lowercase() == n)
 }
 
+/// Other names a user may type into the Effects panel's search for an effect: what the reference
+/// calls it now (`"Color Mixer"` → Channel Mix, `"Motion Tile"` → Clone). Search terms only: never
+/// display labels, never written to a project or an interchange file.
+pub fn search_aliases(def: &EffectDef) -> &'static [&'static str] {
+    match def.id {
+        "channel_mix" => &["Color Mixer"],
+        "clone" => &["Motion Tile"],
+        _ => &[],
+    }
+}
+
 /// Intrinsic video effects every video track item carries (Motion, Opacity, Time Remapping).
 pub fn intrinsic_video() -> Vec<EffectInstance> {
     ["motion", "opacity", "time_remap"].iter().filter_map(|id| find_effect(id)).map(EffectDef::instance).collect()
@@ -1118,6 +1129,21 @@ mod tests {
             assert!(sparse.params.remove(id).is_some(), "{effect}.{id}");
             assert_ne!(fresh.f64_at(id, t), old, "{effect}.{id}: a new instance starts elsewhere");
             assert_eq!(sparse.f64_at(id, t), old, "{effect}.{id}: a missing field keeps the earlier value");
+        }
+    }
+
+    /// The reference's current names are search terms only: ids, labels and what files carry stay,
+    /// and none of them is another effect's name.
+    #[test]
+    fn search_aliases_name_one_effect_each() {
+        for (id, name, alias) in [("channel_mix", "Channel Mix", "Color Mixer"), ("clone", "Clone", "Motion Tile")] {
+            let d = find_effect(id).unwrap();
+            assert_eq!((d.name, search_aliases(d)), (name, [alias].as_slice()));
+            assert!(find_effect_by_name(alias).is_none(), "a file never means {name} by `{alias}`");
+        }
+        let mut seen = std::collections::HashSet::new();
+        for alias in effect_defs().iter().flat_map(search_aliases) {
+            assert!(seen.insert(alias.to_ascii_lowercase()), "`{alias}` names two effects");
         }
     }
 

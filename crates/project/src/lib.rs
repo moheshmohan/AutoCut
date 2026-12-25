@@ -59,7 +59,7 @@ pub use caption::{
     AnimatedCaptions, Caption, CaptionAlign, CaptionAnchor, CaptionFormat, CaptionPreset, CaptionStyle, CaptionTrack, CaptionWord, TimedWord, WordEmoji,
     decode_entities, entity_at, plain_text,
 };
-pub use effect::{EffectDef, EffectInstance, EffectKind, ParamDef, ParamKind, effect_defs, find_effect};
+pub use effect::{EffectDef, EffectInstance, EffectKind, ParamDef, ParamKind, effect_defs, find_effect, search_aliases};
 pub use essential::{AudioType, EssentialSound};
 pub use find::{FindOp, FindQuery, FindRow, SearchBin};
 pub use graphic_design::{CharStyle, GraphicMeta, LayerExtra, Pin, PinTarget, Roll, RollMode, SourceGraphic, StyleRun};
