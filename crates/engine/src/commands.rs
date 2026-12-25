@@ -3773,10 +3773,11 @@ fn build() -> Vec<CommandSpec> {
             "Set Effect Parameter",
             [],
             None,
-            r##"{"clip":id,"effect":"motion"|index,"param":str,"mask":n?,"value":num|[x,y]|"#rrggbb"|bool|path|"option name" (a choice takes its zero-based index or its option name and returns the index, e.g. point_count "3" returns 2),"time":ticks? (where the keyframe goes when the parameter is animated, kept there even outside the clip; default: the playhead, pinned to the clip; a parameter that is not animated gets a new static value whatever the time),"keyframe":bool? (true: write a keyframe at `time` and animate the parameter),"merge":bool|key?,"begin":bool?}"##,
+            r##"{"clip":id,"effect":"motion"|index,"param":str,"mask":n?,"value":num|[x,y]|"#rrggbb"|bool|path|"option name" (a choice takes its zero-based index or its option name and returns the index, e.g. point_count "3" returns 2),"time":ticks? (where the keyframe goes when the parameter is animated, kept there even outside the clip; default: the playhead, pinned to the clip; a parameter that is not animated gets a new static value whatever the time),"keyframe":bool? (true: write a keyframe at `time` and animate the parameter),"interpolation":"linear|bezier|autoBezier|continuousBezier|hold|easeIn|easeOut|spring|steps|steps(n)|wiggle"? (of a new keyframe),"merge":bool|key?,"begin":bool?}"##,
             has_seq,
             |s, p| {
                 let c = clip_p(p, "clip").ok_or_else(|| bad("effects.setParam", "need `clip`"))?;
+                let mode = new_key_mode("effects.setParam", p)?;
                 let pid = str_p(p, "param").ok_or_else(|| bad("effects.setParam", "need `param`"))?.to_string();
                 let val = p.get("value").cloned().ok_or_else(|| bad("effects.setParam", "need `value`"))?;
                 let eff = p.get("effect").cloned().unwrap_or(json!("motion"));
@@ -3845,15 +3846,17 @@ fn build() -> Vec<CommandSpec> {
                         {
                             return Err(bad("effects.setParam", format!("`{pid}` must be between {min} and {max}, got {x}")));
                         }
-                        let keyframes = if keyframe {
+                        let before = prm.keyframes.len();
+                        if keyframe {
                             // the stopwatch and the value in one step
                             prm.put_keyframe(mt, v.clone());
-                            prm.keyframes.len()
                         } else {
                             prm.set_at(mt, v.clone());
-                            prm.keyframes.len()
-                        };
-                        (keyframes, v)
+                        }
+                        if prm.keyframes.len() > before {
+                            set_mode(prm.keyframes.iter_mut().find(|k| k.time == mt), mode);
+                        }
+                        (prm.keyframes.len(), v)
                     };
                     let accepted_value = param_value_to_json(&v);
 
@@ -3879,47 +3882,57 @@ fn build() -> Vec<CommandSpec> {
                 Ok(json!({"keyframes": keyframes, "param": pid, "value": value}))
             }
         ),
-        cmd!("effects.toggleAnimation", "Toggle Animation", [], None, r#"{"clip":id,"effect":str|index,"param":str,"mask":n?}"#, has_seq, |s, p| {
-            let c = clip_p(p, "clip").ok_or_else(|| bad("effects.toggleAnimation", "need `clip`"))?;
-            let pid = str_p(p, "param").ok_or_else(|| bad("effects.toggleAnimation", "need `param`"))?.to_string();
-            let eff = p.get("effect").cloned().unwrap_or(json!("motion"));
-            let ph = s.playhead();
-            s.edit_sequence("Toggle Animation", |q, _, _| {
-                let (_, it) = q.find_item_mut(c).ok_or(filmcraft_edit::EditError::NoItem(c))?;
-                let mt = it.source_time_at(ph.clamp(it.start, (it.end() - Tick(1)).max(it.start)));
-                let e = match &eff {
-                    Value::Number(n) => it.effects.get_mut(n.as_u64().unwrap_or(0) as usize),
-                    Value::String(sid) => it.effects.iter_mut().find(|e| &e.effect == sid),
-                    _ => None,
-                }
-                .ok_or_else(|| bad("effects.toggleAnimation", "no such effect"))?;
-                if !e.param_applies(&pid) {
-                    return Err(bad(
-                        "effects.toggleAnimation",
-                        format!("`{pid}` applies to new Lens Distortion instances only; this one was saved before it existed and ignores it"),
-                    ));
-                }
-                // a parameter an older instance lacks (added to the effect later, or whose default
-                // changed) starts from the value it renders with (`missing_value`), without touching
-                // an existing one
-                if p.get("mask").is_none_or(Value::is_null)
-                    && !e.params.contains_key(&pid)
-                    && let Some(v) = e.def().and_then(|d| d.param(&pid)).map(|d| e.missing_value(d).clone())
-                {
-                    e.params.insert(pid.clone(), filmcraft_project::Param::new(v));
-                }
-                // a parameter without a stopwatch (a switch, a choice) gets no keys; turning animation
-                // off still clears the keys an older file may hold
-                let fixed = p.get("mask").is_none_or(Value::is_null) && e.def().and_then(|d| d.param(&pid)).is_some_and(|d| !d.animatable);
-                let prm = crate::masks::target_param(e, p, &pid).ok_or_else(|| bad("effects.toggleAnimation", "no such param"))?;
-                if fixed && !prm.is_animated() {
-                    return Err(bad("effects.toggleAnimation", format!("`{pid}` cannot be animated")));
-                }
-                prm.toggle_animation(mt);
-                Ok(())
-            })?;
-            Ok(Value::Null)
-        }),
+        cmd!(
+            "effects.toggleAnimation",
+            "Toggle Animation",
+            [],
+            None,
+            r#"{"clip":id,"effect":str|index,"param":str,"mask":n?,"interpolation":"linear|bezier|autoBezier|continuousBezier|hold|easeIn|easeOut|spring|steps|steps(n)|wiggle"? (of the first keyframe)}"#,
+            has_seq,
+            |s, p| {
+                let c = clip_p(p, "clip").ok_or_else(|| bad("effects.toggleAnimation", "need `clip`"))?;
+                let mode = new_key_mode("effects.toggleAnimation", p)?;
+                let pid = str_p(p, "param").ok_or_else(|| bad("effects.toggleAnimation", "need `param`"))?.to_string();
+                let eff = p.get("effect").cloned().unwrap_or(json!("motion"));
+                let ph = s.playhead();
+                s.edit_sequence("Toggle Animation", |q, _, _| {
+                    let (_, it) = q.find_item_mut(c).ok_or(filmcraft_edit::EditError::NoItem(c))?;
+                    let mt = it.source_time_at(ph.clamp(it.start, (it.end() - Tick(1)).max(it.start)));
+                    let e = match &eff {
+                        Value::Number(n) => it.effects.get_mut(n.as_u64().unwrap_or(0) as usize),
+                        Value::String(sid) => it.effects.iter_mut().find(|e| &e.effect == sid),
+                        _ => None,
+                    }
+                    .ok_or_else(|| bad("effects.toggleAnimation", "no such effect"))?;
+                    if !e.param_applies(&pid) {
+                        return Err(bad(
+                            "effects.toggleAnimation",
+                            format!("`{pid}` applies to new Lens Distortion instances only; this one was saved before it existed and ignores it"),
+                        ));
+                    }
+                    // a parameter an older instance lacks (added to the effect later, or whose default
+                    // changed) starts from the value it renders with (`missing_value`), without touching
+                    // an existing one
+                    if p.get("mask").is_none_or(Value::is_null)
+                        && !e.params.contains_key(&pid)
+                        && let Some(v) = e.def().and_then(|d| d.param(&pid)).map(|d| e.missing_value(d).clone())
+                    {
+                        e.params.insert(pid.clone(), filmcraft_project::Param::new(v));
+                    }
+                    // a parameter without a stopwatch (a switch, a choice) gets no keys; turning animation
+                    // off still clears the keys an older file may hold
+                    let fixed = p.get("mask").is_none_or(Value::is_null) && e.def().and_then(|d| d.param(&pid)).is_some_and(|d| !d.animatable);
+                    let prm = crate::masks::target_param(e, p, &pid).ok_or_else(|| bad("effects.toggleAnimation", "no such param"))?;
+                    if fixed && !prm.is_animated() {
+                        return Err(bad("effects.toggleAnimation", format!("`{pid}` cannot be animated")));
+                    }
+                    prm.toggle_animation(mt);
+                    set_mode(prm.keyframes.first_mut(), mode);
+                    Ok(())
+                })?;
+                Ok(Value::Null)
+            }
+        ),
         cmd!("effects.toggleEnabled", "Toggle Effect", [], None, r#"{"clip":id,"index":n}"#, has_seq, |s, p| {
             let c = clip_p(p, "clip").ok_or_else(|| bad("effects.toggleEnabled", "need `clip`"))?;
             let idx = u64_p(p, "index").unwrap_or(0) as usize;
@@ -3976,7 +3989,7 @@ fn build() -> Vec<CommandSpec> {
             "Add/Remove Keyframe",
             [],
             None,
-            r#"{"clip":id,"effect":str|index,"param":str,"mask":n?,"time":ticks?}"#,
+            r#"{"clip":id,"effect":str|index,"param":str,"mask":n?,"time":ticks?,"value":…?,"interpolation":"linear|bezier|autoBezier|continuousBezier|hold|easeIn|easeOut|spring|steps|steps(n)|wiggle"? (of a new keyframe)}"#,
             has_seq,
             |s, p| { keyframe_op(s, p, "add") }
         ),
@@ -4420,6 +4433,24 @@ fn reset_params(e: &mut filmcraft_project::EffectInstance, only: Option<&str>, f
     any
 }
 
+/// An interpolation mode, with the count of a `steps(n)`.
+type KeyMode = (filmcraft_project::Interpolation, Option<u32>);
+
+/// The mode `interpolation` (or `interp`) names, if the command was given one.
+fn new_key_mode(cmd: &str, p: &Value) -> Result<Option<KeyMode>> {
+    str_p(p, "interpolation").or_else(|| str_p(p, "interp")).map(|n| crate::keyframe_ease::mode_p(cmd, n)).transpose()
+}
+
+/// Give `key` the mode the command was given; without one it keeps its own.
+fn set_mode(key: Option<&mut filmcraft_project::Keyframe>, mode: Option<KeyMode>) {
+    if let (Some(k), Some((kind, steps))) = (key, mode) {
+        k.interp = kind;
+        if steps.is_some() {
+            k.segment_mut().steps = steps;
+        }
+    }
+}
+
 /// `effects.addKeyframe` / `deleteKeyframe` / `moveKeyframe` / `setKeyframe` / `setKeyframeInterpolation`.
 /// An explicit `time` keeps its place, outside the clip too (#1055, as in `effects.setParam`); only
 /// the playhead fallback is pinned to the clip's last tick. `add` replies `{added, mediaTime}`:
@@ -4433,11 +4464,14 @@ fn keyframe_op(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     let playhead = s.playhead();
     let mtime = p.get("mediaTime").and_then(Value::as_i64).map(Tick);
     let to = p.get("to").and_then(Value::as_i64).map(Tick);
-    let interp = str_p(p, "interpolation").map(str::to_string);
     // the segment's spring, steps, wiggle, curve and perceptual option (validated before the edit)
-    let ease_cmd = if op == "set" { "effects.setKeyframe" } else { "effects.setInterpolation" };
+    let ease_cmd = match op {
+        "add" => "effects.addKeyframe",
+        "set" => "effects.setKeyframe",
+        _ => "effects.setInterpolation",
+    };
     let ease_edit = if matches!(op, "set" | "interp") { crate::keyframe_ease::edit_p(ease_cmd, p)? } else { Default::default() };
-    let mode = interp.as_deref().map(|n| crate::keyframe_ease::mode_p(ease_cmd, n)).transpose()?;
+    let mode = new_key_mode(ease_cmd, p)?;
     let label = match op {
         "add" => "Add Keyframe",
         "delete" => "Delete Keyframe",
@@ -4492,6 +4526,7 @@ fn keyframe_op(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                         }
                         k.value = value;
                     }
+                    set_mode(prm.keyframes.iter_mut().find(|k| k.time == mt_now), mode);
                 }
                 reply = json!({"added": added, "mediaTime": mt_now.0});
             }
@@ -4531,17 +4566,11 @@ fn keyframe_op(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
             _ => {
                 let at = mtime.unwrap_or(mt_now);
                 let k = prm.keyframes.iter_mut().find(|k| k.time == at).ok_or_else(|| bad("keyframe", "no keyframe at that time"))?;
-                match mode {
-                    Some((kind, steps)) => {
-                        k.interp = kind;
-                        if steps.is_some() {
-                            k.segment_mut().steps = steps;
-                        }
-                    }
-                    // no name: only the numbers change, or (as always) Linear
-                    None if ease_edit.is_empty() => k.interp = filmcraft_project::Interpolation::Linear,
-                    None => {}
+                // no name: only the numbers change, or (as always) Linear
+                if mode.is_none() && ease_edit.is_empty() {
+                    k.interp = filmcraft_project::Interpolation::Linear;
                 }
+                set_mode(Some(k), mode);
                 ease_edit.apply(k);
                 reply = crate::keyframe_ease::segment_json(k);
             }

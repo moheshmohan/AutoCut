@@ -60,6 +60,13 @@ is, to find it again. An explicit `time` keeps its place, outside the clip too, 
 only the playhead (when no `time` is given) is held to the clip's last tick. `effects.deleteKeyframe`
 returns `{"removed": true}` or `{"removed": false}` (no keyframe sat exactly at `mediaTime`).
 
+`interpolation` says how a new keyframe leaves for the next one: when `effects.addKeyframe` adds a key,
+`effects.setParam` writes a new one, or `effects.toggleAnimation` makes the first. It takes the names
+`effects.setInterpolation` takes (`linear`, `bezier`, `autoBezier`, `continuousBezier`, `hold`, `easeIn`,
+`easeOut`, `spring`, `steps`, `steps(n)`, `wiggle`, in any case; an unknown name is linear). Without it a
+key `effects.setParam` adds between others follows the one before it, and any other new key is linear. An
+existing key keeps its interpolation: `effects.setInterpolation` changes that.
+
 ### From an installed release
 
 The release packages ship `filmcraft-cli` alongside the desktop app, so no build is needed:

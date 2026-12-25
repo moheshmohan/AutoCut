@@ -325,6 +325,62 @@ fn effects_and_keyframes() {
     assert!(it.effect("motion").unwrap().params["scale"].is_animated());
 }
 
+fn motion_scale_keys(s: &Session, clip: u64) -> &[filmcraft_project::Keyframe] {
+    let it = s.active_sequence().unwrap().find_item(filmcraft_project::ClipId(clip)).unwrap().1;
+    &it.effect("motion").unwrap().params["scale"].keyframes
+}
+
+/// `interpolation` is for the keyframe a command makes: an existing one keeps its own.
+#[test]
+fn new_keyframes_take_an_interpolation() {
+    use filmcraft_project::{Interpolation, ParamValue};
+    let mut s = demo();
+    let c = clip_ids(&s, 0)[0];
+    let at = |sec: f64| Tick::from_seconds_f64(sec).0;
+
+    // the diamond, still a toggle
+    let first = json!({"clip": c, "param": "scale", "time": 0, "value": 75.0, "interpolation": "hold"});
+    assert_eq!(s.execute("effects.addKeyframe", first.clone()).unwrap()["added"], json!(true));
+    s.execute("effects.addKeyframe", json!({"clip": c, "param": "scale", "time": at(1.0)})).unwrap();
+    let keys = motion_scale_keys(&s, c);
+    assert_eq!((keys[0].interp, &keys[0].value), (Interpolation::Hold, &ParamValue::Float(75.0)));
+    assert_eq!(keys[1].interp, Interpolation::Linear, "without a name it is linear");
+    assert_eq!(s.execute("effects.addKeyframe", first).unwrap()["added"], json!(false));
+    s.execute("effects.toggleAnimation", json!({"clip": c, "param": "scale"})).unwrap();
+    assert!(motion_scale_keys(&s, c).is_empty());
+
+    // a value: a static one makes no key; a key that is there keeps its mode
+    let r = s.execute("effects.setParam", json!({"clip": c, "param": "scale", "value": 80.0, "interpolation": "bezier"})).unwrap();
+    assert_eq!(r["keyframes"], json!(0));
+    for (value, t, keyframe, mode) in [
+        (80.0, 0, true, Some("hold")),
+        (25.0, at(1.0), false, Some("easeOut")),
+        (35.0, at(2.0), false, None),
+        (45.0, at(3.0), true, None),
+        (55.0, at(4.0), true, Some("steps(4)")),
+        (60.0, 0, true, Some("linear")),
+        (50.0, at(1.0), false, Some("linear")),
+    ] {
+        let mut p = json!({"clip": c, "param": "scale", "value": value, "time": t});
+        if keyframe {
+            p["keyframe"] = json!(true);
+        }
+        if let Some(m) = mode {
+            p["interpolation"] = json!(m);
+        }
+        s.execute("effects.setParam", p).unwrap();
+    }
+    let keys = motion_scale_keys(&s, c);
+    let modes: Vec<_> = keys.iter().map(|k| k.interp).collect();
+    assert_eq!(modes, [Interpolation::Hold, Interpolation::EaseOut, Interpolation::EaseOut, Interpolation::Linear, Interpolation::Steps]);
+    assert_eq!((&keys[0].value, &keys[1].value), (&ParamValue::Float(60.0), &ParamValue::Float(50.0)));
+    s.execute("effects.toggleAnimation", json!({"clip": c, "param": "scale"})).unwrap();
+
+    // the stopwatch's first key
+    s.execute("effects.toggleAnimation", json!({"clip": c, "param": "scale", "interpolation": "AutoBezier"})).unwrap();
+    assert_eq!(motion_scale_keys(&s, c)[0].interp, Interpolation::AutoBezier);
+}
+
 /// `effects.addKeyframe` is the keyframe diamond of Effect Controls and Properties: it adds a
 /// keyframe at the playhead or removes the one there, and the value then follows the keyframes
 /// that are left (Premiere's Add/Remove Keyframe), unlike the stopwatch, which drops them all.
