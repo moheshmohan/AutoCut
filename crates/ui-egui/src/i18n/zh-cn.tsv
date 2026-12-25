@@ -4859,3 +4859,9 @@ speech	Language	语言
 	{name} was imported with these changes:	{name} 导入时有以下更改：
 	Not every caption fits this format	部分字幕无法完整存入此格式
 	{name} was exported with these changes:	{name} 导出时有以下更改：
+	Edit Metadata	编辑元数据
+	Edit Metadata…	编辑元数据…
+	Editing {n} clip(s). A field left empty stays as it is.	正在编辑 {n} 个剪辑。留空的字段保持不变。
+	{name} (mixed)	{name}（多个值）
+	Clear {name}	清除{name}
+	The project changed. Open Edit Metadata again to see the clips as they are now.	项目已更改。请重新打开“编辑元数据”以查看剪辑的当前状态。

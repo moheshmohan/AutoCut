@@ -4709,3 +4709,9 @@ speech	Language	Bahasa
 	{name} was imported with these changes:	{name} diimpor dengan perubahan berikut:
 	Not every caption fits this format	Tidak semua takarir muat dalam format ini
 	{name} was exported with these changes:	{name} diekspor dengan perubahan berikut:
+	Edit Metadata	Edit Metadata
+	Edit Metadata…	Edit Metadata…
+	Editing {n} clip(s). A field left empty stays as it is.	Mengedit {n} klip. Bidang yang dibiarkan kosong tidak berubah.
+	{name} (mixed)	{name} (campuran)
+	Clear {name}	Hapus {name}
+	The project changed. Open Edit Metadata again to see the clips as they are now.	Proyek telah berubah. Buka lagi Edit Metadata untuk melihat klip dalam keadaan sekarang.

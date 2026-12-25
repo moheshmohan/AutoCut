@@ -4737,3 +4737,9 @@ speech	Language	Idioma
 	{name} was imported with these changes:	{name} foi importado com estas alterações:
 	Not every caption fits this format	Nem todas as legendas cabem neste formato
 	{name} was exported with these changes:	{name} foi exportado com estas alterações:
+	Edit Metadata	Editar metadados
+	Edit Metadata…	Editar metadados…
+	Editing {n} clip(s). A field left empty stays as it is.	Editando {n} clipe(s). Um campo vazio fica como está.
+	{name} (mixed)	{name} (misto)
+	Clear {name}	Limpar {name}
+	The project changed. Open Edit Metadata again to see the clips as they are now.	O projeto mudou. Abra Editar metadados novamente para ver os clipes como estão agora.

@@ -1283,3 +1283,61 @@ fn choosing_a_project_in_the_import_dialog_adds_its_sequence_to_the_current_bin(
     assert_eq!(app.session.project.name, name);
     assert!(app.session.path.is_none());
 }
+
+/// Edit Metadata… on several selected clips: a mixed field says so and stays as each clip has it
+/// unless it is typed in or cleared, Cancel changes nothing, and a dialog that opened before another
+/// edit does not overwrite it.
+#[test]
+fn edit_metadata_sets_the_log_fields_of_every_selected_clip() {
+    let mut d = project_driver();
+    let (bin, items) = d.footage();
+    let (a, b) = (items[0], items[1]);
+    double_click_bin(&mut d, bin, false);
+    for (id, take) in [(a, "1"), (b, "2")] {
+        d.exec("metadata.set", json!({"item": id, "fields": {"Take": take, "Scene": "old"}}));
+    }
+    d.exec("project.select", json!({"items": [a, b]}));
+    d.frames(3);
+    let log = |d: &mut Driver, id: u64, key: &str| d.app().session.project.item(ItemId(id)).unwrap().metadata.get(key).cloned();
+    let open = |d: &mut Driver| {
+        d.exec("project.select", json!({"items": [a, b]}));
+        d.ok("ui.menu.invoke", json!({"id": "clip.editMetadata"}));
+        d.frames(3);
+    };
+
+    d.ok("ui.click", json!({"id": format!("project.item.{b}"), "button": "right"}));
+    d.frames(3);
+    d.ok("ui.click", json!({"id": "project.itemMenu.editMetadata"}));
+    d.frames(3);
+    let shown = d.ok("ui.elements", json!({"prefix": "editMetadata."}));
+    let label = |id: &str| shown.as_array().unwrap().iter().find(|e| e["id"] == id).unwrap_or_else(|| panic!("no {id}: {shown}"))["label"].clone();
+    assert_eq!((label("editMetadata.Take"), label("editMetadata.Scene")), (json!("Take (mixed)"), json!("Scene")));
+    d.ok("ui.click", json!({"id": "editMetadata.Scene"}));
+    d.ok("ui.type", json!({"text": "42A"}));
+    d.frames(2);
+    d.ok("ui.click", json!({"id": "editMetadata.ok"}));
+    d.frames(2);
+    for (id, take) in [(a, "1"), (b, "2")] {
+        assert_eq!((log(&mut d, id, "Scene").as_deref(), log(&mut d, id, "Take").as_deref()), (Some("42A"), Some(take)));
+    }
+    d.exec("edit.undo", json!({}));
+    assert_eq!((log(&mut d, a, "Scene").as_deref(), log(&mut d, b, "Scene").as_deref()), (Some("old"), Some("old")), "one undo step");
+
+    for cancel in [true, false] {
+        open(&mut d);
+        d.ok("ui.click", json!({"id": "editMetadata.clearTake"}));
+        d.frames(2);
+        d.ok("ui.click", json!({"id": if cancel { "editMetadata.cancel" } else { "editMetadata.ok" }}));
+        d.frames(2);
+        assert_eq!((log(&mut d, a, "Take").is_some(), log(&mut d, b, "Take").is_some()), (cancel, cancel));
+    }
+
+    open(&mut d);
+    d.ok("ui.click", json!({"id": "editMetadata.Scene"}));
+    d.ok("ui.type", json!({"text": "stale"}));
+    d.frames(2);
+    d.exec("metadata.set", json!({"item": a, "field": "Scene", "value": "new"}));
+    d.ok("ui.click", json!({"id": "editMetadata.ok"}));
+    d.frames(2);
+    assert_eq!((log(&mut d, a, "Scene").as_deref(), log(&mut d, b, "Scene").as_deref()), (Some("new"), Some("old")));
+}

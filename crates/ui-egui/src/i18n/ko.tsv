@@ -4730,3 +4730,9 @@ speech	Language	언어
 	{name} was imported with these changes:	{name}을(를) 다음과 같이 변경하여 가져왔습니다:
 	Not every caption fits this format	일부 자막이 이 형식에 맞지 않습니다
 	{name} was exported with these changes:	{name}을(를) 다음과 같이 변경하여 내보냈습니다:
+	Edit Metadata	메타데이터 편집
+	Edit Metadata…	메타데이터 편집…
+	Editing {n} clip(s). A field left empty stays as it is.	클립 {n}개를 편집합니다. 비워 둔 필드는 그대로 유지됩니다.
+	{name} (mixed)	{name}(혼합)
+	Clear {name}	{name} 지우기
+	The project changed. Open Edit Metadata again to see the clips as they are now.	프로젝트가 변경되었습니다. 현재 클립을 보려면 메타데이터 편집을 다시 여십시오.

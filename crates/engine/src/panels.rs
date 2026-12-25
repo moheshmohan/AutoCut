@@ -3,6 +3,7 @@
 //! | Id | What |
 //! |---|---|
 //! | `events.list` / `events.clear` | the Events panel: warnings and errors of commands, background jobs and the auto-save worker ([`EventLog`]) |
+//! | `clip.editMetadata` | Clip ▸ Edit Metadata…: log fields of several clips in one undo step |
 //! | `metadata.get` / `metadata.set` | the Metadata panel: an item's clip and file properties; editable log fields (undoable) |
 //! | `project.notes` / `project.setNotes` | the Project Notes panel: free plain text saved in the project (undoable) |
 //!
@@ -286,6 +287,85 @@ fn metadata_get(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"item": id.0, "name": it.name, "fields": fields, "metadata": it.metadata}))
 }
 
+/// The most new text one `clip.editMetadata` writes, over all its clips: a pasted text goes to every
+/// one of them, and every undo step keeps it.
+const MAX_LOG_EDIT_BYTES: usize = 16 << 20;
+
+/// `clip.editMetadata {items?, fields: {Scene: "42A", Take: ""}}`: the same log fields of several
+/// clips (default: the Project panel's selection), in one undo step (upstream #6308). A field left
+/// out stays as each clip has it, an empty one is removed. Every clip and field is checked before
+/// any is changed.
+fn edit_log(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "clip.editMetadata";
+    let fields = p.get("fields").and_then(Value::as_object).filter(|m| !m.is_empty()).ok_or_else(|| bad(CMD, "need `fields`: {name: text}"))?;
+    let mut changes: Vec<(&str, &str)> = Vec::new();
+    for (name, value) in fields {
+        let Some(&name) = LOG_FIELDS.iter().find(|f| **f == name.as_str()) else {
+            return Err(bad(CMD, format!("`{name}` is not one of the log fields: {}", LOG_FIELDS.join(", "))));
+        };
+        changes.push((name, value.as_str().ok_or_else(|| bad(CMD, format!("`{name}` must be text")))?));
+    }
+    let mut ids = match p.get("items") {
+        None | Some(Value::Null) => s.state.project_selection.clone(),
+        Some(Value::Array(a)) => a.iter().map(|v| v.as_u64().map(ItemId).ok_or_else(|| bad(CMD, "`items` must be item ids"))).collect::<Result<Vec<_>>>()?,
+        Some(_) => return Err(bad(CMD, "`items` must be a list of item ids")),
+    };
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() {
+        return Err(bad(CMD, "select clips in the Project panel, or pass `items`"));
+    }
+    let mut changed = Vec::new();
+    let mut bytes = 0usize;
+    for id in ids {
+        let it = s.project.item(id).filter(|it| is_logged(&it.kind)).ok_or_else(|| bad(CMD, format!("item {} is not a media clip or a subclip", id.0)))?;
+        let mut differs = false;
+        for (key, value) in &changes {
+            if it.metadata.get(*key).map_or("", String::as_str) != *value || (value.is_empty() && it.metadata.contains_key(*key)) {
+                differs = true;
+                bytes = bytes.saturating_add(value.len());
+            }
+        }
+        if differs {
+            changed.push(id);
+        }
+    }
+    if bytes > MAX_LOG_EDIT_BYTES {
+        return Err(bad(CMD, "more than 16 MiB of new text: choose fewer clips"));
+    }
+    if !changed.is_empty() {
+        s.edit("Edit Metadata", |project, _| {
+            for id in &changed {
+                let it = project.item_mut(*id).ok_or_else(|| bad(CMD, "no such item"))?;
+                for (key, value) in &changes {
+                    if value.is_empty() {
+                        it.metadata.remove(*key);
+                    } else {
+                        it.metadata.insert((*key).to_string(), (*value).to_string());
+                    }
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(json!({"changed": changed.len()}))
+}
+
+/// Whether an item carries log fields: media and subclips.
+pub fn is_logged(kind: &ItemKind) -> bool {
+    matches!(kind, ItemKind::Media(_) | ItemKind::Subclip { .. })
+}
+
+/// Clip ▸ Edit Metadata… works on the Project panel's selection when all of it is clips.
+fn has_logged_selection(s: &Session) -> std::result::Result<(), String> {
+    let sel = &s.state.project_selection;
+    if !sel.is_empty() && sel.iter().all(|id| s.project.item(*id).is_some_and(|it| is_logged(&it.kind))) {
+        Ok(())
+    } else {
+        Err("select clips in the Project panel".into())
+    }
+}
+
 /// `metadata.set {item?, field, value}` or `{item?, fields: {name: value}}`: one undo step.
 /// Name renames the item, Label sets its label, every other name is a log field (an empty value
 /// removes it). An explicit `metadata:<exact key>` edits only stored metadata and preserves
@@ -426,6 +506,16 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
                 s.log.clear();
                 Ok(json!({"cleared": n}))
             },
+            journal: true,
+        },
+        CommandSpec {
+            id: "clip.editMetadata",
+            label: "Edit Metadata…",
+            menu: &["Clip"],
+            shortcut: None,
+            params: r#"{"items":[id]?,"fields":{"Description|Scene|Shot|Take|Log Note|Comment|Tape Name|Client|Camera Angle":str (empty removes it)}}"#,
+            enabled: has_logged_selection,
+            run: edit_log,
             journal: true,
         },
         q("metadata.get", "Get Metadata", r#"{"item":id?,"clip":id?}"#, metadata_get),

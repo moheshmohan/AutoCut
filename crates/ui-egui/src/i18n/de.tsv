@@ -4697,3 +4697,9 @@ speech	Language	Sprache
 	{name} was imported with these changes:	{name} wurde mit diesen Änderungen importiert:
 	Not every caption fits this format	Nicht jeder Untertitel passt in dieses Format
 	{name} was exported with these changes:	{name} wurde mit diesen Änderungen exportiert:
+	Edit Metadata	Metadaten bearbeiten
+	Edit Metadata…	Metadaten bearbeiten…
+	Editing {n} clip(s). A field left empty stays as it is.	{n} Clip(s) werden bearbeitet. Ein leeres Feld bleibt unverändert.
+	{name} (mixed)	{name} (verschieden)
+	Clear {name}	{name} löschen
+	The project changed. Open Edit Metadata again to see the clips as they are now.	Das Projekt wurde geändert. Öffnen Sie „Metadaten bearbeiten“ erneut, um die Clips in ihrem jetzigen Zustand zu sehen.

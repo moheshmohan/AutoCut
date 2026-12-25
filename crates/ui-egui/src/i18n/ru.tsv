@@ -4698,3 +4698,9 @@ speech	Language	Язык
 	{name} was imported with these changes:	{name} импортирован со следующими изменениями:
 	Not every caption fits this format	Не все субтитры помещаются в этот формат
 	{name} was exported with these changes:	{name} экспортирован со следующими изменениями:
+	Edit Metadata	Изменить метаданные
+	Edit Metadata…	Изменить метаданные…
+	Editing {n} clip(s). A field left empty stays as it is.	Изменение клипов: {n}. Пустое поле останется без изменений.
+	{name} (mixed)	{name} (разные)
+	Clear {name}	Очистить: {name}
+	The project changed. Open Edit Metadata again to see the clips as they are now.	Проект изменился. Откройте «Изменить метаданные» снова, чтобы увидеть текущие значения клипов.

@@ -671,6 +671,7 @@ fn engine_execute_leaves_the_ui_alone_for_every_dialog_command() {
         "file.mediaProperties",
         "clip.editOffline",
         "clip.sourceSettings",
+        "clip.editMetadata",
         "clip.updateMetadata",
         "clip.automateToSequence",
         "clip.sceneEditDetection",

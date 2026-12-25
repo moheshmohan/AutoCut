@@ -264,6 +264,18 @@ fn item_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, id: ItemId, kind: &ItemK
         actions.push(("file.newSequence".into(), json!({"fromItem": id.0})));
         ui.close();
     }
+    if filmcraft_engine::panels::is_logged(kind) {
+        let b = ui.button(tl!("Edit Metadata…"));
+        app.auto.add("project.itemMenu.editMetadata", b.rect, "Edit Metadata…");
+        if b.clicked() {
+            // every selected clip, or the one under the pointer when it is not one of them
+            if !app.session.state.project_selection.contains(&id) {
+                actions.push(("project.select".into(), sel()));
+            }
+            actions.push(("clip.editMetadata".into(), json!({})));
+            ui.close();
+        }
+    }
     if ui.button(tl!("Duplicate")).clicked() {
         actions.push(("project.select".into(), sel()));
         actions.push(("edit.duplicate".into(), json!({})));

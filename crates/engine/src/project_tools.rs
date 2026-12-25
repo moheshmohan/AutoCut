@@ -245,7 +245,7 @@ pub(crate) fn apply_layout(v: &mut Vec<CommandSpec>) {
         ),
         (At::After("edit.deselectAll"), vec!["edit.find", "edit.findNext"]),
         (At::After("edit.consolidateDuplicates"), vec!["edit.editOriginal"]),
-        (At::After("clip.editSubclip"), vec!["clip.editOffline", "clip.sourceSettings"]),
+        (At::After("clip.editSubclip"), vec!["clip.editOffline", "clip.sourceSettings", "clip.editMetadata"]),
         (At::After("clip.speedDuration"), vec!["clip.sceneEditDetection"]),
         (
             At::After("clip.replaceFromBin"),

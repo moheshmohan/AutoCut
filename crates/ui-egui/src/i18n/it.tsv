@@ -4735,3 +4735,9 @@ speech	Language	Lingua
 	{name} was imported with these changes:	{name} è stato importato con queste modifiche:
 	Not every caption fits this format	Non tutti i sottotitoli rientrano in questo formato
 	{name} was exported with these changes:	{name} è stato esportato con queste modifiche:
+	Edit Metadata	Modifica metadati
+	Edit Metadata…	Modifica metadati…
+	Editing {n} clip(s). A field left empty stays as it is.	Modifica di {n} clip. Un campo vuoto resta com’è.
+	{name} (mixed)	{name} (misto)
+	Clear {name}	Cancella {name}
+	The project changed. Open Edit Metadata again to see the clips as they are now.	Il progetto è cambiato. Riapri Modifica metadati per vedere le clip come sono ora.

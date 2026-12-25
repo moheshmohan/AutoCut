@@ -5216,3 +5216,9 @@ speech	Language	言語
 	{name} was imported with these changes:	{name} は次の変更を加えて読み込まれました:
 	Not every caption fits this format	この形式に収まらないキャプションがあります
 	{name} was exported with these changes:	{name} は次の変更を加えて書き出されました:
+	Edit Metadata	メタデータを編集
+	Edit Metadata…	メタデータを編集…
+	Editing {n} clip(s). A field left empty stays as it is.	{n} 個のクリップを編集します。空のフィールドは変更されません。
+	{name} (mixed)	{name}（複数の値）
+	Clear {name}	{name} を消去
+	The project changed. Open Edit Metadata again to see the clips as they are now.	プロジェクトが変更されました。現在のクリップを確認するには「メタデータを編集」を開き直してください。

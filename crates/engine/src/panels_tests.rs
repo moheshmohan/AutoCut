@@ -244,3 +244,47 @@ fn project_notes_refuse_bad_input() {
     assert!(s.execute("project.setNotes", json!({"text": huge})).is_err());
     assert_eq!(s.project.notes, "");
 }
+
+/// `clip.editMetadata` (upstream #6308) checks every clip and field before it changes any, leaves
+/// the fields it was not given, and is one undo step.
+#[test]
+fn log_fields_of_several_clips_are_one_edit() {
+    let mut s = demo();
+    let ids: Vec<ItemId> = s.project.items.values().filter(|it| it.as_media().is_some()).take(2).map(|it| it.id).collect();
+    let (a, b) = (ids[0], ids[1]);
+    for (i, id) in ids.iter().enumerate() {
+        s.execute("metadata.set", json!({"item": id.0, "fields": {"Take": i.to_string(), "Scene": format!("old{i}")}})).unwrap();
+    }
+    let undo = s.history.undo.len();
+    let sequence = s.project.items.values().find(|it| !crate::panels::is_logged(&it.kind)).map(|it| it.id.0).unwrap();
+    for p in [
+        json!({"items": [a.0, u64::MAX], "fields": {"Scene": "42"}}),
+        json!({"items": [a.0, sequence], "fields": {"Scene": "42"}}),
+        json!({"items": [a.0, b.0], "fields": {"Scene": "42", "Frame Rate": "24"}}),
+        json!({"items": [a.0, b.0], "fields": {"Take": null}}),
+        json!({"items": [a.0, b.0], "fields": {}}),
+        json!({"items": [], "fields": {"Scene": "42"}}),
+        json!({"items": "all", "fields": {"Scene": "42"}}),
+        json!({"items": [a.0, b.0], "fields": {"Scene": "x".repeat(9 << 20)}}),
+    ] {
+        assert!(s.execute("clip.editMetadata", p).is_err());
+    }
+    assert_eq!(s.history.undo.len(), undo, "nothing changed");
+    let log = |s: &Session, id: ItemId, key: &str| s.project.item(id).unwrap().metadata.get(key).cloned();
+    let p = json!({"items": [a.0, b.0, a.0], "fields": {"Scene": "42A"}});
+    assert_eq!(s.execute("clip.editMetadata", p.clone()).unwrap()["changed"], 2);
+    assert_eq!(s.execute("clip.editMetadata", p).unwrap()["changed"], 0);
+    assert_eq!(s.history.undo.len(), undo + 1);
+    for (i, id) in ids.iter().enumerate() {
+        assert_eq!((log(&s, *id, "Scene"), log(&s, *id, "Take")), (Some("42A".into()), Some(i.to_string())));
+    }
+    // the selection, and a field removed
+    s.execute("project.select", json!({"items": [a.0, b.0]})).unwrap();
+    assert_eq!(s.execute("clip.editMetadata", json!({"fields": {"Take": ""}})).unwrap()["changed"], 2);
+    assert_eq!((log(&s, a, "Take"), log(&s, b, "Take")), (None, None));
+    s.execute("edit.undo", json!({})).unwrap();
+    s.execute("edit.undo", json!({})).unwrap();
+    for (i, id) in ids.iter().enumerate() {
+        assert_eq!((log(&s, *id, "Scene"), log(&s, *id, "Take")), (Some(format!("old{i}")), Some(i.to_string())));
+    }
+}

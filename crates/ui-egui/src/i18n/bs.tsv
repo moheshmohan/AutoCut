@@ -4703,3 +4703,9 @@ speech	Language	Jezik
 	{name} was imported with these changes:	{name} je uvezen s ovim izmjenama:
 	Not every caption fits this format	Ne staju svi titlovi u ovaj format
 	{name} was exported with these changes:	{name} je izvezen s ovim izmjenama:
+	Edit Metadata	Uredi metapodatke
+	Edit Metadata…	Uredi metapodatke…
+	Editing {n} clip(s). A field left empty stays as it is.	Uređujete klipova: {n}. Prazno polje ostaje kakvo jeste.
+	{name} (mixed)	{name} (različito)
+	Clear {name}	Obriši: {name}
+	The project changed. Open Edit Metadata again to see the clips as they are now.	Projekat je izmijenjen. Ponovo otvorite Uredi metapodatke da vidite klipove kakvi su sada.

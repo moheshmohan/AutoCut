@@ -74,6 +74,7 @@ fn meta(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
         "file.mediaProperties" => (tl!("Properties"), "properties", tl!("Close")),
         "clip.editOffline" => (tl!("Edit Offline File"), "editOffline", tl!("OK")),
         "clip.sourceSettings" => (tl!("Source Settings"), "sourceSettings", tl!("OK")),
+        "clip.editMetadata" => (tl!("Edit Metadata"), "editMetadata", tl!("Apply")),
         "clip.updateMetadata" => (tl!("Update Metadata"), "updateMetadata", tl!("OK")),
         "clip.automateToSequence" => (tl!("Automate To Sequence"), "automate", tl!("OK")),
         "clip.sceneEditDetection" => (tl!("Scene Edit Detection"), "sceneDetect", tl!("Analyze")),
@@ -134,6 +135,7 @@ fn dialog_command(id: &str) -> Option<&'static str> {
         "file.mediaProperties" => "file.mediaProperties",
         "clip.editOffline" => "clip.editOffline",
         "clip.sourceSettings" => "clip.sourceSettings",
+        "clip.editMetadata" => "clip.editMetadata",
         "clip.updateMetadata" => "clip.updateMetadata",
         "clip.automateToSequence" => "clip.automateToSequence",
         "clip.sceneEditDetection" => "clip.sceneEditDetection",
@@ -457,6 +459,19 @@ fn defaults(app: &mut FilmcraftApp, cmd: &str, id: &str) -> Result<(Value, Value
         "clip.sourceSettings" => {
             let info = s.execute("clip.sourceSettings", json!({})).map_err(|e| e.to_string())?;
             (source_settings_params(&info), info)
+        }
+        "clip.editMetadata" => {
+            let ids = s.state.project_selection.clone();
+            let clips: Vec<_> = ids.iter().filter_map(|id| s.project.item(*id)).collect();
+            let (mut p, mut shown) = (json!({"items": ids, "epoch": s.document_epoch(), "revision": s.revision}), json!({}));
+            for key in filmcraft_engine::panels::LOG_FIELDS {
+                let mut values = clips.iter().map(|it| it.metadata.get(key));
+                let first = values.next().flatten();
+                p[key] = json!("");
+                p[format!("clear{key}")] = json!(false);
+                shown[key] = json!({"value": first, "mixed": values.any(|v| v != first)});
+            }
+            (p, json!({"count": clips.len(), "current": shown}))
         }
         "clip.updateMetadata" => {
             let n = s.state.project_selection.len().max(s.state.selection.len());
@@ -907,6 +922,33 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     ui.label(RichText::new(d.info["message"].as_str().unwrap_or_default()).weak());
                 }
             }
+            "clip.editMetadata" => {
+                ui.label(tlf!("Editing {n} clip(s). A field left empty stays as it is.", n = d.info["count"]));
+                egui::Grid::new("edit-metadata").num_columns(3).show(ui, |ui| {
+                    for key in filmcraft_engine::panels::LOG_FIELDS {
+                        let name = crate::i18n::t(key).to_string();
+                        let now = &d.info["current"][key];
+                        let label = if now["mixed"] == true { tlf!("{name} (mixed)", name) } else { name.clone() };
+                        ui.label(&label);
+                        let clear_key = format!("clear{key}");
+                        let mut clear = p[&clear_key] == true;
+                        let mut v = p[key].as_str().unwrap_or_default().to_string();
+                        // the value they share, shown where the new one is typed
+                        let hint = if now["mixed"] == true { "" } else { now["value"].as_str().unwrap_or_default() };
+                        let r = ui.add_enabled(!clear, egui::TextEdit::singleline(&mut v).hint_text(hint).desired_width(260.0));
+                        push(&mut elems, format!("{pre}.{key}"), &r, label);
+                        if r.changed() {
+                            p[key] = json!(v);
+                        }
+                        let r = ui.add_enabled(!now["value"].is_null() || now["mixed"] == true, egui::Checkbox::new(&mut clear, tl!("Clear")));
+                        push(&mut elems, format!("{pre}.{clear_key}"), &r, tlf!("Clear {name}", name));
+                        if r.changed() {
+                            p[&clear_key] = json!(clear);
+                        }
+                        ui.end_row();
+                    }
+                });
+            }
             "clip.updateMetadata" => {
                 ui.label(tlf!("Write the metadata of the selected clip(s) ({n}) to XMP files next to their media?", n = d.info["count"]));
                 ui.label(RichText::new(tl!("Existing XMP files written by other applications are left unchanged.")).weak());
@@ -1197,6 +1239,25 @@ fn run(app: &mut FilmcraftApp, d: &ClipDialogDraft) -> Result<Option<String>, St
                 m.remove("tint");
             }
             s.execute("clip.sourceSettings", q).map_err(|e| e.to_string())?;
+            Ok(None)
+        }
+        "clip.editMetadata" => {
+            // the dialog shows what the clips held when it opened
+            if p["epoch"] != json!(s.document_epoch()) || p["revision"] != json!(s.revision) {
+                return Err(tl!("The project changed. Open Edit Metadata again to see the clips as they are now.").into());
+            }
+            let mut fields = serde_json::Map::new();
+            for key in filmcraft_engine::panels::LOG_FIELDS {
+                let value = p[key].as_str().unwrap_or_default();
+                if p[format!("clear{key}")] == true {
+                    fields.insert(key.into(), json!(""));
+                } else if !value.is_empty() {
+                    fields.insert(key.into(), json!(value));
+                }
+            }
+            if !fields.is_empty() {
+                s.execute("clip.editMetadata", json!({"items": p["items"], "fields": fields})).map_err(|e| e.to_string())?;
+            }
             Ok(None)
         }
         "file.saveAsTemplate" => {

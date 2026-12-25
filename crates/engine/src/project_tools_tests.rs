@@ -65,6 +65,7 @@ fn file_edit_clip_menu_order_and_shortcuts_match_premiere() {
             "clip.editSubclip",
             "clip.editOffline",
             "clip.sourceSettings",
+            "clip.editMetadata",
             "clip.speedDuration",
             "clip.sceneEditDetection",
             "clip.replaceFromBin",

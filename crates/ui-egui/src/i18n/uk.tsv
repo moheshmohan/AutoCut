@@ -1504,3 +1504,9 @@ speech	Language	Мова
 	{name} was imported with these changes:	{name} імпортовано з такими змінами:
 	Not every caption fits this format	Не всі субтитри вміщуються в цей формат
 	{name} was exported with these changes:	{name} експортовано з такими змінами:
+	Edit Metadata	Редагувати метадані
+	Edit Metadata…	Редагувати метадані…
+	Editing {n} clip(s). A field left empty stays as it is.	Редагування кліпів: {n}. Порожнє поле залишиться без змін.
+	{name} (mixed)	{name} (різні)
+	Clear {name}	Очистити: {name}
+	The project changed. Open Edit Metadata again to see the clips as they are now.	Проєкт змінився. Відкрийте «Редагувати метадані» знову, щоб побачити поточні значення кліпів.
