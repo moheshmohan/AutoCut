@@ -4758,3 +4758,7 @@ speech	Language	언어
 	Add Green Marker	마커 추가: 초록
 	Add Brown Marker	마커 추가: 갈색
 	Add Yellow Marker	마커 추가: 노랑
+	Attached proxies to {count} of {total} clips	클립 {total}개 중 {count}개에 프록시를 연결했습니다
+	Not used: {name}	사용되지 않음: {name}
+	Not every proxy was attached	일부 프록시가 연결되지 않았습니다
+	Nothing attached: another project was opened meanwhile	연결되지 않음: 그동안 다른 프로젝트가 열렸습니다

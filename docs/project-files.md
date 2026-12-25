@@ -543,7 +543,7 @@ badge (`project.item.<id>.proxy`).
 | Command | Menu | |
 |---|---|---|
 | `media.createProxies {items?, preset?, destination?, attach?=true, wait?}` | Clip ▸ Proxy ▸ Create Proxies… | background job; attaches when done |
-| `media.attachProxies {item, path}` / `{items, paths}` | Attach Proxies… | duration within one frame and the same frame rate are required; size and aspect may differ |
+| `media.attachProxies {item, path}` / `{items, paths, byName?, partial?}` | Attach Proxies… | duration within one frame and the same frame rate are required; size and aspect may differ. `items` and `paths` pair in order; `byName` pairs each file with the clip it is named for (`<name>`, `<name>_Proxy` or `<name>_Proxy <n>`, any case, whatever the extension) and refuses the batch when one has no match or more than one. `partial` (with `byName`) attaches the clear matches and answers with `skipped` clips (`item`, `source`, `reason`) and `unused` files. With several clips selected the menu asks for all their files at once and does this |
 | `media.detachProxies {items?}` | Detach Proxies | |
 | `media.reconnectFullRes {item, path}` | Reconnect Full Resolution Media… | link the full-resolution file of a clip that has a proxy |
 | `media.toggleProxies {enabled?}` | View ▸ Toggle Proxies, monitor button | Preferences ▸ Media ▸ `media.enableProxies` |

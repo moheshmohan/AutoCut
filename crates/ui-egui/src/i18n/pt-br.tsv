@@ -4765,3 +4765,7 @@ speech	Language	Idioma
 	Add Green Marker	Adicionar marcador: Verde
 	Add Brown Marker	Adicionar marcador: Marrom
 	Add Yellow Marker	Adicionar marcador: Amarelo
+	Attached proxies to {count} of {total} clips	Proxies anexados a {count} de {total} clipes
+	Not used: {name}	Não usado: {name}
+	Not every proxy was attached	Nem todos os proxies foram anexados
+	Nothing attached: another project was opened meanwhile	Nada anexado: outro projeto foi aberto nesse meio-tempo

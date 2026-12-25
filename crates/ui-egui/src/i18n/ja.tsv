@@ -5244,3 +5244,7 @@ speech	Language	言語
 	Add Green Marker	マーカーを追加：グリーン
 	Add Brown Marker	マーカーを追加：ブラウン
 	Add Yellow Marker	マーカーを追加：イエロー
+	Attached proxies to {count} of {total} clips	{total} 個のクリップのうち {count} 個にプロキシを関連付けました
+	Not used: {name}	未使用：{name}
+	Not every proxy was attached	一部のプロキシは関連付けられませんでした
+	Nothing attached: another project was opened meanwhile	関連付けは行われませんでした：その間に別のプロジェクトが開かれました

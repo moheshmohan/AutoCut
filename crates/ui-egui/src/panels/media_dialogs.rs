@@ -50,6 +50,15 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     }
 }
 
+/// The selected items that are file media, the ones a proxy can be attached to.
+fn file_clips(app: &FilmcraftApp) -> Vec<u64> {
+    let project = &app.session.project;
+    let file = |id: &filmcraft_project::ItemId| {
+        project.item(*id).and_then(|i| i.as_media()).is_some_and(|m| matches!(m.media, filmcraft_project::MediaRef::File { .. }))
+    };
+    app.session.state.project_selection.iter().filter(|id| file(id)).map(|id| id.0).collect()
+}
+
 /// Menu / shortcut entry points without params open a dialog. Returns None for other ids.
 pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
     let empty = params.as_object().is_none_or(|m| m.is_empty());
@@ -82,6 +91,30 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
             app.ui.create_proxies = Some(ProxyDraft { items, preset: filmcraft_engine::proxies::DEFAULT_PROXY_PRESET.into(), destination: String::new() });
             json!({"dialog": "createProxies"})
         })),
+        // Several clips: one pick of several files, each attached to the clip it is named for
+        // (upstream #2280). Only file clips take a proxy, so sequences and bins in the selection
+        // ask for none.
+        "media.attachProxies" if file_clips(app).len() > 1 => {
+            let items = file_clips(app);
+            // the ids name clips of this document only
+            let epoch = app.session.document_epoch();
+            Some(app.pick(FileDialog::open_files(filmcraft_media::VIDEO_EXTENSIONS), move |app, paths| {
+                if paths.is_empty() {
+                    return Ok(Value::Null);
+                }
+                if app.session.document_epoch() != epoch {
+                    let message = tl!("Nothing attached: another project was opened meanwhile");
+                    app.ui.status = message.into();
+                    return Err(message.into());
+                }
+                let r = app.session.execute("media.attachProxies", json!({"items": items, "paths": paths, "byName": true, "partial": true}));
+                match &r {
+                    Ok(v) => super::file_notes::proxies_attached(app, items.len(), v),
+                    Err(e) => app.ui.status = e.to_string(),
+                }
+                r.map_err(|e| e.to_string())
+            }))
+        }
         "media.attachProxies" | "media.reconnectFullRes" => {
             let item = app.session.state.project_selection.first().copied();
             let Some(item) = item else { return Some(Err("select a clip in the Project panel".into())) };

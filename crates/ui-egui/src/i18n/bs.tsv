@@ -4731,3 +4731,7 @@ speech	Language	Jezik
 	Add Green Marker	Dodaj marker: Zelena
 	Add Brown Marker	Dodaj marker: Smeđa
 	Add Yellow Marker	Dodaj marker: Žuta
+	Attached proxies to {count} of {total} clips	Proksiji priloženi klipovima: {count} od {total}
+	Not used: {name}	Nije korišteno: {name}
+	Not every proxy was attached	Nisu svi proksiji priloženi
+	Nothing attached: another project was opened meanwhile	Ništa nije priloženo: u međuvremenu je otvoren drugi projekat

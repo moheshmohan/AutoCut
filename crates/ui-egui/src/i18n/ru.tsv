@@ -4726,3 +4726,7 @@ speech	Language	Язык
 	Add Green Marker	Добавить маркер: Зелёный
 	Add Brown Marker	Добавить маркер: Коричневый
 	Add Yellow Marker	Добавить маркер: Жёлтый
+	Attached proxies to {count} of {total} clips	Прокси прикреплены к клипам: {count} из {total}
+	Not used: {name}	Не использован: {name}
+	Not every proxy was attached	Прикреплены не все прокси
+	Nothing attached: another project was opened meanwhile	Ничего не прикреплено: тем временем был открыт другой проект

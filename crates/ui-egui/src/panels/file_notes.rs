@@ -2,7 +2,8 @@
 //! skipped or changed part of the file, and a caption file whose format could not hold every
 //! caption as it is (characters it has no code for, text cut to the rows it shows). Without it the
 //! warnings of `captions.import`, `file.import`, `captions.export` and `file.exportMedia`
-//! (`captionWarnings`) reach only agents.
+//! (`captionWarnings`) reach only agents. Attach Proxies… for several clips lists here the clips it
+//! left alone and the files it did not use.
 //!
 //! Automation ids: `fileNotes.list`, `fileNotes.close`.
 
@@ -53,6 +54,23 @@ pub(crate) fn captions_written(app: &mut FilmcraftApp, path: &str, warnings: &Va
     let name = file_name(path);
     app.file_notes =
         Some(Notes { title: tl!("Not every caption fits this format").into(), intro: tlf!("{name} was exported with these changes:", name), lines });
+}
+
+/// Say to how many of `total` clips `media.attachProxies` gave a proxy, and list the clips its
+/// reply `skipped` and the files left `unused`.
+pub(crate) fn proxies_attached(app: &mut FilmcraftApp, total: usize, reply: &Value) {
+    let count = reply["attached"].as_array().map_or(0, Vec::len);
+    let intro = tlf!("Attached proxies to {count} of {total} clips", count, total);
+    app.ui.status.clone_from(&intro);
+    let skipped = reply["skipped"].as_array().into_iter().flatten().map(|s| {
+        let (source, reason) = (s["source"].as_str().unwrap_or_default(), s["reason"].as_str().unwrap_or_default());
+        format!("{}: {reason}", file_name(source))
+    });
+    let unused = strings(&reply["unused"]).map(|path| tlf!("Not used: {name}", name = file_name(&path)));
+    let lines: Vec<String> = skipped.chain(unused).collect();
+    if !lines.is_empty() {
+        app.file_notes = Some(Notes { title: tl!("Not every proxy was attached").into(), intro, lines });
+    }
 }
 
 pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {

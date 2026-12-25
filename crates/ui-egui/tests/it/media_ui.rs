@@ -449,6 +449,39 @@ fn link_media_with_only_proxies_missing_opens_no_dialog_and_counts_them() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Attach Proxies... with several clips selected takes all their files in one pick, in any order,
+/// and lists the clip without one and the file named for none (upstream #2280).
+#[test]
+fn attach_proxies_pairs_the_files_picked_for_several_clips_by_name() {
+    let root = tmp_dir("attach-many");
+    let (project, clips) = proxied_clips(&root, 3);
+    let stray = root.join("Proxies").join("Stray.mov");
+    std::fs::copy(&clips[0].1, &stray).unwrap();
+    let mut s = Session::default();
+    s.project = project;
+    let mut d = Driver::new(s);
+    let items: Vec<u64> = clips.iter().map(|c| c.0).collect();
+    d.exec("media.detachProxies", json!({"items": items}));
+    d.exec("project.select", json!({"items": items}));
+    let picked: Vec<String> = [&clips[2].1, &stray, &clips[0].1].iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    d.app().hooks.pick_files = Some(Box::new(move |_| picked.clone()));
+    let r = d.ok("ui.menu.invoke", json!({"id": "media.attachProxies"}));
+    d.frames(3);
+    assert_eq!(r["skipped"][0]["item"], items[1], "{r}");
+    let has = |d: &mut Driver, item: u64| {
+        let project = d.app().session.project.clone();
+        project.item(filmcraft_engine::project::ItemId(item)).and_then(|i| i.as_media()).and_then(|m| m.proxy.clone())
+    };
+    for k in [0, 2] {
+        assert_eq!(has(&mut d, items[k]), Some(MediaRef::File { path: clips[k].1.to_string_lossy().into_owned() }));
+    }
+    assert_eq!(has(&mut d, items[1]), None);
+    assert_eq!(d.ids("fileNotes.close").len(), 1, "what was left out is listed");
+    d.click("fileNotes.close");
+    assert!(d.ids("fileNotes.close").is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn offline_badges_proxy_toggle_and_dialogs() {
     let root = tmp_dir("badges");

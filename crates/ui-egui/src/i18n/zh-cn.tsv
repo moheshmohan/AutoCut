@@ -4887,3 +4887,7 @@ speech	Language	语言
 	Add Green Marker	添加标记：绿
 	Add Brown Marker	添加标记：棕
 	Add Yellow Marker	添加标记：黄
+	Attached proxies to {count} of {total} clips	已为 {total} 个剪辑中的 {count} 个附加代理
+	Not used: {name}	未使用：{name}
+	Not every proxy was attached	并非所有代理都已附加
+	Nothing attached: another project was opened meanwhile	未附加任何内容：期间打开了其他项目

@@ -339,15 +339,19 @@ fn item_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, id: ItemId, kind: &ItemK
                 ui.close();
             }
         }
+        // Create, Attach and Detach act on the whole selection the clip is in (Attach pairs the
+        // files picked with the clips by name); Reconnect picks a file for this clip
+        let selection = &app.session.state.project_selection;
+        let all: Vec<u64> = if selection.contains(&id) { selection.iter().map(|i| i.0).collect() } else { vec![id.0] };
         ui.menu_button(tl!("Proxy"), |ui| {
-            for (label, cmd) in [
-                (tl!("Create Proxies…"), "media.createProxies"),
-                (tl!("Attach Proxies…"), "media.attachProxies"),
-                (tl!("Reconnect Full Resolution Media…"), "media.reconnectFullRes"),
-                (tl!("Detach Proxies"), "media.detachProxies"),
+            for (label, cmd, items) in [
+                (tl!("Create Proxies…"), "media.createProxies", &all),
+                (tl!("Attach Proxies…"), "media.attachProxies", &all),
+                (tl!("Reconnect Full Resolution Media…"), "media.reconnectFullRes", &vec![id.0]),
+                (tl!("Detach Proxies"), "media.detachProxies", &all),
             ] {
                 if ui.button(label).clicked() {
-                    actions.push(("project.select".into(), json!({"items": [id.0]})));
+                    actions.push(("project.select".into(), json!({"items": items})));
                     actions.push((cmd.into(), json!({})));
                     ui.close();
                 }

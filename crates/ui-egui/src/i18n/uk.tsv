@@ -1534,3 +1534,7 @@ speech	Language	Мова
 	Magenta	Маджента
 	Add Mango Marker	Додати маркер: Манго
 	Add Magenta Marker	Додати маркер: Маджента
+	Attached proxies to {count} of {total} clips	Проксі приєднано до кліпів: {count} із {total}
+	Not used: {name}	Не використано: {name}
+	Not every proxy was attached	Приєднано не всі проксі
+	Nothing attached: another project was opened meanwhile	Нічого не приєднано: тим часом відкрито інший проєкт

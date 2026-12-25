@@ -4737,3 +4737,7 @@ speech	Language	Bahasa
 	Add Green Marker	Tambah Penanda: Hijau
 	Add Brown Marker	Tambah Penanda: Cokelat
 	Add Yellow Marker	Tambah Penanda: Kuning
+	Attached proxies to {count} of {total} clips	Proksi dilampirkan ke {count} dari {total} klip
+	Not used: {name}	Tidak digunakan: {name}
+	Not every proxy was attached	Tidak semua proksi dilampirkan
+	Nothing attached: another project was opened meanwhile	Tidak ada yang dilampirkan: proyek lain dibuka sementara itu
