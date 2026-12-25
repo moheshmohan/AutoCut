@@ -139,7 +139,7 @@ pub const COMMANDS: &[UiCommand] = &[
 /// FilmCraft's documentation (Help ▸ FilmCraft Help…, F1).
 pub const HELP_URL: &str = "https://github.com/storytold/filmcraft/tree/main/docs";
 
-const HEIGHT_STEP: f32 = 12.0;
+pub(crate) const HEIGHT_STEP: f32 = 12.0;
 /// The track heights the track height commands keep to (also the kept Timeline setup's limits,
 /// `state::TimelineSetup::load`, so the two cannot drift apart).
 pub(crate) const MIN_TRACK_H: f32 = 24.0;

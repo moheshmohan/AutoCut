@@ -343,3 +343,31 @@ fn turning_animations_off_zooms_and_scrolls_in_one_step() {
     d.frames(2);
     assert!(animation_time(&mut d) > 0.0);
 }
+
+/// Shift + wheel over a track header sets the height of the tracks of that kind, and scrolls
+/// nothing; over the clips it still scrolls sideways.
+#[test]
+fn shift_wheel_over_a_header_sets_the_track_height() {
+    let mut d = Driver::demo();
+    d.ok("ui.set", json!({"timeline": {"pps": 50.0, "scroll": 4.0}}));
+    d.frames(4);
+    let heights = |d: &mut Driver| (d.app().ui.timeline.video_track_h, d.app().ui.timeline.audio_track_h);
+    let (v, a) = heights(&mut d);
+    let view = d.view();
+    let over = |d: &mut Driver, id: &str, dx: f64, dy: f64| {
+        d.ok("ui.scroll", json!({"id": id, "dx": dx, "dy": dy, "modifiers": {"shift": true}}));
+        d.frames(3);
+    };
+    over(&mut d, "timeline.track.V1.target", 0.0, 40.0);
+    assert_eq!(heights(&mut d), (v + 12.0, a));
+    // a Shift + wheel that arrives as a sideways one
+    over(&mut d, "timeline.track.A1.target", -40.0, 0.0);
+    assert_eq!(heights(&mut d), (v + 12.0, a - 12.0));
+    assert_eq!((d.view().0, d.view().1), (view.0, view.1), "the time axis stays");
+    over(&mut d, "timeline.track.V1.target", 0.0, 1e6);
+    over(&mut d, "timeline.track.A1.target", 0.0, -1e6);
+    assert_eq!(heights(&mut d), (240.0, 24.0), "within the limits");
+    d.wheel(0.2, 0.0, -40.0, json!({"shift": true}));
+    assert!(d.view().0 > view.0, "over the clips it scrolls sideways");
+    assert_eq!(heights(&mut d), (240.0, 24.0));
+}

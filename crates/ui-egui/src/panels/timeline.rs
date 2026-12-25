@@ -2748,6 +2748,16 @@ pub(crate) fn wheel_input(ctx: &egui::Context) -> WheelInput {
     })
 }
 
+/// The kind of the track whose header is at `p`, if one is showing there: a row scrolled past the
+/// divider or under the ruler is not.
+fn header_under(layout: &Layout, p: Pos2) -> Option<TrackKind> {
+    if p.x >= layout.content.min.x || p.y < layout.content.min.y || p.y >= layout.content.max.y {
+        return None;
+    }
+    let half = if p.y < layout.split_y { TrackKind::Video } else { TrackKind::Audio };
+    layout.rows.iter().find(|r| r.kind == half && r.rect.min.y <= p.y && p.y < r.rect.max.y).map(|r| r.kind)
+}
+
 /// Puts the playhead where the pointer is on the ruler: what a press does before any drag (#1090).
 fn scrub_playhead(app: &mut FilmcraftApp, seq: &Sequence, layout: &Layout, p: Pos2, shift: bool) {
     app.stop_for_scrub();
@@ -2806,6 +2816,8 @@ fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence, layout: &
     //   Option + wheel   zoom about the pointer
     // Settings ▸ Timeline ▸ Timeline Mouse Scrolling "Horizontal" swaps the first two. A sideways
     // gesture (trackpad swipe, tilt wheel, Shift + wheel) always scrolls sideways; a pinch zooms.
+    // Shift + wheel over the track headers sets the height of the video or the audio tracks
+    // (upstream #6066).
     if ui.rect_contains_pointer(rect)
         && let Some(p) = ctx.pointer_hover_pos()
     {
@@ -2816,6 +2828,13 @@ fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence, layout: &
             let v = &mut app.ui.timeline;
             v.target_pps = (v.target_pps * f).clamp(0.05, 24_000.0);
             app.tl.zoom_anchor = Some((anchor_t, p.x));
+        } else if let Some(kind) = header_under(layout, p).filter(|_| w.shift && !w.command && !w.alt && w.delta != egui::Vec2::ZERO) {
+            // macOS and some mice deliver Shift + wheel as a sideways one
+            let points = if w.delta.y != 0.0 { w.delta.y } else { w.delta.x };
+            let v = &mut app.ui.timeline;
+            let h = if kind == TrackKind::Video { &mut v.video_track_h } else { &mut v.audio_track_h };
+            *h = (*h + points / 40.0 * super::keyboard::HEIGHT_STEP).clamp(super::keyboard::MIN_TRACK_H, super::keyboard::MAX_TRACK_H);
+            ctx.request_repaint();
         } else if w.delta != egui::Vec2::ZERO {
             let wheel_sideways = (app.session.prefs.timeline.mouse_scrolling == "horizontal") != w.command;
             let sideways = if w.delta.x.abs() > w.delta.y.abs() {
