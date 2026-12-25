@@ -233,10 +233,10 @@ progress and stop it:
   ingest is in the answer's `errors`.
 - So does every other command with a `wait`: the 360° analyses, tracking and masks, scene detection,
   proxies, render previews, Project Manager, the audio repairs, the voice lab, model downloads,
-  `provenance.restore`, `photos.fetch` and `photos.locations`, the export queue, … (`insta360.import`
-  waits unless given `wait: false`). Many `wait: true` answers have a form of their own (`result`,
-  `outcome`, `track`, `outlines`, `recordings`), and stay the same: `filmcraft_engine::waited` knows
-  where the job leaves each part. Only `export.queue.cancel` waits on the app's own thread, for the
+  `provenance.restore`, `photos.fetch` and `photos.locations`, the export queue, … (`insta360.import`,
+  and `audio.keepSpeakers` / `audio.removeSpeakers` of a file, wait unless given `wait: false`). Many
+  `wait: true` answers have a form of their own (`result`, `outcome`, `track`, `outlines`,
+  `recordings`), and stay the same: `filmcraft_engine::waited` knows where the job leaves each part. Only `export.queue.cancel` waits on the app's own thread, for the
   moment a cancelled export takes to stop.
 - What a job made is in its `jobs.list` entry, for a caller that doesn't wait: `sceneCuts`
   (`clip.sceneEditDetection`), `fetch` (`photos.fetch`), `locations` and `applied`

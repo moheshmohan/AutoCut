@@ -255,3 +255,16 @@ fn a_job_is_asked_for_all_that_waiting_does() {
     as_job("audio.dereverb", &mut p);
     assert_eq!(p, json!({"wait": false}));
 }
+
+/// Commands that wait unless told not to are long calls too, for whoever doesn't say.
+#[test]
+fn what_waits_by_itself_is_asked_to_wait() {
+    let file = json!({"path": "a.wav", "out": "b.wav"});
+    for id in ["audio.keepSpeakers", "audio.removeSpeakers"] {
+        assert!(asks_to_wait(id, &file), "{id} of a file");
+        assert!(!asks_to_wait(id, &json!({"clips": [1]})), "{id} of clips is a job already");
+        assert!(!asks_to_wait(id, &json!({"path": "a.wav", "wait": false})), "{id}");
+    }
+    assert!(asks_to_wait("insta360.import", &json!({})) && !asks_to_wait("audio.dereverb", &json!({})));
+    assert!(asks_to_wait("audio.dereverb", &json!({"wait": true})));
+}

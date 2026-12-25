@@ -2940,7 +2940,6 @@ impl FilmcraftMcp {
             if let Some(o) = p.out {
                 v["out"] = json!(o);
             }
-            return wrap(self.run(id, v).await);
         }
         Ok(self.run_long(id, v, &context).await)
     }

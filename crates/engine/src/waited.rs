@@ -127,9 +127,13 @@ pub fn takes(command: &str) -> bool {
 }
 
 /// Whether `command` called with `params` answers only when its job is done: it is asked to, or
-/// does unless told not to.
+/// does unless told not to (an Insta360 import; keeping the speakers of a file).
 pub fn asks_to_wait(command: &str, params: &Value) -> bool {
-    params.get("wait").and_then(Value::as_bool).unwrap_or(command == "insta360.import")
+    params.get("wait").and_then(Value::as_bool).unwrap_or_else(|| match command {
+        "insta360.import" => true,
+        "audio.keepSpeakers" | "audio.removeSpeakers" => params.get("path").is_some_and(Value::is_string),
+        _ => false,
+    })
 }
 
 /// The parameters that start `command`'s job without waiting for it, to do all that `wait: true`
