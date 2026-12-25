@@ -69,6 +69,11 @@ fn fill_folder(app: &FilmcraftApp, d: &mut Draft) {
     d.folder_from = Some(app.session.prefs.general.default_output_folder.clone());
 }
 
+/// Whether the dialog is open.
+pub fn is_open(ctx: &egui::Context) -> bool {
+    ctx.data(|m| m.get_temp::<Option<Draft>>(draft_id())).flatten().is_some()
+}
+
 pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let Some(Some(mut d)) = ctx.data(|m| m.get_temp::<Option<Draft>>(draft_id())) else { return };
     if super::export_mode::default_changed(app, &d.folder_from) {

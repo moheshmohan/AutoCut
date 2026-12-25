@@ -235,6 +235,11 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
+/// Whether the Voice-Over Record Settings dialog is open.
+pub fn settings_open(ctx: &egui::Context) -> bool {
+    ctx.data(|m| m.get_temp::<Option<Draft>>(draft_id())).flatten().is_some()
+}
+
 fn settings_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let Some(Some(mut d)) = ctx.data(|m| m.get_temp::<Option<Draft>>(draft_id())) else { return };
     crate::widgets::revert_drag_on_escape(ctx, egui::Id::new("voiceover-settings-before-drag"), &mut d);

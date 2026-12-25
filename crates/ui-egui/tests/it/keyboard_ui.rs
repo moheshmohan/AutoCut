@@ -368,6 +368,128 @@ fn shift_delete_ripple_deletes_with_the_timeline_focused() {
     assert_eq!(moved, Some(start), "and closed the gap");
 }
 
+/// A demo app whose V1 can ripple alone (the other tracks have clips in the way of a sync-locked
+/// ripple), with Settings ▸ Timeline ▸ Ripple Delete Clip Under Playhead as `on`, nothing selected
+/// and the Timeline focused.
+fn ripple_under_playhead(on: bool) -> Driver {
+    let mut d = Driver::new();
+    for t in ["V2", "V3", "A2", "A3"] {
+        d.exec("timeline.setTrack", json!({"track": t, "syncLock": false}));
+    }
+    d.exec("prefs.set", json!({"key": "timeline.rippleDeleteClipUnderPlayhead", "value": on}));
+    d.exec("timeline.select", json!({"clips": []}));
+    d.exec("playhead.set", json!({"seconds": 0.5}));
+    d.focus("Timeline");
+    d
+}
+
+/// Upstream #4744 (9a954ed3f): with the setting on and nothing selected, Shift+Delete ripple deletes
+/// the clip under the playhead on the targeted tracks. A selection still comes first.
+#[test]
+fn shift_delete_ripples_the_targeted_clip_at_the_playhead_only_when_enabled() {
+    let mut d = ripple_under_playhead(false);
+    let sequence = d.app().session.active_sequence().unwrap();
+    let first = sequence.video_tracks[0].items[0].id;
+    let wanted = sequence.video_tracks[0].items[1].clone();
+    let next = sequence.video_tracks[0].items[2].id;
+    let above = sequence.video_tracks[1].items[0].clone();
+    let linked = sequence.audio_tracks[0].items.iter().find(|i| i.link == wanted.link).unwrap().id;
+    // The top video clip also covers the playhead, but the editor is targeting the one below it.
+    let playhead = above.start + sequence.settings.frame_rate.tick_of(2);
+    assert!(playhead >= wanted.start && playhead < wanted.end(), "both clips are under the playhead");
+    d.exec("timeline.setTargeting", json!({"track": "V2", "targeted": false}));
+    d.exec("playhead.set", json!({"time": playhead.0}));
+    let before = d.app().session.project.clone();
+
+    d.key("Shift+Delete");
+    assert_eq!(*d.app().session.project, *before, "without the setting a selection is required");
+
+    d.exec("prefs.set", json!({"key": "timeline.rippleDeleteClipUnderPlayhead", "value": true}));
+    d.focus("Program");
+    d.key("Shift+Delete");
+    assert_eq!(*d.app().session.project, *before, "the shortcut needs Timeline focus");
+    d.focus("Timeline");
+    d.key("Shift+Delete");
+
+    let sequence = d.app().session.active_sequence().unwrap();
+    assert!(sequence.find_item(wanted.id).is_none());
+    assert!(sequence.find_item(linked).is_none(), "its linked sound goes with it");
+    assert_eq!(sequence.find_item(next).unwrap().1.start, wanted.start, "the following clip fills the gap");
+    assert_eq!(sequence.find_item(above.id).unwrap().1.start, above.start);
+    d.key("Cmd+Z");
+    assert_eq!(*d.app().session.project, *before, "one undo restores the ripple");
+
+    d.exec("timeline.select", json!({"clips": [first.0]}));
+    d.key("Shift+Delete");
+    let sequence = d.app().session.active_sequence().unwrap();
+    assert!(sequence.find_item(first).is_none(), "a selected clip has priority");
+    assert!(sequence.find_item(wanted.id).is_some());
+}
+
+/// A selected caption comes first too, and a locked target stays with its unlocked sound.
+#[test]
+fn ripple_delete_at_the_playhead_keeps_caption_selection_and_track_locks() {
+    let mut d = ripple_under_playhead(true);
+    let wanted = d.app().session.active_sequence().unwrap().video_tracks[0].items[0].id;
+    let caption = d.exec("captions.add", json!({"seconds": 0.5, "durationSeconds": 1.0, "text": "Caption"}))["caption"].as_u64().unwrap();
+    d.exec("captions.select", json!({"captions": [caption]}));
+    d.key("Shift+Delete");
+    let sequence = d.app().session.active_sequence().unwrap();
+    assert!(sequence.find_caption(filmcraft_project::ClipId(caption)).is_none());
+    assert!(sequence.find_item(wanted).is_some(), "a selected caption has priority");
+
+    d.exec("timeline.select", json!({"clips": []}));
+    d.exec("timeline.setTrack", json!({"track": "V1", "locked": true}));
+    let before = d.app().session.project.clone();
+    d.key("Shift+Delete");
+    assert_eq!(*d.app().session.project, *before, "the locked video target and its unlocked sound stay put");
+}
+
+/// A dialog leaves the Timeline its focus: the shortcut does nothing to the timeline behind it.
+#[test]
+fn ripple_delete_at_the_playhead_waits_for_open_dialogs() {
+    let mut d = ripple_under_playhead(true);
+    let wanted = d.app().session.active_sequence().unwrap().video_tracks[0].items[0].id;
+    let before = d.app().session.project.clone();
+    for (command, close) in [("file.exportFrame", "exportFrame.cancel"), ("window.workspace.edit", "workspaces.edit.close")] {
+        d.ok("ui.menu.invoke", json!({"id": command}));
+        d.frames(3);
+        assert!(d.app().auto.find(close).is_some(), "{command} opened its dialog");
+        d.focus("Timeline");
+        d.key("Shift+Delete");
+        assert_eq!(*d.app().session.project, *before, "{command}: the timeline behind the dialog is left alone");
+        d.ok("ui.click", json!({"id": close}));
+        d.frames(3);
+        assert!(d.app().auto.find(close).is_none(), "{command}'s dialog closed");
+    }
+    d.focus("Timeline");
+    d.key("Shift+Delete");
+    assert!(d.app().session.active_sequence().unwrap().find_item(wanted).is_none(), "the shortcut applies once the dialogs close");
+}
+
+/// One press can move the next clip under the playhead. A held key's repeats don't take it, nor does
+/// the Cut that Windows sends for Shift+Delete, which says nothing about being held.
+#[test]
+fn ripple_delete_at_the_playhead_ignores_a_held_key_and_a_cut() {
+    let mut d = ripple_under_playhead(true);
+    let before = d.app().session.project.clone();
+    let press = |d: &mut Driver, event: egui::Event| {
+        d.harness.input_mut().modifiers = egui::Modifiers::SHIFT;
+        d.harness.input_mut().events.push(event);
+        d.frames(1);
+        d.harness.input_mut().modifiers = egui::Modifiers::NONE;
+        d.frames(2);
+    };
+    let delete =
+        |repeat| egui::Event::Key { key: egui::Key::Delete, physical_key: Some(egui::Key::Delete), pressed: true, repeat, modifiers: egui::Modifiers::SHIFT };
+    press(&mut d, delete(true));
+    assert_eq!(*d.app().session.project, *before, "a repeat");
+    press(&mut d, egui::Event::Cut);
+    assert_eq!(*d.app().session.project, *before, "a Cut");
+    press(&mut d, delete(false));
+    assert_ne!(*d.app().session.project, *before, "a fresh press");
+}
+
 #[test]
 fn alt_click_isolates_already_selected_linked_clip_before_delete() {
     for audio in [false, true] {

@@ -1899,6 +1899,57 @@ impl FilmcraftApp {
         self.ui.clip_dialog.as_ref().is_some_and(|d| panels::clip_dialogs::is_prompt(&d.command))
     }
 
+    /// Whether a dialog, modal or not, is showing. They leave the Timeline its focus, so an edit
+    /// that needs no selection must not act on the timeline behind one.
+    fn dialog_open(&self, ctx: &egui::Context) -> bool {
+        let ui = &self.ui;
+        self.dialog.is_some()
+            || self.ui_error.is_some()
+            || self.native_dialog_open()
+            || ctx.memory(|m| m.top_modal_layer().is_some())
+            || ui.clip_dialog.is_some()
+            || ui.extras.dialog.is_some()
+            || ui.workspace_dialog.is_some()
+            || ui.quick_short.is_some()
+            || ui.dub_pack.is_some()
+            || ui.color_dialog.is_some()
+            || ui.sync_dialog.is_some()
+            || ui.edit_cameras.is_some()
+            || ui.guide_dialog.is_some()
+            || ui.text_props_dialog.is_some()
+            || ui.link_media.is_some()
+            || ui.make_offline.is_some()
+            || ui.create_proxies.is_some()
+            || ui.project_manager.is_some()
+            || ui.save_preset.is_some()
+            || ui.failed_link.is_some()
+            || ui.palette_manager.is_some()
+            || ui.marker_properties.is_some()
+            || ui.custom_label_color.is_some()
+            || ui.gfx_templates.export.is_some()
+            || ui.gfx_templates.replace.is_some()
+            || ui.script.pending_rebind.is_some()
+            || !ui.audio_fx_editors.is_empty()
+            || panels::remix::is_open(ctx)
+            || panels::interchange_export::is_open(ctx)
+            || panels::frame_export::is_open(ctx)
+            || panels::voiceover::settings_open(ctx)
+    }
+
+    /// Settings ▸ Timeline ▸ Ripple Delete Clip Under Playhead (upstream #4744): whether the Ripple
+    /// Delete shortcut would take the clip under the playhead now, as nothing at all is selected.
+    fn ripple_deletes_under_playhead(&self) -> bool {
+        let state = &self.session.state;
+        self.session.prefs.timeline.ripple_delete_clip_under_playhead
+            && self.ui.mode == state::Mode::Edit
+            && self.ui.focused == PanelKind::Timeline
+            && state.selection.is_empty()
+            && state.caption_selection.is_empty()
+            && state.gap_selection.is_none()
+            && state.transition_selection.is_empty()
+            && state.edit_points.is_empty()
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         // The Save / Don't Save / Cancel prompt is modal: no shortcut edits the project behind it,
         // where Don't Save would throw the edit away (upstream #6190). Escape is its Cancel.
@@ -1968,8 +2019,10 @@ impl FilmcraftApp {
         // Timeline's `Delete` (Clear) swallows the app-wide `Shift+Delete` (Ripple Delete) (#680).
         let focused = self.ui.focused.context_name();
         let mut fire = Vec::new();
+        let mut cut = false;
         ctx.input_mut(|i| {
             let modifiers = i.modifiers;
+            cut = i.events.iter().any(|e| matches!(e, egui::Event::Cut));
             // With no text on the system clipboard, egui-winit drops the Ctrl+V press but still
             // passes its release: put the press back, so Paste can paste files or an image (#611).
             let mut swallowed = None;
@@ -2033,6 +2086,28 @@ impl FilmcraftApp {
             {
                 continue;
             }
+            let mut under_playhead = None;
+            if id == "edit.rippleDelete" && self.ripple_deletes_under_playhead() {
+                // One press can move the next clip under the playhead: a held key must not take
+                // that one too.
+                if repeat {
+                    continue;
+                }
+                // Windows sends Shift+Delete as a Cut, a held key's repeats included, so a Cut never
+                // deletes a clip that was not selected.
+                if !cut
+                    && !text_focused
+                    && !self.dialog_open(ctx)
+                    && let Some((track, clip)) = self.session.targeted_clip_at_playhead()
+                {
+                    // the edit would still take the clip's linked partners on unlocked tracks
+                    if track.locked {
+                        self.ui.status = tl!("track is locked").into();
+                        continue;
+                    }
+                    under_playhead = Some(json!({"clip": clip.id.0}));
+                }
+            }
             // Select All / Deselect All act on the Project panel's items when it has focus (#168).
             // Select All takes only what the shown bin lists, not the whole project (#456).
             if self.ui.focused == PanelKind::Project && id == "edit.selectAll" {
@@ -2053,7 +2128,7 @@ impl FilmcraftApp {
                 None
             };
             // Mark In/Out in the Source monitor when it has focus.
-            let params = if let Some(p) = clear {
+            let params = if let Some(p) = clear.or(under_playhead) {
                 p
             } else if self.ui.focused == PanelKind::Source
                 && (matches!(id.as_str(), "markers.markIn" | "markers.markOut" | "markers.clearInOut")

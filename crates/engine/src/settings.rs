@@ -737,6 +737,9 @@ pub struct TimelinePrefs {
     pub surround_media_tracks: String,
     pub multichannel_mono_media_tracks: String,
     pub focus_timeline_on_edit: bool,
+    /// The Ripple Delete shortcut takes the clip under the playhead when nothing is selected
+    /// (upstream #4744).
+    pub ripple_delete_clip_under_playhead: bool,
     pub snap_playhead: bool,
     pub return_to_beginning: bool,
     pub out_of_sync_unlinked: bool,
@@ -768,6 +771,7 @@ impl Default for TimelinePrefs {
             surround_media_tracks: "useFile".into(),
             multichannel_mono_media_tracks: "useFile".into(),
             focus_timeline_on_edit: false,
+            ripple_delete_clip_under_playhead: false,
             snap_playhead: true,
             return_to_beginning: true,
             out_of_sync_unlinked: false,
@@ -1363,6 +1367,7 @@ static CATEGORIES: &[Category] = &[
                 ],
             ),
             b("timeline.focusTimelineOnEdit", "Set focus on the Timeline when performing Insert/Overwrite edits", false),
+            b("timeline.rippleDeleteClipUnderPlayhead", "Ripple Delete Clip Under Playhead", true),
             b("timeline.snapPlayhead", "Snap playhead in Timeline when Snap is enabled", true),
             b("timeline.returnToBeginning", "At playback end, return to beginning when restarting playback", true),
             b("timeline.outOfSyncUnlinked", "Display out of sync indicators for unlinked clips", false),
