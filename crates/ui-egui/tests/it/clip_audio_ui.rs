@@ -231,3 +231,34 @@ fn volume_keyframes_on_the_timeline() {
     d.click(&format!("{id}.kf.0.delete"));
     assert_eq!(d.level(pair.audio).1, keys[1..]);
 }
+
+/// A Shift drag of one selected clip's volume line changes every selected audio clip by as many
+/// decibels, as one undo step, and leaves the selection as it was. Without Shift only that clip's.
+#[test]
+fn a_shift_drag_moves_the_volume_of_every_selected_clip() {
+    let (mut d, pair) = Driver::demo(&[]);
+    let seq = d.exec("sequence.inspect", json!({}));
+    let other =
+        seq["audio"].as_array().unwrap().iter().flat_map(|t| t["items"].as_array().unwrap()).filter_map(|i| i["clip"].as_u64()).find(|c| *c != pair.audio);
+    let clips = [pair.audio, other.expect("a second audio clip")];
+    d.exec("effects.setParam", json!({"clip": clips[1], "effect": "volume", "param": "level", "value": -9.0}));
+    d.exec("timeline.select", json!({"clips": clips, "linked": false}));
+    d.frames(2);
+    let selected = d.harness.state().session.state.selection.clone();
+    let before = clips.map(|c| d.level(c).0);
+    let (x, y) = centre(d.rect(&format!("timeline.clip.{}.volume", clips[0])));
+    d.ok("ui.drag", json!({"from": {"x": x, "y": y}, "to": {"x": x, "y": y + 10.0}, "steps": 6, "modifiers": {"shift": true}}));
+    d.frames(3);
+    let after = clips.map(|c| d.level(c).0);
+    let by = after[0] - before[0];
+    assert!(by < -1.0, "{before:?} to {after:?}");
+    assert!((after[1] - before[1] - by).abs() < 1e-6, "both by the same: {before:?} to {after:?}");
+    assert_eq!(d.harness.state().session.state.selection, selected);
+    d.exec("edit.undo", json!({}));
+    assert_eq!(clips.map(|c| d.level(c).0), before, "one undo step");
+
+    let at = centre(d.rect(&format!("timeline.clip.{}.volume", clips[0])));
+    d.drag(at, (0.0, 10.0));
+    let alone = clips.map(|c| d.level(c).0);
+    assert!(alone[0] < before[0] - 1.0 && alone[1] == before[1], "{before:?} to {alone:?}");
+}

@@ -1,6 +1,7 @@
 //! The Volume line on audio clips (#223): the clip's Volume level over time, with its keyframes,
 //! on the same scale as the track faders. As in Premiere, drag the line up or down to change the
-//! level (with keyframes: the stretch between the two around the pointer), Cmd/Ctrl-click it or
+//! level (with keyframes: the stretch between the two around the pointer), or with Shift held to
+//! change every selected audio clip's by as much (upstream #6164), Cmd/Ctrl-click it or
 //! click it with the Pen tool to add a keyframe, drag keyframes, right-click one to delete it.
 //! Presses on the line go through the Timeline's own hit-testing ([`super::timeline_hit`]), so a
 //! right-click on it still opens the clip menu.
@@ -10,8 +11,8 @@
 
 use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Stroke, pos2, vec2};
 use filmcraft_project::mixer::{FADER_MAX_DB, FADER_MIN_DB};
-use filmcraft_project::{ClipId, Param, Sequence, TrackItem, TrackKind};
-use filmcraft_time::Tick;
+use filmcraft_project::{ClipId, Param, ParamValue, Sequence, TrackItem, TrackKind};
+use filmcraft_time::{FrameRate, Tick};
 use serde_json::{Value, json};
 
 use super::mixer::{db_to_pos, pos_to_db};
@@ -108,7 +109,59 @@ pub struct LineDrag {
     from: f64,
     y: f32,
     keys: [Option<(Tick, f64)>; 2],
+    /// With Shift held on one of several selected clips: the levels of them all, which move by as
+    /// much as this line does (empty: this line alone).
+    group: Vec<(ClipId, Level)>,
     last: Option<f64>,
+}
+
+/// A level (dB) a Shift drag moves: a keyframe's, by its media time, or with `None` the one of a
+/// clip without any.
+pub type Level = (Option<Tick>, f64);
+
+/// What a Shift drag of `clip`'s line moves: the levels of every selected audio clip, empty when no
+/// other selected clip has one to move with it.
+pub fn group(session: &filmcraft_engine::Session, seq: &Sequence, clip: ClipId) -> Vec<(ClipId, Level)> {
+    let selection = &session.state.selection;
+    if !selection.contains(&clip) {
+        return Vec::new();
+    }
+    let items: Vec<&TrackItem> =
+        seq.audio_tracks.iter().filter(|t| !t.locked).flat_map(|t| &t.items).filter(|it| selection.contains(&it.id) && level(it).is_some()).collect();
+    if items.len() < 2 {
+        return Vec::new();
+    }
+    items.into_iter().flat_map(|it| levels_at(it, session.playhead(), seq.settings.frame_rate).into_iter().map(|l| (it.id, l))).collect()
+}
+
+/// The levels of `it` a Shift drag moves with the playhead at `playhead`: the keyframe on its frame,
+/// or the two around it (one where there is none on the other side). A clip the playhead is not on
+/// moves as a whole, and so does one without keyframes.
+fn levels_at(it: &TrackItem, playhead: Tick, rate: FrameRate) -> Vec<Level> {
+    let Some(p) = level(it) else { return Vec::new() };
+    let db = |v: &ParamValue| v.as_f64().unwrap_or(0.0);
+    if p.keyframes.is_empty() {
+        return vec![(None, db(&p.value))];
+    }
+    let all = || p.keyframes.iter().map(|k| (Some(k.time), db(&k.value))).collect();
+    if playhead < it.start || playhead >= it.end() {
+        return all();
+    }
+    // on the timeline, inside the clip: one trimmed away is not at the playhead
+    let mut keys: Vec<(Tick, Level)> =
+        p.keyframes.iter().map(|k| (timeline_time(it, k.time), (Some(k.time), db(&k.value)))).filter(|(t, _)| *t >= it.start && *t <= it.end()).collect();
+    if keys.is_empty() {
+        return all();
+    }
+    keys.sort_by_key(|(t, _)| *t);
+    // a keyframe can sit a little off its frame: its media's frames are not the sequence's
+    let frame = |t: Tick| rate.snap_nearest(t);
+    let on: Vec<Level> = keys.iter().filter(|(t, _)| frame(*t) == frame(playhead)).map(|(_, l)| *l).collect();
+    if !on.is_empty() {
+        return on;
+    }
+    let after = keys.partition_point(|(t, _)| *t < playhead);
+    keys.iter().skip(after.saturating_sub(1)).take(if after == 0 { 1 } else { 2 }).map(|(_, l)| *l).collect()
 }
 
 impl LineDrag {
@@ -137,8 +190,8 @@ pub fn on_line(seq: &Sequence, layout: &Layout, clip: ClipId, pos: Pos2) -> bool
     band(body).height() >= 6.0 && (pos.y - y_of(body, level_at(it, t_at(it, body, pos.x)))).abs() <= 4.0
 }
 
-/// A press on `clip`'s line at `at` that became a drag.
-pub fn start(seq: &Sequence, layout: &Layout, clip: ClipId, at: Pos2) -> Option<LineDrag> {
+/// A press on `clip`'s line at `at` that became a drag, moving `group` with it.
+pub fn start(seq: &Sequence, layout: &Layout, clip: ClipId, at: Pos2, group: Vec<(ClipId, Level)>) -> Option<LineDrag> {
     let (r, it) = find(seq, layout, clip)?;
     let t = t_at(it, body(layout, r, it), at.x);
     let m = it.source_time_at(t);
@@ -147,18 +200,29 @@ pub fn start(seq: &Sequence, layout: &Layout, clip: ClipId, at: Pos2) -> Option<
         let kv = |j: Option<usize>| j.and_then(|j| p.keyframes.get(j)).map(|k| (k.time, k.value.as_f64().unwrap_or(0.0)));
         [kv(i.checked_sub(1)), kv(Some(i))]
     });
-    Some(LineDrag { clip, from: level_at(it, t), y: at.y, keys, last: None })
+    Some(LineDrag { clip, from: level_at(it, t), y: at.y, keys, group, last: None })
 }
 
 /// Follow the pointer, now at height `y`. The clip changes as the line moves, so it is heard.
 pub fn drag(app: &mut FilmcraftApp, ui: &egui::Ui, seq: &Sequence, layout: &Layout, mut d: LineDrag, y: f32) -> LineDrag {
     let Some((r, it)) = find(seq, layout, d.clip) else { return d };
     let db = pos_to_db(db_to_pos(d.from) + (d.y - y) / band(body(layout, r, it)).height().max(1.0));
-    tip(ui, db);
+    // clips moved together keep a level each: the tip then reads what they all change by
+    tip(ui, if d.group.is_empty() { db } else { db - d.from });
     if d.last == Some(db) {
         return d;
     }
     let begin = d.last.is_none();
+    if !d.group.is_empty() {
+        let levels: Vec<Value> = d
+            .group
+            .iter()
+            .map(|(clip, (at, v))| json!({"clip": clip.0, "mediaTime": at.map(|t| t.0), "value": (v + db - d.from).clamp(FADER_MIN_DB, FADER_MAX_DB)}))
+            .collect();
+        run(app, vec![("effects.setVolumes", json!({"levels": levels, "merge": true, "begin": begin}))]);
+        d.last = Some(db);
+        return d;
+    }
     let mut acts = Vec::new();
     if d.keys.iter().all(Option::is_none) {
         acts.push(("effects.setParam", json!({"clip": d.clip.0, "effect": "volume", "param": "level", "value": db, "merge": true, "begin": begin})));
@@ -408,5 +472,27 @@ mod tests {
         // damaged geometry draws nothing silly rather than looping or panicking
         assert_eq!(line(&it, body, 0.0, f32::NAN).len(), 2);
         assert!(line(&it, body, 0.0, f32::INFINITY).len() <= 4097);
+    }
+
+    /// A Shift drag moves the keyframe on the playhead, else the two around it, else (the playhead
+    /// elsewhere, or no keyframes) the whole clip.
+    #[test]
+    fn a_shift_drag_moves_the_levels_at_the_playhead() {
+        let rate = FrameRate::FPS_25;
+        let f = rate.frame_duration().0;
+        let mut it = clip(1.0, false);
+        (it.start, it.duration, it.source_in) = (Tick(10 * f), Tick(100 * f), Tick::ZERO);
+        assert_eq!(levels_at(&it, Tick(50 * f), rate), [(None, 0.0)]);
+        let p = it.effect_mut("volume").and_then(|e| e.param_mut("level")).unwrap();
+        for (at, db) in [(20, -1.0), (40, -2.0), (60, -3.0)] {
+            p.put_keyframe(Tick(at * f), ParamValue::Float(db));
+        }
+        let at = |frame: i64| levels_at(&it, Tick(frame * f), rate).iter().map(|l| l.1).collect::<Vec<_>>();
+        assert_eq!(at(50), [-2.0], "on a keyframe");
+        assert_eq!(at(45), [-1.0, -2.0], "between two");
+        assert_eq!(at(12), [-1.0], "before the first");
+        assert_eq!(at(100), [-3.0], "after the last");
+        assert_eq!(at(5), [-1.0, -2.0, -3.0], "not on the clip");
+        assert_eq!(at(110), [-1.0, -2.0, -3.0], "past its end");
     }
 }

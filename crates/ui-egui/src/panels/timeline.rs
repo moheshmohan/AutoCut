@@ -3019,7 +3019,10 @@ fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence, layout: &
                 EdgeKind::Stretch => Drag::Stretch { clip, edge, delta: Tick::ZERO, from: t, linked: !mods.alt },
                 EdgeKind::Remix => Drag::Remix { clip, delta: Tick::ZERO, from: t },
             }),
-            (_, Grab::Volume { clip, .. }) if resp.drag_started() => super::timeline_volume::start(seq, layout, clip, p).map(Drag::Volume),
+            (_, Grab::Volume { clip, .. }) if resp.drag_started() => {
+                let group = if mods.shift { super::timeline_volume::group(&app.session, seq, clip) } else { Vec::new() };
+                super::timeline_volume::start(seq, layout, clip, p, group).map(Drag::Volume)
+            }
             (_, Grab::Volume { clip, .. }) => {
                 super::timeline_volume::add_keyframe(app, seq, layout, clip, p.x);
                 None

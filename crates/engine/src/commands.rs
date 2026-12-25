@@ -4047,6 +4047,15 @@ fn build() -> Vec<CommandSpec> {
             has_seq,
             |s, p| keyframe_op(s, p, "set")
         ),
+        cmd!(
+            "effects.setVolumes",
+            "Change Volume",
+            [],
+            None,
+            r#"{"levels":[{"clip":id,"mediaTime":ticks?,"value":dB}],"merge":bool?,"begin":bool?} (the Volume level of several clips as one undo step, all or none: the keyframe at `mediaTime`, or without it the level of a clip that has no keyframes)"#,
+            has_seq,
+            set_volumes
+        ),
         // ================= Project panel =================
         cmd!("project.select", "Select Project Items", [], None, r#"{"items":[id]}"#, always, |s, p| {
             s.state.project_selection =
@@ -4461,6 +4470,50 @@ fn set_mode(key: Option<&mut filmcraft_project::Keyframe>, mode: Option<KeyMode>
 /// the playhead fallback is pinned to the clip's last tick. `add` replies `{added, mediaTime}`:
 /// whether it added the keyframe or (it is a toggle) removed the one there, and the media time of
 /// that keyframe. `delete` replies `{removed}`: whether a keyframe sat exactly at `mediaTime`.
+/// `effects.setVolumes`: several clips' Volume levels as one edit, all or none (upstream #6164).
+fn set_volumes(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "effects.setVolumes";
+    let levels = p.get("levels").and_then(Value::as_array).filter(|a| !a.is_empty()).ok_or_else(|| bad(CMD, "need `levels`: [{clip, value}]"))?;
+    let levels: Vec<(ClipId, Option<Tick>, f64)> = levels
+        .iter()
+        .map(|l| {
+            let clip = clip_p(l, "clip").ok_or_else(|| bad(CMD, "each level needs `clip`"))?;
+            let time = match l.get("mediaTime") {
+                None | Some(Value::Null) => None,
+                Some(t) => Some(Tick(t.as_i64().ok_or_else(|| bad(CMD, "`mediaTime` must be ticks"))?)),
+            };
+            Ok((clip, time, f64_p(l, "value").ok_or_else(|| bad(CMD, "each level needs `value` (dB)"))?))
+        })
+        .collect::<Result<_>>()?;
+    let count = levels.len();
+    // the updates of one drag are one undo step
+    let merge = bool_p(p, "merge").unwrap_or(false).then_some("setVolumes");
+    if bool_p(p, "begin").unwrap_or(false) {
+        s.history.merge_key = None;
+    }
+    s.edit_sequence_as("Change Volume", merge, |q, _, _| {
+        for (clip, time, value) in levels {
+            let (_, it) = q.find_item_mut(clip).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
+            let none = || bad(CMD, format!("clip {} has no Volume", clip.0));
+            let effect = it.effect_mut("volume").ok_or_else(none)?;
+            if let Some(filmcraft_project::ParamKind::Float { min, max, .. }) = effect.def().and_then(|d| d.param("level")).map(|d| &d.kind)
+                && !(*min..=*max).contains(&value)
+            {
+                return Err(bad(CMD, format!("`value` must be between {min} and {max}, got {value}")));
+            }
+            let level = effect.param_mut("level").ok_or_else(none)?;
+            let slot = match time {
+                Some(at) => level.keyframes.iter_mut().find(|k| k.time == at).map(|k| &mut k.value).ok_or_else(|| bad(CMD, "no keyframe at that time"))?,
+                None if level.is_animated() => return Err(bad(CMD, format!("the Volume of clip {} has keyframes: name one with `mediaTime`", clip.0))),
+                None => &mut level.value,
+            };
+            *slot = ParamValue::Float(value);
+        }
+        Ok(())
+    })?;
+    Ok(json!({"levels": count}))
+}
+
 fn keyframe_op(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     let c = clip_p(p, "clip").ok_or_else(|| bad("keyframe", "need `clip`"))?;
     let pid = str_p(p, "param").ok_or_else(|| bad("keyframe", "need `param`"))?.to_string();
