@@ -4891,3 +4891,4 @@ speech	Language	语言
 	Not used: {name}	未使用：{name}
 	Not every proxy was attached	并非所有代理都已附加
 	Nothing attached: another project was opened meanwhile	未附加任何内容：期间打开了其他项目
+	Unsaved changes to “{name}” were kept as an auto-save	对“{name}”未保存的更改已保留为自动保存

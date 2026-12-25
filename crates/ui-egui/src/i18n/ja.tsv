@@ -5248,3 +5248,4 @@ speech	Language	言語
 	Not used: {name}	未使用：{name}
 	Not every proxy was attached	一部のプロキシは関連付けられませんでした
 	Nothing attached: another project was opened meanwhile	関連付けは行われませんでした：その間に別のプロジェクトが開かれました
+	Unsaved changes to “{name}” were kept as an auto-save	「{name}」の未保存の変更は自動保存として残されました

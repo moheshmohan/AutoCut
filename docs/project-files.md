@@ -243,7 +243,7 @@ and nothing is written.
 | `file.saveAs {path, overwrite?}` | File ▸ Save As… (⇧⌘S) | write and adopt the new path |
 | `file.saveCopy {path, overwrite?}` | File ▸ Save a Copy… (⌥⌘S) | write a copy; the project keeps its path and unsaved state |
 | `file.revert` | File ▸ Revert | reload the last saved version, discarding changes |
-| `file.open {path}` | File ▸ Open Project… (⌘O) | returns `{schemaVersion, migrated}` |
+| `file.open {path, force?}` | File ▸ Open Project… (⌘O) | returns `{schemaVersion, migrated}`, and `snapshot` when it replaced unsaved changes |
 
 In the UI, Save / Save As / Save a Copy without a `path` show a file dialog.
 Open Project… shows one too. In the desktop app, when the current project has unsaved changes, it
@@ -252,15 +252,30 @@ then asks *"Save changes to 'X' before closing?"* with **Cancel**, **Don't Save*
 keeps the current project and its changes). File ▸ Open Recent and Home's Recent list ask the same
 way, and so do New Project (`newProject.*`) and Demo Project (`openDemoProject.*`), from File ▸ New,
 their shortcuts, Home's cards and, for Demo Project, the empty Timeline. An agent's
-`engine.execute` (and so the MCP bridge's `command_run`) is not asked and runs at once, as before;
-when it replaces unsaved changes its answer says so (`"discardedChanges": "<project name>"`), as
-does the status line. Headless sessions (`filmcraft-cli`, the headless MCP server) are unchanged.
+`engine.execute` (and so the MCP bridge's `command_run`) is not asked and runs at once;
+[below](#replacing-a-project-with-unsaved-changes) is what becomes of the changes.
 
 From the shell, `filmcraft-cli new <p.fcproj>` makes an empty project there (its folder too),
 named after the file, and saves it; it never writes over a file. `--project <p.fcproj>` naming a
 `.fcproj` that does not exist yet does the same before its command (`filmcraft-cli --project
 "Akku Tesla.fcproj" --save photos pick --album …`). A missing path that is not a `.fcproj` is an
 error, as an open of any missing file is.
+
+### Replacing a project with unsaved changes
+
+`file.newProject`, `file.openDemoProject`, `file.open` (the open project's own file too),
+`file.revert`, `file.recover` and `file.import` with `replace` first write a project with unsaved
+changes to its auto-save versions, at once and in every session (the app, `filmcraft-cli`, the
+headless MCP server). The answer's `snapshot` is that file; open it to have the changes back.
+`file.listAutoSaves {name, dir}` lists a replaced project's versions; `dir` may only be the open
+project's auto-save folder or one a snapshot went to.
+
+- A project never saved, in a session without auto-save (the command line tool, a script), has
+  nowhere for a copy. It is replaced as before, and the answer names it:
+  `"discardedChanges": "<project name>"`. So it is in a browser.
+- When the copy cannot be written (a full disk, a folder without permission), the command fails and
+  the project stays. Save it, or pass `"force": true` to replace it anyway.
+- Don't Save in the interface goes on either way.
 
 ## Auto Save
 
@@ -384,7 +399,7 @@ write (two fsynced files).
 | `file.discardRecovery {id?, all?}` | delete a candidate's journal |
 | `file.autoSaveNow` | write an auto-save now (if anything is unsaved) |
 | `file.autoSaveStatus` | prefs, folders, last auto-save / journal times, last encode/write ms and bytes |
-| `file.listAutoSaves` | auto-save files of the current project, newest first |
+| `file.listAutoSaves {name?, dir?}` | auto-save files of the current project (or of a replaced one, by name and folder), newest first |
 | `prefs.get {key?}` / `prefs.set {key, value}` or `{values:{…}}` / `prefs.reset {category?}` | settings (below) |
 
 UI automation ids: `recovery.recover` (Recover, or Recover Anyway), `recovery.open` (Open Saved

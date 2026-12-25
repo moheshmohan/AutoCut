@@ -932,7 +932,12 @@ fn leave(app: &mut FilmcraftApp, ctx: &egui::Context, prompt: &ClipDialogDraft) 
             }
         }
         command => {
-            if let Err(e) = app.session.execute(command, finish(prompt)) {
+            let mut params = finish(prompt);
+            // the prompt was the question: a copy that can't be written must not stop the answer
+            if let Some(p) = params.as_object_mut() {
+                p.insert("force".into(), json!(true));
+            }
+            if let Err(e) = app.session.execute(command, params) {
                 app.ui.status = e.to_string();
             }
         }

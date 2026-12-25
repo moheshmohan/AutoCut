@@ -4762,3 +4762,4 @@ speech	Language	언어
 	Not used: {name}	사용되지 않음: {name}
 	Not every proxy was attached	일부 프록시가 연결되지 않았습니다
 	Nothing attached: another project was opened meanwhile	연결되지 않음: 그동안 다른 프로젝트가 열렸습니다
+	Unsaved changes to “{name}” were kept as an auto-save	“{name}”의 저장되지 않은 변경 사항이 자동 저장으로 보관되었습니다

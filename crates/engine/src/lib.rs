@@ -138,6 +138,7 @@ pub mod relink;
 pub mod remix;
 pub mod remove_object;
 pub mod render_cache;
+mod replace_project;
 pub mod review;
 pub mod review_finish;
 pub mod safe_zones;
@@ -292,6 +293,10 @@ pub enum EngineError {
         "projectFileChanged: {path} was changed on disk after this session opened or last saved it. Nothing was saved. To replace it, save again with `overwrite: true` (filmcraft-cli: --overwrite); to keep both, use file.saveCopy or file.saveAs with another path"
     )]
     ProjectFileChanged { path: String },
+    /// A project with unsaved changes would be replaced and the copy of them could not be written
+    /// (`replace_project`): the project stays, and `force: true` replaces it anyway.
+    #[error("{0}; save the project first, or pass {{\"force\": true}} to discard its unsaved changes")]
+    UnsavedChanges(String),
     #[error("{0}")]
     Other(String),
 }
@@ -747,6 +752,9 @@ pub struct Session {
     pub prefs_path: Option<std::path::PathBuf>,
     /// Auto-save ring + crash-recovery journal (native frontends start it; None = off).
     pub persistence: Option<autosave::Persistence>,
+    /// Folders that hold versions of replaced projects, newest last: the only places besides the
+    /// open project's own where `file.listAutoSaves` looks.
+    pub(crate) snapshot_dirs: Vec<std::path::PathBuf>,
     /// Schema version of the file at `path` as found on disk (older = upgraded on load; the first
     /// save over it keeps a backup of the original).
     pub loaded_schema: u32,
@@ -997,6 +1005,7 @@ impl Session {
             prefs: Default::default(),
             prefs_path: None,
             persistence: None,
+            snapshot_dirs: Vec::new(),
             loaded_schema: filmcraft_format::SCHEMA_VERSION,
             based_on: None,
             previews: Arc::new(previews::PreviewStore::temp()),
@@ -2005,6 +2014,8 @@ mod locked_clip_edits_tests;
 #[cfg(test)]
 mod loudness_tests;
 #[cfg(test)]
+mod marker_find_tests;
+#[cfg(test)]
 mod masks_tests;
 #[cfg(test)]
 mod media_browser_tests;
@@ -2060,6 +2071,8 @@ mod recipes_tests;
 mod relink_tests;
 #[cfg(test)]
 mod remix_tests;
+#[cfg(test)]
+mod replace_project_tests;
 #[cfg(test)]
 mod ripple_delete_tests;
 #[cfg(test)]
@@ -2118,8 +2131,6 @@ mod voiceover_tests;
 mod work_area_tests;
 #[cfg(test)]
 mod youtube_tests;
-#[cfg(test)]
-mod marker_find_tests;
 
 #[cfg(test)]
 mod review_2026_tests;

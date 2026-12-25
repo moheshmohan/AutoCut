@@ -4735,3 +4735,4 @@ speech	Language	Jezik
 	Not used: {name}	Nije korišteno: {name}
 	Not every proxy was attached	Nisu svi proksiji priloženi
 	Nothing attached: another project was opened meanwhile	Ništa nije priloženo: u međuvremenu je otvoren drugi projekat
+	Unsaved changes to “{name}” were kept as an auto-save	Nesačuvane promjene u „{name}” zadržane su kao automatski sačuvana verzija

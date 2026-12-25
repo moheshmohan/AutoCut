@@ -4729,3 +4729,4 @@ speech	Language	Sprache
 	Not used: {name}	Nicht verwendet: {name}
 	Not every proxy was attached	Nicht alle Proxys wurden angehängt
 	Nothing attached: another project was opened meanwhile	Nichts angehängt: Inzwischen wurde ein anderes Projekt geöffnet
+	Unsaved changes to “{name}” were kept as an auto-save	Nicht gespeicherte Änderungen an „{name}“ wurden als automatische Speicherung behalten

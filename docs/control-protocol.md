@@ -403,8 +403,9 @@ project that already has a path to that path. Confirmations still ask: `file.rev
 downloaded (`{"dialog": "modelDownload"}`). New Project, Demo Project and Open with unsaved
 changes ask only from the interface (`ui.menu.invoke` answers `{"dialog": "newProject"}`,
 `"openDemoProject"` or `"openProject"`; click `<dialog>.save`, `.dontSave` or `.cancel`).
-`engine.execute` runs them at once and adds `"discardedChanges": "<project name>"` to the answer
-when unsaved changes were replaced ([project-files.md](project-files.md)). A save over a project
+`engine.execute` runs them at once; when unsaved changes were replaced the answer says where they
+are now (`"snapshot": "<auto-save file>"`), or `"discardedChanges": "<project name>"` when there was
+nowhere to keep them ([project-files.md](project-files.md#replacing-a-project-with-unsaved-changes)). A save over a project
 file that changed on disk asks from the interface (`{"dialog": "saveConflict"}`; click
 `saveConflict.overwrite`, `.saveCopy` or `.cancel`), while `engine.execute` gets an error starting
 with `projectFileChanged:` and saves nothing; `"overwrite": true` in the command's params saves

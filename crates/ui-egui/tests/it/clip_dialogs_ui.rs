@@ -784,10 +784,10 @@ fn open_and_open_recent_ask_before_replacing_unsaved_changes() {
 }
 
 /// An agent's `engine.execute` of New / Demo / Open is not asked (a script can't answer a
-/// prompt) and runs as before, but replacing unsaved changes is said: `discardedChanges` in the
-/// answer and the status line.
+/// prompt) and runs at once, but what becomes of unsaved changes is said, in the answer and on the
+/// status line: `snapshot`, the copy kept of them, or `discardedChanges` when nowhere keeps one.
 #[test]
-fn engine_execute_replaces_without_asking_but_says_what_was_discarded() {
+fn engine_execute_replaces_without_asking_but_says_what_became_of_the_changes() {
     let mut d = Driver::new();
     d.edit();
     let name = d.app().session.project.name.clone();
@@ -799,4 +799,14 @@ fn engine_execute_replaces_without_asking_but_says_what_was_discarded() {
     // nothing unsaved: nothing said
     let r = d.exec("file.openDemoProject", json!({}));
     assert!(r.get("discardedChanges").is_none(), "{r}");
+    // a saved project has a folder for the copy
+    let dir = std::env::temp_dir().join(format!("fc-replace-says-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    d.exec("file.saveAs", json!({"path": dir.join("film.fcproj").to_string_lossy()}));
+    d.edit();
+    let r = d.exec("file.newProject", json!({"name": "Scripted"}));
+    assert!(r["snapshot"].as_str().is_some_and(|p| std::path::Path::new(p).exists()), "{r}");
+    assert!(r.get("discardedChanges").is_none(), "{r}");
+    assert!(d.app().ui.status.contains("film") && d.app().ui.status.contains("kept"), "{}", d.app().ui.status);
+    let _ = std::fs::remove_dir_all(&dir);
 }

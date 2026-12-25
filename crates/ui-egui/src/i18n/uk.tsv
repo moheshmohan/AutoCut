@@ -1538,3 +1538,4 @@ speech	Language	Мова
 	Not used: {name}	Не використано: {name}
 	Not every proxy was attached	Приєднано не всі проксі
 	Nothing attached: another project was opened meanwhile	Нічого не приєднано: тим часом відкрито інший проєкт
+	Unsaved changes to “{name}” were kept as an auto-save	Незбережені зміни в «{name}» збережено як автозбереження

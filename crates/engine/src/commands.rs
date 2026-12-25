@@ -14,6 +14,7 @@ use filmcraft_project::{
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick, TimeRange, parse_timecode};
 use serde_json::{Value, json};
 
+use crate::replace_project::{Unsaved, keep_unsaved};
 use crate::{EngineError, Result, Session};
 
 type Run = fn(&mut Session, &Value) -> Result<Value>;
@@ -1004,7 +1005,8 @@ fn detect_image_sequence(s: &Session, path: &str) -> bool {
 
 /// `file.import`'s parameters (`reuse`: see [`already_imported`]; `wait`: for the transcodes or
 /// proxies the project's ingest settings ask for).
-const IMPORT_PARAMS: &str = r#"{"paths":[str],"bin":binId?,"imageSequence":bool?,"fps":f64?,"replace":bool?,"reuse":bool?,"wait":bool=false}"#;
+const IMPORT_PARAMS: &str =
+    r#"{"paths":[str],"bin":binId?,"imageSequence":bool?,"fps":f64?,"replace":bool?,"force":bool? (with replace),"reuse":bool?,"wait":bool=false}"#;
 
 /// The media item that already holds the file at `path` (`file.import` with `reuse`): one whose
 /// file is `path`, else one whose content identity (size and fingerprint) is that file's — the
@@ -1700,8 +1702,9 @@ fn marker_list_mut(s: &mut Session) -> Result<(ItemId, Tick)> {
 fn build() -> Vec<CommandSpec> {
     let mut v = vec![
         // ================= File =================
-        cmd!("file.newProject", "Project…", ["File", "New"], Some("Cmd+Alt+N"), r#"{"name":str}"#, always, |s, p| {
+        cmd!("file.newProject", "Project…", ["File", "New"], Some("Cmd+Alt+N"), r#"{"name":str,"force":bool?}"#, always, |s, p| {
             let name = str_p(p, "name").unwrap_or("Untitled").to_string();
+            let unsaved = keep_unsaved(s, bool_p(p, "force").unwrap_or(false))?;
             crate::masks::discard_jobs(s);
             s.document_epoch = s.document_epoch.saturating_add(1);
             s.project_instance = std::sync::Arc::new(());
@@ -1716,9 +1719,12 @@ fn build() -> Vec<CommandSpec> {
             s.saved_revision = s.revision;
             s.events.push(crate::Event::ProjectChanged { revision: s.revision });
             // the project as `project_inspect` names it (#1545: an agent needs no extra round trip)
-            Ok(json!({"name": name, "revision": s.revision}))
+            let mut answer = json!({"name": name, "revision": s.revision});
+            unsaved.note(&mut answer);
+            Ok(answer)
         }),
-        cmd!("file.openDemoProject", "Demo Project", ["File", "New"], None, "{}", always, |s, _| {
+        cmd!("file.openDemoProject", "Demo Project", ["File", "New"], None, r#"{"force":bool?}"#, always, |s, p| {
+            let unsaved = keep_unsaved(s, bool_p(p, "force").unwrap_or(false))?;
             let (p, seq) = crate::demo::demo_project(&s.media);
             s.document_epoch = s.document_epoch.saturating_add(1);
             s.project_instance = std::sync::Arc::new(());
@@ -1736,7 +1742,9 @@ fn build() -> Vec<CommandSpec> {
             s.saved_revision = s.revision;
             s.events.push(crate::Event::ProjectChanged { revision: s.revision });
             s.events.push(crate::Event::OpenSequence(seq));
-            Ok(json!({"sequence": seq.0}))
+            let mut answer = json!({"sequence": seq.0});
+            unsaved.note(&mut answer);
+            Ok(answer)
         }),
         cmd!(
             "file.newSequence",
@@ -1921,15 +1929,23 @@ fn build() -> Vec<CommandSpec> {
                     .map(Some)
                     .ok_or_else(|| bad("file.import", "image sequence `fps` must be a number from 1 to 240"))?,
             };
+            // the replaced project's unsaved changes: where they are now is in the answer
+            let mut kept = Value::Null;
             if bool_p(p, "replace").unwrap_or(false) {
                 let name = s.project.name.clone();
-                s.execute("file.newProject", json!({ "name": name }))?;
+                kept = s.execute("file.newProject", json!({"name": name, "force": bool_p(p, "force").unwrap_or(false)}))?;
             }
             // one undo step for all of it, however many files (a Google Photos pick of hundreds
             // would otherwise fill the history), with their records, proxies and documents
             let label = import_label(&paths);
             let wait = bool_p(p, "wait").unwrap_or(false);
-            s.one_undo_step(&label, |s| import_paths(s, paths, bin, as_sequence, image_rate, reuse, wait))
+            let mut answer = s.one_undo_step(&label, |s| import_paths(s, paths, bin, as_sequence, image_rate, reuse, wait))?;
+            for key in ["snapshot", "discardedChanges"] {
+                if let (Some(said), Some(answer)) = (kept.get(key), answer.as_object_mut()) {
+                    answer.insert(key.into(), said.clone());
+                }
+            }
+            Ok(answer)
         }),
         cmd!(
             "file.exportInterchange",
@@ -1994,16 +2010,17 @@ fn build() -> Vec<CommandSpec> {
         cmd!("file.revert", "Revert", ["File"], None, "{}", has_saved_path, |s, _| {
             let path = s.path.clone().ok_or_else(|| bad("file.revert", "project was never saved"))?;
             let keep = s.state.active_sequence;
-            let r = open_project(s, &path)?;
+            // Revert drops the edits on purpose
+            let r = open_project(s, &path, true)?;
             if let Some(k) = keep.filter(|k| s.project.sequence(*k).is_some()) {
                 s.state.active_sequence = Some(k);
                 s.state.open_sequences = vec![k];
             }
             Ok(r)
         }),
-        cmd!("file.open", "Open Project…", ["File"], Some("Cmd+O"), r#"{"path":str}"#, always, |s, p| {
+        cmd!("file.open", "Open Project…", ["File"], Some("Cmd+O"), r#"{"path":str,"force":bool?}"#, always, |s, p| {
             let path = str_p(p, "path").ok_or_else(|| bad("file.open", "need `path`"))?.to_string();
-            open_project(s, &path)
+            open_project(s, &path, bool_p(p, "force").unwrap_or(false))
         }),
         cmd!("file.recover", "Recover Unsaved Changes…", ["File"], None, r#"{"id":str?}"#, has_recovery, |s, p| recover(s, str_p(p, "id"))),
         cmd!("file.discardRecovery", "Discard Unsaved Changes", [], None, r#"{"id":str?,"all":bool?}"#, has_recovery, |s, p| {
@@ -2062,9 +2079,13 @@ fn build() -> Vec<CommandSpec> {
                 "recoverable": per.candidates.len(),
             }))
         }),
-        query!("file.listAutoSaves", "Browse Auto-Saves", "{}", |s, _| {
-            let dir = auto_save_dir(s);
-            let files = filmcraft_format::autosave::list_auto_saves(&dir, &auto_save_name(s));
+        query!("file.listAutoSaves", "Browse Auto-Saves", r#"{"name":str?,"dir":str?}"#, |s, p| {
+            // `name` and `dir`: another project's versions, such as the one New or Open just
+            // replaced (its `snapshot` names the folder)
+            let dir = crate::replace_project::list_dir(s, str_p(p, "dir"))
+                .ok_or_else(|| bad("file.listAutoSaves", "`dir` must be an auto-save folder: the open project's own, or the one a `snapshot` went to"))?;
+            let name = str_p(p, "name").map_or_else(|| auto_save_name(s), str::to_string);
+            let files = filmcraft_format::autosave::list_auto_saves(&dir, &name);
             Ok(json!({"dir": dir, "files": files.iter().rev().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>()}))
         }),
         query!("prefs.get", "Get Preferences", r#"{"key":str?}"#, |s, p| match str_p(p, "key") {
@@ -5789,13 +5810,17 @@ pub(crate) fn install_project(s: &mut Session, mut proj: filmcraft_project::Proj
     crate::project_tools::warn_untrusted_scratch(s);
 }
 
-fn open_project(s: &mut Session, path: &str) -> Result<Value> {
+fn open_project(s: &mut Session, path: &str, discard: bool) -> Result<Value> {
     let path = &crate::export_tools::expand_home(path);
     let bytes = s.services.read_file_bounded(path, filmcraft_format::MAX_PROJECT_BYTES).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     let loaded = filmcraft_format::decode(&bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     let (from, migrated, to) = (loaded.schema_version, loaded.migrated(), filmcraft_format::schema_for(&loaded.project));
+    // after the file is read: a full set of versions drops its oldest, which may be this very file
+    let unsaved = keep_unsaved(s, discard)?;
+    // then nothing on disk holds the opened project, and it stays unsaved
+    let on_disk = unsaved == Unsaved::None || s.services.file_size(path).is_ok();
     crate::masks::discard_jobs(s);
-    install_project(s, loaded.project, Some(path.to_string()), true);
+    install_project(s, loaded.project, Some(path.to_string()), on_disk);
     s.based_on = Some((path.to_string(), crate::autosave::FileStamp::of_bytes(&bytes)));
     if let Some(view) = loaded.view {
         s.restore_project_view(view);
@@ -5810,7 +5835,9 @@ fn open_project(s: &mut Session, path: &str) -> Result<Value> {
         s.toast(format!("Upgraded project from schema v{from} to v{to}; the original is kept as a backup when you save"));
     }
     let missing = crate::relink::on_open(s);
-    Ok(json!({"path": path, "schemaVersion": from, "migrated": migrated, "missingMedia": missing}))
+    let mut answer = json!({"path": path, "schemaVersion": from, "migrated": migrated, "missingMedia": missing});
+    unsaved.note(&mut answer);
+    Ok(answer)
 }
 
 /// Load a recovery candidate (newest when `id` is None) as the current, unsaved project.
@@ -5823,6 +5850,7 @@ fn recover(s: &mut Session, id: Option<&str>) -> Result<Value> {
     let c = per.candidates.get(idx).cloned().ok_or_else(|| bad("file.recover", "there are no unsaved changes to recover"))?;
     let saved_at = per.local_time(c.meta.saved_unix);
     let loaded = crate::autosave::load_candidate(&c).map_err(EngineError::Other)?;
+    let unsaved = keep_unsaved(s, false)?;
     install_project(s, loaded.project, c.meta.project_path.clone(), false);
     // The recovered changes still build on the file the crashed session had: a project file saved
     // since then stays "newer" for this session's journal too, until the project is saved.
@@ -5839,18 +5867,20 @@ fn recover(s: &mut Session, id: Option<&str>) -> Result<Value> {
     }
     crate::autosave::discard_candidate(&c).map_err(|e| EngineError::Other(e.to_string()))?;
     s.toast(format!("Recovered unsaved changes to {} from {saved_at}", c.meta.project_name));
-    Ok(json!({
+    let mut answer = json!({
         "id": c.id,
         "name": c.meta.project_name,
         "path": c.meta.project_path,
         "savedAt": saved_at,
         "revision": c.meta.revision,
         "projectFile": c.project_file,
-    }))
+    });
+    unsaved.note(&mut answer);
+    Ok(answer)
 }
 
 /// Where auto-saves of the current project go.
-fn auto_save_dir(s: &Session) -> std::path::PathBuf {
+pub(crate) fn auto_save_dir(s: &Session) -> std::path::PathBuf {
     if s.path.is_some()
         && let Some(d) =
             crate::project_tools::trusted_scratch(s.project.settings.scratch.auto_save.as_deref(), s.path.as_deref(), &s.prefs.auto_save.scratch_folders)
@@ -5864,6 +5894,6 @@ fn auto_save_dir(s: &Session) -> std::path::PathBuf {
     }
 }
 
-fn auto_save_name(s: &Session) -> String {
+pub(crate) fn auto_save_name(s: &Session) -> String {
     s.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.project.name.clone())
 }

@@ -5249,3 +5249,4 @@ speech	Language	Idioma
 	Not used: {name}	No se ha usado: {name}
 	Not every proxy was attached	No se han adjuntado todos los proxies
 	Nothing attached: another project was opened meanwhile	No se ha adjuntado nada: entretanto se abrió otro proyecto
+	Unsaved changes to “{name}” were kept as an auto-save	Los cambios sin guardar de “{name}” se conservaron como autoguardado

@@ -855,9 +855,10 @@ pub fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut params:
     let unlink_from = (menu && id == "clip.link" && params.get("clips").is_none() && params.get("clip").is_none()).then(|| selected_links(app));
     // `engine.execute` (agents, the MCP bridge) is not asked before New / Demo / Open replace a
     // project with unsaved changes: the Save prompt is the interface's, and a script must not stop
-    // on a question it can't see. It runs as before, but the loss is said, in the answer
-    // (`discardedChanges`: the project's name) and on the status line, never silently.
-    let discarding = (!menu && crate::panels::clip_dialogs::REPLACES_PROJECT.contains(&id) && app.session.is_dirty()).then(|| app.session.project.name.clone());
+    // on a question it can't see. The engine keeps a copy of the changes among the auto-saves
+    // when it can; its answer (`snapshot` or `discardedChanges`) and the status line say what
+    // became of them, never silently.
+    let replacing = (!menu && crate::panels::clip_dialogs::REPLACES_PROJECT.contains(&id) && app.session.is_dirty()).then(|| app.session.project.name.clone());
     let saving = (menu && matches!(id, "file.save" | "file.saveAll" | "file.saveAs" | "file.saveCopy")).then(|| params.clone());
     let r = app.session.execute(id, params);
     // Save over a project file that changed on disk: ask what to keep. An agent's `engine.execute`
@@ -865,14 +866,13 @@ pub fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut params:
     if let (Some(params), Err(filmcraft_engine::EngineError::ProjectFileChanged { .. })) = (&saving, &r) {
         return Ok(crate::panels::clip_dialogs::ask_save_conflict(app, id, params, None));
     }
-    let mut r = r.map_err(|e| e.to_string());
-    if let Some(name) = discarding
-        && let Ok(v) = &mut r
-    {
-        if let Some(answer) = v.as_object_mut() {
-            answer.insert("discardedChanges".into(), json!(name));
-        }
-        app.ui.status = tlf!("Unsaved changes to “{name}” were discarded", name);
+    let r = r.map_err(|e| e.to_string());
+    if let (Some(name), Ok(v)) = (replacing, &r) {
+        app.ui.status = if v["snapshot"].is_string() {
+            tlf!("Unsaved changes to “{name}” were kept as an auto-save", name)
+        } else {
+            tlf!("Unsaved changes to “{name}” were discarded", name)
+        };
     }
     if let (Some(before), Ok(v)) = (unlink_from, &r)
         && v["linked"] == json!(false)

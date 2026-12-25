@@ -4764,3 +4764,4 @@ speech	Language	Langue
 	Not used: {name}	Non utilisé : {name}
 	Not every proxy was attached	Tous les proxys n’ont pas été associés
 	Nothing attached: another project was opened meanwhile	Rien n’a été associé : un autre projet a été ouvert entre-temps
+	Unsaved changes to “{name}” were kept as an auto-save	Les modifications non enregistrées de « {name} » ont été conservées dans un enregistrement automatique

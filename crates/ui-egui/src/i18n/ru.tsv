@@ -4730,3 +4730,4 @@ speech	Language	Язык
 	Not used: {name}	Не использован: {name}
 	Not every proxy was attached	Прикреплены не все прокси
 	Nothing attached: another project was opened meanwhile	Ничего не прикреплено: тем временем был открыт другой проект
+	Unsaved changes to “{name}” were kept as an auto-save	Несохранённые изменения в «{name}» сохранены как автосохранение
