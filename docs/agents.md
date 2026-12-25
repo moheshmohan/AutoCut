@@ -245,7 +245,7 @@ progress and stop it:
   that follows the exports: it ends when they do (`exportQueue`: `running`, `items`), and
   `jobs.cancel` on it cancels them. An export of the queue that fails is in its item, as with `wait`.
 - A command that turns out to have nothing to do (`off: true`) answers at once, without a job. As a
-  job, `clip.cutOut` makes two undo steps: the mask, then its movement.
+  job, `clip.cutOut` is one undo step too, unless something else is edited while it runs.
 - `insta360.download` without `wait` only downloads, unless `import: true` is given: the job then goes
   on until the recordings are imported, one at a time, in one undo step (`done` of `total` counts
   them, and their lenses are lined up on a thread of their own). `insta360.import {wait: false}` does

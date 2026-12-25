@@ -1,5 +1,6 @@
-//! What becomes of a project's unsaved changes when New, Demo Project, Open, Revert, a recovery or
-//! an import with `replace` puts another project in its place (upstream #3621, #5449).
+//! What becomes of a project's unsaved changes when New, a project from a template, Demo Project,
+//! Open, Revert, a recovery or an import with `replace` puts another project in its place (upstream
+//! #3621, #5449).
 //!
 //! The interface asks Save / Don't Save / Cancel first; an agent's command is never asked. So the
 //! unsaved project is written to its auto-save versions before it goes, and the answer names that

@@ -4,7 +4,7 @@
 //! | command | does |
 //! |---|---|
 //! | `insta360.list` | the recordings in `folders` (default: Studio's download folder and every mounted camera card), newest first: stem, when it was shot, file, size, proxy, whether it has finished downloading, the camera |
-//! | `insta360.import` | imports recordings (`names` — full stems like `VID_20260913_114003_00_093` or Studio's short `VID_093` — or `since`/`until` dates, or `all`) as 360° media: VR Properties from the file, the camera's `.lrv` attached as the proxy (`proxies`), the lenses aligned (`align`); a file already in the project is reused; optionally `reframe` puts them in the active sequence reframed; `wait: false` imports them as a job, one at a time, the lenses lined up on a thread of its own |
+//! | `insta360.import` | imports recordings (`names` — full stems like `VID_20260913_114003_00_093` or Studio's short `VID_093` — or `since`/`until` dates, or `all`) as 360° media: VR Properties from the file, the camera's `.lrv` attached as the proxy (`proxies`), the lenses aligned (`align`); a file already in the project is reused; `wait: false` imports them as a job, one at a time, the lenses lined up on a thread of its own |
 //! | `insta360.download` | asks Insta360 Studio (signed in to the user's Insta360 cloud) to download `names`, driving its Cloud Media list with the local vision agent (the `chrome` lock, as every agent that moves the mouse), as a job (`jobs.list`, whose entry then says in `insta360` what was fetched); with `wait`, waits for the files and imports them (`import`, default on); without, the job goes on to import them, one at a time, only if `import` is given as true |
 //!
 //! The engine only runs them: finding files and driving Studio is `filmcraft-insta360`'s, a layer

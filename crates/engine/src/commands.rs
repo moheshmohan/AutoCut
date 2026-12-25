@@ -3881,8 +3881,10 @@ fn build() -> Vec<CommandSpec> {
                         } else {
                             prm.set_at(mt, v.clone());
                         }
-                        if prm.keyframes.len() > before {
-                            set_mode(prm.keyframes.iter_mut().find(|k| k.time == mt), mode);
+                        if prm.keyframes.len() > before
+                            && let Some(k) = prm.keyframes.iter_mut().find(|k| k.time == mt)
+                        {
+                            set_mode(k, mode);
                         }
                         (prm.keyframes.len(), v)
                     };
@@ -3955,7 +3957,9 @@ fn build() -> Vec<CommandSpec> {
                         return Err(bad("effects.toggleAnimation", format!("`{pid}` cannot be animated")));
                     }
                     prm.toggle_animation(mt);
-                    set_mode(prm.keyframes.first_mut(), mode);
+                    if let Some(k) = prm.keyframes.first_mut() {
+                        set_mode(k, mode);
+                    }
                     Ok(())
                 })?;
                 Ok(Value::Null)
@@ -4481,9 +4485,9 @@ fn new_key_mode(cmd: &str, p: &Value) -> Result<Option<KeyMode>> {
     str_p(p, "interpolation").or_else(|| str_p(p, "interp")).map(|n| crate::keyframe_ease::mode_p(cmd, n)).transpose()
 }
 
-/// Give `key` the mode the command was given; without one it keeps its own.
-fn set_mode(key: Option<&mut filmcraft_project::Keyframe>, mode: Option<KeyMode>) {
-    if let (Some(k), Some((kind, steps))) = (key, mode) {
+/// Give `k` the mode the command was given; without one it keeps its own.
+fn set_mode(k: &mut filmcraft_project::Keyframe, mode: Option<KeyMode>) {
+    if let Some((kind, steps)) = mode {
         k.interp = kind;
         if steps.is_some() {
             k.segment_mut().steps = steps;
@@ -4491,11 +4495,6 @@ fn set_mode(key: Option<&mut filmcraft_project::Keyframe>, mode: Option<KeyMode>
     }
 }
 
-/// `effects.addKeyframe` / `deleteKeyframe` / `moveKeyframe` / `setKeyframe` / `setKeyframeInterpolation`.
-/// An explicit `time` keeps its place, outside the clip too (#1055, as in `effects.setParam`); only
-/// the playhead fallback is pinned to the clip's last tick. `add` replies `{added, mediaTime}`:
-/// whether it added the keyframe or (it is a toggle) removed the one there, and the media time of
-/// that keyframe. `delete` replies `{removed}`: whether a keyframe sat exactly at `mediaTime`.
 /// `effects.setVolumes`: several clips' Volume levels as one edit, all or none (upstream #6164).
 fn set_volumes(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "effects.setVolumes";
@@ -4540,6 +4539,11 @@ fn set_volumes(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"levels": count}))
 }
 
+/// `effects.addKeyframe` / `deleteKeyframe` / `moveKeyframe` / `setKeyframe` / `setKeyframeInterpolation`.
+/// An explicit `time` keeps its place, outside the clip too (#1055, as in `effects.setParam`); only
+/// the playhead fallback is pinned to the clip's last tick. `add` replies `{added, mediaTime}`:
+/// whether it added the keyframe or (it is a toggle) removed the one there, and the media time of
+/// that keyframe. `delete` replies `{removed}`: whether a keyframe sat exactly at `mediaTime`.
 fn keyframe_op(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     let c = clip_p(p, "clip").ok_or_else(|| bad("keyframe", "need `clip`"))?;
     let pid = str_p(p, "param").ok_or_else(|| bad("keyframe", "need `param`"))?.to_string();
@@ -4610,7 +4614,9 @@ fn keyframe_op(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                         }
                         k.value = value;
                     }
-                    set_mode(prm.keyframes.iter_mut().find(|k| k.time == mt_now), mode);
+                    if let Some(k) = prm.keyframes.iter_mut().find(|k| k.time == mt_now) {
+                        set_mode(k, mode);
+                    }
                 }
                 reply = json!({"added": added, "mediaTime": mt_now.0});
             }
@@ -4654,7 +4660,7 @@ fn keyframe_op(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                 if mode.is_none() && ease_edit.is_empty() {
                     k.interp = filmcraft_project::Interpolation::Linear;
                 }
-                set_mode(Some(k), mode);
+                set_mode(k, mode);
                 ease_edit.apply(k);
                 reply = crate::keyframe_ease::segment_json(k);
             }
