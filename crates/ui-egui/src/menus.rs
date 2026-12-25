@@ -341,10 +341,12 @@ pub fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut params:
         object.insert("target".into(), json!("source"));
     }
     // Add Marker from a key, a button or a menu, on a marker's frame, opens that marker's Edit
-    // Marker dialog instead of stacking a second marker there (upstream 98d72eb35). An agent's
-    // `engine.execute` always adds, so scripts get the marker they ask for.
+    // Marker dialog instead of stacking a second marker there (upstream 98d72eb35), and so does an
+    // Add Colored Marker command. An agent's `engine.execute` always adds, so scripts get the
+    // marker they ask for.
     if menu
-        && id == "markers.add"
+        // (a colour command refuses a `color` of its own: the engine says so)
+        && (id == "markers.add" || (filmcraft_engine::marker_color_commands::color_of(id).is_some() && params.get("color").is_none_or(Value::is_null)))
         && let Some(marker) = crate::panels::marker_properties::open_at_playhead(app, &params)
     {
         return Ok(json!({"dialog": "editMarker", "marker": marker}));
@@ -1162,8 +1164,8 @@ pub fn menu_items_for(session: &filmcraft_engine::Session) -> Vec<MenuItem> {
         let label = match c.id {
             // Clip ▸ Link says what Cmd+L will do, as the Timeline's clip menu does
             "clip.link" if filmcraft_engine::commands::link_unlinks(session, &session.state.selection) => "Unlink".into(),
-            // Edit ▸ Label items carry the names from Settings ▸ Labels
-            _ => match c.id.strip_prefix("edit.label.").and_then(filmcraft_project::Label::from_name) {
+            // Edit ▸ Label and Markers ▸ Add Colored Marker items carry the names from Settings ▸ Labels
+            _ => match label_choice_of(c.id) {
                 Some(l) => session.prefs.labels.name(l),
                 None => c.label.into(),
             },
@@ -1379,10 +1381,15 @@ fn menu_level(
     }
 }
 
-/// Only Edit ▸ Label choices get a swatch. Other commands keep their usual menu layout.
+/// The label an Edit ▸ Label or Markers ▸ Add Colored Marker command stands for.
+fn label_choice_of(id: &str) -> Option<filmcraft_project::Label> {
+    id.strip_prefix("edit.label.").and_then(filmcraft_project::Label::from_name).or_else(|| filmcraft_engine::marker_color_commands::color_of(id))
+}
+
+/// Only Edit ▸ Label and Markers ▸ Add Colored Marker choices get a swatch. Other commands keep
+/// their usual menu layout.
 fn label_menu_swatch(id: &str, labels: &filmcraft_engine::settings::LabelPrefs) -> Option<egui::Color32> {
-    let label = id.strip_prefix("edit.label.").and_then(filmcraft_project::Label::from_name)?;
-    Some(label_color(labels, label))
+    Some(label_color(labels, label_choice_of(id)?))
 }
 
 /// The user's colour for label `l` (Preferences ▸ Labels), else the built-in one.
@@ -1482,6 +1489,8 @@ mod parse_shortcut_tests {
         labels.colors.get_mut(&key).unwrap().color = "#12ab34".into();
 
         assert_eq!(label_menu_swatch("edit.label.Iris", &labels), Some(egui::Color32::from_rgb(0x12, 0xab, 0x34)));
+        assert_eq!(label_menu_swatch("markers.add.iris", &labels), Some(egui::Color32::from_rgb(0x12, 0xab, 0x34)));
+        assert_eq!(label_menu_swatch("markers.add", &labels), None);
         assert_eq!(label_menu_swatch("edit.clear", &labels), None);
         assert_eq!(label_menu_swatch("edit.label.invalid", &labels), None);
     }

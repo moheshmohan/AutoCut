@@ -6,6 +6,7 @@
 use std::sync::mpsc::{Sender, channel};
 
 use egui_kittest::Harness;
+use filmcraft_project::{ItemId, Label};
 use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
 use serde_json::json;
@@ -36,6 +37,22 @@ impl Driver {
         let mut d = Driver { harness, tx };
         d.frames(4);
         d
+    }
+
+    /// Bind `keys` to `command`.
+    fn bind(&mut self, command: &str, keys: &str) {
+        self.exec("shortcuts.set", json!({"command": command, "keys": keys}));
+        self.frames(2);
+    }
+
+    fn key(&mut self, key: &str) {
+        self.ok("ui.key", json!({"key": key}));
+        self.frames(3);
+    }
+
+    fn focus(&mut self, panel: &str) {
+        self.ok("ui.set", json!({"focused": panel}));
+        self.frames(2);
     }
 
     fn has_element(&mut self, id: &str) -> bool {
@@ -217,4 +234,76 @@ fn add_marker_in_the_source_monitor_on_a_marker_opens_its_dialog() {
     let draft = d.harness.state().ui.marker_properties.as_ref().map(|m| (m.marker, m.owner));
     assert_eq!(draft, Some((id, Owner::Source(5))), "the clip marker's dialog");
     assert_eq!(count(&d), before, "no second marker on the clip");
+}
+
+#[test]
+fn a_bound_color_key_adds_its_marker_at_the_playhead_and_undo_takes_it_away() {
+    let mut d = Driver::demo();
+    d.bind("markers.add.mango", "Shift+F9");
+    let playhead = d.harness.state().session.sequence_rate().tick_of(40);
+    d.exec("playhead.set", json!({"time": playhead.0}));
+    d.focus("Timeline");
+    let before = d.harness.state().session.active_sequence().unwrap().markers.clone();
+    d.key("Shift+F9");
+    let after = d.harness.state().session.active_sequence().unwrap().markers.clone();
+    assert_eq!(after.len(), before.len() + 1, "the key adds one marker");
+    let added = after.iter().find(|m| !before.iter().any(|b| b.id == m.id)).unwrap();
+    assert_eq!(added.color, Label::Mango);
+    assert_eq!(added.start, d.harness.state().session.playhead());
+    d.exec("edit.undo", json!({}));
+    assert_eq!(d.harness.state().session.active_sequence().unwrap().markers, before, "Undo takes it away");
+}
+
+/// On a marker's frame a color key opens that marker's Edit Marker dialog, as M does, instead of
+/// stacking a second marker there.
+#[test]
+fn a_bound_color_key_on_a_marker_opens_its_dialog_like_add_marker() {
+    let mut d = Driver::demo();
+    d.bind("markers.add.mango", "Shift+F9");
+    let existing = d.exec("markers.add", json!({"frame": 30}))["marker"].as_u64().unwrap();
+    let at = d.harness.state().session.active_sequence().unwrap().markers.iter().find(|m| m.id.0 == existing).unwrap().start;
+    d.harness.state_mut().session.set_playhead(at);
+    d.focus("Timeline");
+    let before = d.harness.state().session.active_sequence().unwrap().markers.clone();
+    d.key("Shift+F9");
+    assert_eq!(d.harness.state().ui.marker_properties.as_ref().map(|m| m.marker), Some(existing), "the marker's dialog opens");
+    assert_eq!(d.harness.state().session.active_sequence().unwrap().markers, before, "no second marker");
+    // a color command refuses a `color` of its own there too, instead of opening the dialog
+    d.harness.state_mut().ui.marker_properties = None;
+    d.frames(2);
+    let reply = d.call("ui.menu.invoke", json!({"id": "markers.add.mango", "params": {"color": "Blue"}}));
+    d.frames(2);
+    assert_ne!(reply["ok"], json!(true), "{reply}");
+    assert!(d.harness.state().ui.marker_properties.is_none(), "no dialog");
+    assert_eq!(d.harness.state().session.active_sequence().unwrap().markers, before, "no marker");
+}
+
+#[test]
+fn a_bound_color_key_marks_the_source_clip_when_source_has_focus() {
+    let mut d = Driver::demo();
+    d.bind("markers.add.teal", "Shift+F9");
+    d.exec("source.open", json!({"item": 5}));
+    d.focus("Source");
+    let sequence = d.harness.state().session.active_sequence().unwrap().clone();
+    let source_markers = |d: &Driver| filmcraft_engine::clip_ops::source_view(&d.harness.state().session, ItemId(5)).unwrap().markers;
+    let before = source_markers(&d);
+    d.key("Shift+F9");
+    let after = source_markers(&d);
+    assert_eq!(after.len(), before.len() + 1, "the Source clip gets the marker");
+    assert!(after.iter().any(|m| m.color == Label::Teal && !before.iter().any(|b| b.id == m.id)));
+    assert_eq!(d.harness.state().session.active_sequence().unwrap(), &sequence, "the sequence does not");
+}
+
+/// Markers ▸ Add Colored Marker shows the label names of Settings ▸ Labels.
+#[test]
+fn the_add_colored_marker_menu_shows_label_names_from_settings() {
+    let mut d = Driver::demo();
+    let item = |d: &Driver| {
+        let items = filmcraft_ui_egui::menus::menu_items_for(&d.harness.state().session);
+        items.into_iter().find(|i| i.id == "markers.add.rose").expect("Markers, Add Colored Marker, Rose")
+    };
+    assert_eq!(item(&d).label, "Rose");
+    assert_eq!(item(&d).path, ["Markers", "Add Colored Marker"]);
+    d.harness.state_mut().session.prefs.labels.colors.get_mut("rose").unwrap().name = "Hero shot".into();
+    assert_eq!(item(&d).label, "Hero shot");
 }

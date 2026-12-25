@@ -86,6 +86,13 @@ nothing more. The application-wide forward Delete (Project ▸ Clear) never remo
 selected in the Project panel while Effect Controls has focus. With no keyframe selected, Clear
 acts on the Timeline selection as before.
 
+## One key per marker colour
+
+Edit ▸ Keyboard Shortcuts lists an Add Marker command for each of the 16 marker colours
+(`markers.add.<colour>`), unbound in every built-in preset. Bind one to add a marker of that colour
+in one keystroke; it marks the Source clip when the Source monitor has focus, as Add Marker does.
+Tests: `crates/engine/src/marker_color_commands.rs`, `crates/ui-egui/tests/it/marker_edit_ui.rs`.
+
 ## Skipped Premiere default shortcuts
 
 | Premiere command (key, scope) | Reason |

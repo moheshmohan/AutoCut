@@ -80,6 +80,7 @@ mod keyframe_move;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod loopback_http;
 pub mod loudness;
+pub mod marker_color_commands;
 mod marker_edit;
 mod marker_export;
 mod marker_find;

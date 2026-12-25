@@ -452,6 +452,14 @@ most 8192 bytes without credentials; `""` clears it, omitted or null keeps it; i
 changes). `markers.delete` takes the same owner and ids. Every refused value leaves the project
 and undo history unchanged. Source markers outside the clip's range are refused, not clamped.
 
+**One command per marker colour** (upstream #5567, AV606). `markers.add.<colour>`
+(`markers.add.violet` … `markers.add.yellow`, the 16 label colours) under Markers ▸ Add Colored
+Marker, so each colour can have its own key in Edit ▸ Keyboard Shortcuts; they ship unbound. Each
+is `markers.add` with its colour: the same `target`, `time`, `name`, `comment`, `author` and
+`durationFrames`, one undo step, and `color` is refused. A bound key marks the Source clip when the
+Source monitor has focus, and on a marker's frame opens that marker's Edit Marker dialog, as M
+does. The menu and the shortcut list show (and find) the names given in Settings ▸ Labels.
+
 **Finding markers across the project** (upstream #5566, AV605). `markers.find {text?, in?,
 caseSensitive?, color?, kind?}` lists the markers of every sequence, every media item and every
 clip on a timeline. `text` matches the name or the comment (`in:"all"`, the default) or only one
