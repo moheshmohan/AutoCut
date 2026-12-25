@@ -136,6 +136,8 @@ pub struct Mp4Source {
     horizon: Option<std::sync::OnceLock<Option<filmcraft_media::spherical::Horizon>>>,
     /// The playable audio tracks in file order: `info.audio_streams[k]` describes `audios[k]`.
     audios: Vec<Mp4Audio>,
+    /// The reel named by the `tmcd` track ([`timecode_reel`]).
+    reel: Option<String>,
 }
 
 pub fn sniff(b: &[u8]) -> bool {
@@ -566,6 +568,7 @@ impl Mp4Source {
             Some(t) => HeldVideo::of(t, video_held),
             None => HeldVideo { count: 0, cut_order: None },
         };
+        let reel = timecode_reel(&file);
         let horizon = (insta.is_some() && spherical.as_ref().is_some_and(|s| !s.is_equirect())).then(std::sync::OnceLock::new);
         Ok(Self {
             info,
@@ -579,6 +582,7 @@ impl Mp4Source {
             insta360,
             horizon,
             audios,
+            reel,
         })
     }
 
@@ -722,6 +726,10 @@ impl MediaSource for Mp4Source {
     fn video_frame(&self, req: FrameRequest) -> Result<Arc<VideoFrame>, MediaError> {
         let f = self.video_at(req.time.max(Tick::ZERO))?;
         Ok(f)
+    }
+
+    fn reel(&self) -> Option<String> {
+        self.reel.clone()
     }
 
     fn spherical(&self) -> Option<filmcraft_media::Spherical> {
@@ -1134,6 +1142,18 @@ fn presentation_duration(file: &Mp4File, t: &filmcraft_isobmff::Track) -> Tick {
         Ok(t) if t > 0 => Tick(t),
         _ => media,
     }
+}
+
+/// The source (reel) name of the timecode track the start timecode comes from (the first `tmcd`
+/// track with a start frame), cleaned with [`filmcraft_media::clean_reel`]: what the camera, or the
+/// tool that wrote the file, called the tape. A name on another timecode track is not this source's,
+/// so it is not used.
+fn timecode_reel(file: &Mp4File) -> Option<String> {
+    let tc = file.tracks.iter().find_map(|t| match t.codec() {
+        Some(CodecConfig::Timecode(tc)) if tc.start_frame.is_some() => Some(tc),
+        _ => None,
+    })?;
+    filmcraft_media::clean_reel(tc.name.as_deref()?)
 }
 
 /// [`filmcraft_media::ReaderOpener`] for MP4/MOV.
