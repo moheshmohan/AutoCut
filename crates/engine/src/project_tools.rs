@@ -92,7 +92,15 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         }),
         spec("file.saveAsTemplate", "Save as Template…", &["File"], None, r#"{"name":str?,"path":str?}"#, always, save_as_template),
         query("file.templates", "List Project Templates", &[], None, "{}", always, list_templates),
-        spec("file.newProjectFromTemplate", "New Project from Template", &[], None, r#"{"template":name|path,"name":str?}"#, always, new_from_template),
+        spec(
+            "file.newProjectFromTemplate",
+            "New Project from Template",
+            &[],
+            None,
+            r#"{"template":name|path,"name":str?,"force":bool?}"#,
+            always,
+            new_from_template,
+        ),
         spec(
             "file.importFromMediaBrowser",
             "Import from Media Browser",
@@ -723,9 +731,7 @@ fn new_from_template(s: &mut Session, p: &Value) -> Result<Value> {
     let bytes = s.services.read_file_bounded(&path, filmcraft_format::MAX_PROJECT_BYTES).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     let mut proj = filmcraft_format::decode(&bytes).map_err(|e| EngineError::Other(e.to_string()))?.project;
     crate::doc_path::absolutize(&mut proj, Some(&path), crate::doc_path::FindMedia::of(s));
-    if s.is_dirty() && !bool_p(p, "force").unwrap_or(false) {
-        return Err(EngineError::Other("the project has unsaved changes: save it first, or pass {\"force\": true} to discard them".into()));
-    }
+    let unsaved = crate::replace_project::keep_unsaved(s, bool_p(p, "force").unwrap_or(false))?;
     let name = str_p(p, "name").unwrap_or("Untitled").to_string();
     proj.name = name.clone();
     proj.root.name = name;
@@ -749,7 +755,9 @@ fn new_from_template(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(q) = s.state.active_sequence {
         s.events.push(crate::Event::OpenSequence(q));
     }
-    Ok(json!({"items": s.project.items.len()}))
+    let mut answer = json!({"items": s.project.items.len()});
+    unsaved.note(&mut answer);
+    Ok(answer)
 }
 
 // ---------------------------------------------------------------------------------------------

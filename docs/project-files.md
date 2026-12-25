@@ -263,12 +263,12 @@ error, as an open of any missing file is.
 
 ### Replacing a project with unsaved changes
 
-`file.newProject`, `file.openDemoProject`, `file.open` (the open project's own file too),
-`file.revert`, `file.recover` and `file.import` with `replace` first write a project with unsaved
-changes to its auto-save versions, at once and in every session (the app, `filmcraft-cli`, the
-headless MCP server). The answer's `snapshot` is that file; open it to have the changes back.
-`file.listAutoSaves {name, dir}` lists a replaced project's versions; `dir` may only be the open
-project's auto-save folder or one a snapshot went to.
+`file.newProject`, `file.newProjectFromTemplate`, `file.openDemoProject`, `file.open` (the open
+project's own file too), `file.revert`, `file.recover` and `file.import` with `replace` first write
+a project with unsaved changes to its auto-save versions, at once and in every session (the app,
+`filmcraft-cli`, the headless MCP server). The answer's `snapshot` is that file; open it to have the
+changes back. `file.listAutoSaves {name, dir}` lists a replaced project's versions; `dir` may only be
+the open project's auto-save folder or one a snapshot went to.
 
 - A project never saved, in a session without auto-save (the command line tool, a script), has
   nowhere for a copy. It is replaced as before, and the answer names it:
@@ -395,7 +395,7 @@ write (two fsynced files).
 | Id | |
 |---|---|
 | `file.recoveryList` | candidates: `id`, `projectName`, `projectPath`, `savedAt`, `revision`, `cleanExit`, `projectFile` (`untitled` / `unchanged` / `newer` / `missing` / `unknown`), `projectModifiedAt`, `primaryAction` (`recover` / `openSaved` / `later`)… |
-| `file.recover {id?}` | recover (newest when no `id`), even over a newer project file (the result's `projectFile` says so; check `primaryAction` first). From the UI, `{}` opens the recovery dialog |
+| `file.recover {id?, force?}` | recover (newest when no `id`), even over a newer project file (the result's `projectFile` says so; check `primaryAction` first). From the UI, `{}` opens the recovery dialog |
 | `file.discardRecovery {id?, all?}` | delete a candidate's journal |
 | `file.autoSaveNow` | write an auto-save now (if anything is unsaved) |
 | `file.autoSaveStatus` | prefs, folders, last auto-save / journal times, last encode/write ms and bytes |

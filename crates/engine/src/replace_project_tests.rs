@@ -193,3 +193,41 @@ fn versions_are_listed_only_from_auto_save_folders() {
     s.shutdown();
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A project made from a template replaces the open one as the others do.
+#[test]
+fn a_project_from_a_template_keeps_the_one_it_replaces() {
+    let (mut s, d) = session("template");
+    let template = d.join("ep.fcproj").to_string_lossy().to_string();
+    s.execute("file.saveAsTemplate", json!({"path": template})).unwrap();
+    let before = edited_demo(&mut s, 1.0);
+    let r = s.execute("file.newProjectFromTemplate", json!({"template": template, "name": "Ep 2"})).unwrap();
+    assert_eq!(read(r["snapshot"].as_str().unwrap_or_else(|| panic!("{r}"))), before);
+    assert!(s.project.name == "Ep 2" && !s.is_dirty());
+    s.shutdown();
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// So does a recovery: refused when no copy of the open project can be written, unless `force`.
+#[test]
+fn a_recovery_goes_on_without_a_copy_only_with_force() {
+    let (mut a, d) = session("recover");
+    a.execute("file.newBin", json!({"name": "from the crash"})).unwrap();
+    a.sync_persistence();
+    let crashed = (*a.project).clone();
+    a.persistence.take().unwrap().simulate_crash();
+    let mut b = Session::default();
+    b.start_autosave(crate::autosave::AutosaveConfig::new(&d)).unwrap();
+    let folder = d.join(filmcraft_format::autosave::AUTO_SAVE_DIR);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::write(&folder, b"not a folder").unwrap();
+    let before = edited_demo(&mut b, 1.0);
+    let e = b.execute("file.recover", json!({})).unwrap_err();
+    assert!(matches!(e, EngineError::UnsavedChanges(_)), "{e:?}");
+    assert!(*b.project == before && b.recovery_candidates().len() == 1, "nothing was replaced");
+    let r = b.execute("file.recover", json!({"force": true})).unwrap();
+    assert_eq!(r["discardedChanges"], json!(before.name), "{r}");
+    assert_eq!(*b.project, crashed);
+    b.shutdown();
+    let _ = std::fs::remove_dir_all(&d);
+}

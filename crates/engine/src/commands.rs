@@ -2022,7 +2022,9 @@ fn build() -> Vec<CommandSpec> {
             let path = str_p(p, "path").ok_or_else(|| bad("file.open", "need `path`"))?.to_string();
             open_project(s, &path, bool_p(p, "force").unwrap_or(false))
         }),
-        cmd!("file.recover", "Recover Unsaved Changes…", ["File"], None, r#"{"id":str?}"#, has_recovery, |s, p| recover(s, str_p(p, "id"))),
+        cmd!("file.recover", "Recover Unsaved Changes…", ["File"], None, r#"{"id":str?,"force":bool?}"#, has_recovery, |s, p| {
+            recover(s, str_p(p, "id"), bool_p(p, "force").unwrap_or(false))
+        }),
         cmd!("file.discardRecovery", "Discard Unsaved Changes", [], None, r#"{"id":str?,"all":bool?}"#, has_recovery, |s, p| {
             let all = bool_p(p, "all").unwrap_or(false);
             let id = str_p(p, "id").map(str::to_string);
@@ -5841,8 +5843,9 @@ fn open_project(s: &mut Session, path: &str, discard: bool) -> Result<Value> {
     Ok(answer)
 }
 
-/// Load a recovery candidate (newest when `id` is None) as the current, unsaved project.
-fn recover(s: &mut Session, id: Option<&str>) -> Result<Value> {
+/// Load a recovery candidate (newest when `id` is None) as the current, unsaved project. `discard`:
+/// the changes of the project it replaces may go when no copy of them can be written.
+fn recover(s: &mut Session, id: Option<&str>, discard: bool) -> Result<Value> {
     let per = s.persistence.as_ref().ok_or_else(|| EngineError::Other("recovery is not running".into()))?;
     let idx = match id {
         Some(id) => per.candidates.iter().position(|c| c.id == id).ok_or_else(|| bad("file.recover", format!("no recovery session `{id}`")))?,
@@ -5851,7 +5854,7 @@ fn recover(s: &mut Session, id: Option<&str>) -> Result<Value> {
     let c = per.candidates.get(idx).cloned().ok_or_else(|| bad("file.recover", "there are no unsaved changes to recover"))?;
     let saved_at = per.local_time(c.meta.saved_unix);
     let loaded = crate::autosave::load_candidate(&c).map_err(EngineError::Other)?;
-    let unsaved = keep_unsaved(s, false)?;
+    let unsaved = keep_unsaved(s, discard)?;
     install_project(s, loaded.project, c.meta.project_path.clone(), false);
     // The recovered changes still build on the file the crashed session had: a project file saved
     // since then stays "newer" for this session's journal too, until the project is saved.
