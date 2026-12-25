@@ -348,16 +348,20 @@ fn an_export_that_loses_text_lists_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// File ▸ Import of a caption file that is partly unreadable lists what was skipped.
+/// File ▸ Import of a caption file that is partly unreadable, or of a timeline with something in it
+/// that has no place here, lists what was skipped.
 #[test]
 fn an_import_that_skips_captions_lists_them() {
     let dir = tmp("skipped");
     let srt = dir.join("broken.srt");
     // the second cue ends before it starts
     std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:05,000 --> 00:00:04,000\nTwo\n").unwrap();
-    for id in ["captions.import", "file.import"] {
+    let edl = dir.join("cut.edl");
+    let event = "001  AX       V     C        00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00";
+    std::fs::write(&edl, format!("TITLE: t\nFCM: NON-DROP FRAME\n\nSPLIT:    AUDIO DELAY=  00:00:00:05\n{event}\n")).unwrap();
+    for (id, file) in [("captions.import", &srt), ("file.import", &srt), ("file.import", &edl)] {
         let mut d = Driver::new(session(), dir.clone());
-        let picked = srt.to_string_lossy().into_owned();
+        let picked = file.to_string_lossy().into_owned();
         d.harness.state_mut().hooks.pick_files = Some(Box::new(move |_| vec![picked.clone()]));
         d.ok("ui.menu.invoke", json!({"id": id}));
         d.frames(4);

@@ -20,7 +20,12 @@ pub fn detect(path: &str, bytes: &[u8]) -> Option<Format> {
 }
 
 fn report_json(r: &filmcraft_interchange::Report) -> Vec<String> {
-    r.entries.iter().map(|e| if e.count > 1 { format!("{} (×{})", e.message, e.count) } else { e.message.clone() }).collect()
+    r.entries.iter().map(line).collect()
+}
+
+/// A report's entry as the answers say it.
+fn line(e: &filmcraft_interchange::ReportEntry) -> String {
+    if e.count > 1 { format!("{} (×{})", e.message, e.count) } else { e.message.clone() }
 }
 
 fn is_file_media(item: &filmcraft_project::ProjectItem) -> bool {
@@ -163,6 +168,8 @@ pub fn import(s: &mut Session, path: &str, bytes: &[u8], format: Format) -> Resu
         "linkedMedia": linked,
         "offlineMedia": offline,
         "report": report_json(&report),
+        // what was dropped or changed, without the report's plain notes: the app lists it
+        "warnings": report.warnings().map(line).collect::<Vec<_>>(),
     }))
 }
 
@@ -207,6 +214,22 @@ mod extension_tests {
         assert!(detect("cut.edl", edl).is_some(), "an EDL is read");
         for path in ["cut.mp4", "cut", "", ".", "cut.", "edl", "/a/edl/cut"] {
             assert!(detect(path, edl).is_none(), "{path:?}");
+        }
+    }
+
+    /// What a document lost is told apart from the plain notes of its report, so the app can list it.
+    #[test]
+    fn an_import_names_what_it_dropped() {
+        let event = "001  AX       V     C        00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00\n";
+        let split = "SPLIT:    AUDIO DELAY=  00:00:00:05\n";
+        for (edl, lost) in [(event.to_string(), 0), (format!("{split}{event}{split}"), 1)] {
+            let edl = format!("TITLE: t\nFCM: NON-DROP FRAME\n\n{edl}");
+            let format = detect("/x/cut.edl", edl.as_bytes()).unwrap();
+            let r = super::import(&mut crate::Session::default(), "/x/cut.edl", edl.as_bytes(), format).unwrap();
+            let warnings = r["warnings"].as_array().unwrap();
+            assert_eq!(warnings.len(), lost, "{r}");
+            assert!(warnings.iter().all(|w| w.as_str().is_some_and(|w| w.contains("split") && w.ends_with("(×2)"))), "{r}");
+            assert!(r["report"].as_array().unwrap().len() > lost, "the assumed frame rate is a note, not a loss: {r}");
         }
     }
 }
