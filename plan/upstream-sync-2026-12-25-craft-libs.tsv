@@ -1,0 +1,92 @@
+group	sha	date	subject	class	applies	fork_target	recommend	ported	note
+video	e9141d489e	2026-12-24	craft-video: build with mjpeg as the only feature	-	n/a	-	skip		Docs, tests, build features or training scripts.
+image-codecs	ba466b8793	2026-12-24	JPEG: report memory refused for the maps and rows of subsampled components	-	n/a	-	skip		JPEG and still codecs AutoCut does not use (it decodes JPEG with the image crate).
+atomic	7d036be2b5	2026-12-24	Font catalog: nothing put in the place of the saved list can lead its write away	-	n/a	-	skip		Callers outside AutoCut.
+image-codecs	6f94130c36	2026-12-24	image-codecs: check room for the JPEG frame the decoder takes	-	n/a	-	skip		JPEG and still codecs AutoCut does not use (it decodes JPEG with the image crate).
+svg	f47219bf7b	2026-12-24	Docs: module docs link to their own items without a path	-	n/a	-	skip		Docs only.
+image-codecs	fe05b5bb6d	2026-12-24	image-codecs: document the copy decode_jpeg_inks makes	-	n/a	-	skip		JPEG and still codecs AutoCut does not use (it decodes JPEG with the image crate).
+image-codecs	744a88f1fa	2026-12-24	image-codecs, jpeg: copy only a JPEG's headers to probe it, and skip unknown frames	-	n/a	-	skip		JPEG and still codecs AutoCut does not use (it decodes JPEG with the image crate).
+cms	84d7fb3fb5	2026-12-24	Fix what clippy of Rust 1.101 reports	-	n/a	-	skip		Lint fixes for Rust 1.101; AV588 did AutoCut's own.
+image-codecs	8c507dbd99	2026-12-24	image-codecs, jpeg: read JPEG headers in linear time and past stray bytes	-	n/a	-	skip		JPEG and still codecs AutoCut does not use (it decodes JPEG with the image crate).
+image-codecs	9d717b5403	2026-12-24	image-codecs: find a JPEG's coefficients as the decoder does	-	n/a	-	skip		JPEG and still codecs AutoCut does not use (it decodes JPEG with the image crate).
+image-codecs	983ed9648b	2026-12-24	image-codecs: size a JPEG's coefficients without copying its metadata	-	n/a	-	skip		JPEG and still codecs AutoCut does not use (it decodes JPEG with the image crate).
+image-codecs	08a1656dd2	2026-12-24	image-codecs, jpeg: report memory a JPEG decode or a TIFF export cannot get	-	n/a	-	skip		JPEG and still codecs AutoCut does not use (it decodes JPEG with the image crate).
+atomic	d68f007a68	2026-12-23	dialogs, atomic: write a new file whole without hard links, and drop a forgotten save	fix	port	crates/format/atomic.rs	port	AV587	
+platform	9e1fe082b7	2026-12-23	Crash log: a late failed write leaves a later report alone	fix	port	crates/ui-egui/crash.rs	port	AV585	
+platform	2a413f3e6d	2026-12-23	platform: a repeat writes the crash report the log could not take	fix	port	crates/ui-egui/crash.rs	port	AV585	
+platform	b147000ac7	2026-12-23	platform: a repeated panic's minute runs on the monotonic clock	fix	port	crates/ui-egui/crash.rs	port	AV585	Part of AV585.
+platform	b718de1305	2026-12-23	platform: a panic that repeats is in the crash log once a minute	fix	port	crates/ui-egui/crash.rs	port	AV585	
+platform	ad3af253b3	2026-12-23	Clipboard: keep the X11 observer running after a wait ends late	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	f36c06d1d7	2026-12-23	platform: a file list takes relative paths	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	dd418d47fe	2026-12-23	Clipboard: tell an unanswered offer check from a replaced offer	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	6e7481881c	2026-12-23	platform: any number of window reports during a mode read keeps the read's answer out	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+heif	449913e2f2	2026-12-23	heif, image-codecs: count a shared picture once in probe, refuse an overspent grid	-	n/a	-	skip		Limits inside craft-heif; AutoCut's HEIF reader has its own.
+heif	b07e95b6e5	2026-12-23	heif: count the properties of the items a call reads	-	n/a	-	skip		Limits inside craft-heif; AutoCut's HEIF reader has its own.
+heif	3fe6dff97a	2026-12-23	heif: bound the properties and references read again and again	-	n/a	-	skip		Limits inside craft-heif; AutoCut's HEIF reader has its own.
+platform	0b4a8f4870	2026-12-23	platform: a Windows contrast theme that starts during a mode read is not dark	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+heif	7f5bd2c9dc	2026-12-23	image-codecs, heif: count a grid's first tile, bound shared configurations	-	n/a	-	skip		Shared tile configurations; AutoCut keeps its own limits in crates/codecs.
+heif	7da8983433	2026-12-23	image-codecs, heif: decode a repeated grid tile once	fix	port	crates/codecs/heif.rs	port	AV584	
+platform	f5414ffbf8	2026-12-23	platform: a mode read never replaces a window report made since it began	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	93a1b32d1a	2026-12-23	platform: the watcher reads the system's light or dark mode on macOS and Windows	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+automation	e01f44fb29	2026-12-23	automation: a canceled Alt sweep leaves no gesture ids behind	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+automation	43db138113	2026-12-23	craft-automation: the agents page test reads the pages through the model	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+automation	7c2230ee9a	2026-12-23	preferences: list and highlight the settings of pages an app draws itself	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+automation	36e2b63046	2026-12-22	automation: a canceled sweep puts back only the cells it changed	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+automation	2f77a16dcc	2026-12-22	automation: a toggle sweep canceled during playback is put back	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+image-codecs	df35973904	2026-12-22	image-codecs: AVIF bounds the tile pixels of a grid before decoding	fix	port	crates/codecs/heif.rs	port	AV584	
+automation	7440f881e6	2026-12-22	automation: actions and sets in the Actions panel have a dialog cell	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+platform	509dbd44a6	2026-12-22	platform: drag-out-system no longer needs the clipboard backend	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	ae99b9c381	2026-12-22	Clipboard: check a captured offer again after its last transfer	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+cms	8c1b92a1fc	2026-12-22	cms: step unused curves as used ones, and write too fine a table with 255 points	-	n/a	-	skip		Colour profiles; AutoCut has no ICC engine.
+cms	592ea5d217	2026-12-22	cms: A curves without a table count in the overlap check too	-	n/a	-	skip		Colour profiles; AutoCut has no ICC engine.
+cms	9060497daa	2026-12-22	cms: measure unused curves without decoding them, and spare unused tone curves	-	n/a	-	skip		Colour profiles; AutoCut has no ICC engine.
+i18n	8f81100688	2026-12-22	craft-i18n: a TZ name is the whole path of a zone file	-	n/a	-	skip		Dates and time zones of the craft apps; AutoCut uses chrono.
+cms	8c58c1f86d	2026-12-22	cms: tables have two points a dimension, and unused M curves count whole	-	n/a	-	skip		Colour profiles; AutoCut has no ICC engine.
+cms	209771b018	2026-12-22	cms: refuse profiles whose lookup tables or curves are damaged	-	n/a	-	skip		Colour profiles; AutoCut has no ICC engine.
+i18n	6f918d83df	2026-12-22	craft-i18n: dates and the system's UTC offset use jiff instead of chrono	-	n/a	-	skip		Dates and time zones of the craft apps; AutoCut uses chrono.
+automation	c27fa191a3	2026-12-22	design-lint: test-lint rejects malformed save keys, counts by name alone and center-only visibility checks	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+platform	89763acb77	2026-12-22	platform: say what a drop has confirmed, and check for a running drag last	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+video	34c9368f0b	2026-12-22	I checked all five outside findings. Only one needed a file change: a on	-	n/a	-	skip		Docs, tests, build features or training scripts.
+platform	73cbff573a	2026-12-22	platform: drag something out of a window into another app (macOS)	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	7940a4fb48	2026-12-22	Clipboard: capture no offer when reads may use another clipboard	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	c9b341c725	2026-12-22	Keep a GTK settings file's caret values when it can't be read	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+automation	25f5a4d0d2	2026-12-22	automation: turning agents off frees the port of a server that starts or stops	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+platform	c0ea3b0b7c	2026-12-22	Clipboard: capture the data-control offer when no display is attached	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+automation	eb2ac66749	2026-12-22	automation: the agent link reads and writes its files off the UI thread	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+video	18920df82b	2026-12-22	Switched the inline check in fit1.py, dataset.py and probe.py to the pat	-	n/a	-	skip		Docs, tests, build features or training scripts.
+platform	0f29d62c44	2026-12-22	Test that the theme does not wait for the caret without watching for a timeout	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	a010062e3f	2026-12-22	Drain the autorelease pool after each macOS settings read, and reject negative periods	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	ce02a0d344	2026-12-22	Follow the portal's caret keys without a color scheme, and keep running gsettings reads	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	0f47fa632d	2026-12-22	platform: the Windows integrity level is read from the process token	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	1f7feb5856	2026-12-22	Keep a caret preference the portal changed while gsettings was being read	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	1574e32145	2026-12-22	Blink text carets at the system's rate and keep them steady when asked	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+video	7428d2433c	2026-12-22	Put the containment check inline in fit1.py, dataset.py and probe.py; on	-	n/a	-	skip		Docs, tests, build features or training scripts.
+automation	5efead93ac	2026-12-22	draw, imaging, automation, text: a closed row menu forgets its target (photocraft#23505)	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+platform	e5133065eb	2026-12-22	Keep captured clipboard reads on their native offer	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	e65b781205	2026-12-22	Scan bounded X11 TARGETS pages for clipboard marker	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	7b4662b96c	2026-12-22	Read native paste formats from the same captured offer	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	294fcdf85c	2026-12-22	Bind native clipboard file reads to a captured offer	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+i18n	c7e2202751	2026-12-22	Fix SonarCloud PR gate: fit1 path check, i18n test, coverage scope	-	n/a	-	skip		Dates and time zones of the craft apps; AutoCut uses chrono.
+platform	948c431608	2026-12-22	Handle extended X11 clipboard targets and abandoned transfers	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	8265a575a9	2026-12-22	Bind marked Wayland clipboard reads to one data-control offer	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	16428bd89f	2026-12-22	Read marked PNG and its target list in one X11 conversion	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+automation	6454fbb60b	2026-12-21	automation: say which token file timeouts the link sees	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+platform	e5628bc77d	2026-12-21	platform: owner-only files on Windows are created and read without starting PowerShell	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+video	86cc8fdb0c	2026-12-22	Bink probe: check command-line paths in a module with no import side effects	-	n/a	-	skip		Docs, tests, build features or training scripts.
+i18n	fc17df5597	2026-12-22	Fix SonarCloud reliability and security findings	-	n/a	-	skip		Dates and time zones of the craft apps; AutoCut uses chrono.
+platform	2eae4418de	2026-12-21	Use the confirmed native backend for marked Wayland reads	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+video	7173282319	2026-12-21	Correct stale video documentation guide references	-	n/a	-	skip		Docs, tests, build features or training scripts.
+platform	e917e2a0ac	2026-12-21	Clear the clipboard deadline after a marked read	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	3acb95e905	2026-12-21	Keep the returned flavor MIME name owned	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+platform	e4722e0f8e	2026-12-21	Read a clipboard flavor with a marker from the same offer	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+video	36e9e2eb4c	2026-12-21	Repair VP8 documentation file references	-	n/a	-	skip		Docs, tests, build features or training scripts.
+automation	4cc4c55edb	2026-12-21	Return the requested point after a synthetic input completes	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+automation	443778772e	2026-12-20	Wait for an actual control request withdrawal in the pickup deadline test	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+automation	f63d47dc83	2026-12-17	fw-r35b: the pickup-deadline trial bounds no wall-clock time: a request the server withdrew before this thread picked it up (a starved runner) is answered undra	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+platform	8667acf6dc	2026-12-14	fw-prodmerge: F4: RootEnv::system_scale (ScaleChoice::System) follows the OS text scale within 50-250% beside contrast's and motion's System; the zoom counts th	-	n/a	-	skip		Window, clipboard, caret and theme code of the craft framework; AutoCut's window layer is eframe.
+automation	dce48125a0	2026-12-14	fw-prodmerge: F5: the control server withdraws a request no frame picks up within PICKUP_DEADLINE (2 s) and answers undrawn_error at once; a picked-up request k	fix	port	apps/filmcraft/control_server.rs crates/ui-egui/control.rs crates/ui-egui/lib.rs	port	AV586	
+automation	c5b44830e2	2026-12-09	cycle pilot-fw-run-3: cargo fmt	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+automation	d48d7420aa	2026-12-09	shell-w1: net change of 3 commits	-	n/a	-	skip		The craft framework's control server and Actions panel; AutoCut has its own.
+video	d68deb3d1d	2026-12-09	craft-video: tighten the H.264 High 4:2:2 and High 10 tests	-	n/a	-	skip		Docs, tests, build features or training scripts.
+video	22c297ca6e	2026-12-09	craft-video: test that H.264 recycled picture buffers follow a change of bit depth	-	n/a	-	skip		Docs, tests, build features or training scripts.
+video	937d73b613	2026-12-09	craft-video: H.264 decode and flush report the pictures they leave out	-	n/a	-	skip		AutoCut's H.264 decoder has one entry point, so no picture can be left behind by another.
