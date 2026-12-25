@@ -172,6 +172,7 @@ pub mod taste;
 pub mod taste_history;
 pub mod text_fx;
 pub mod transcript;
+pub mod transcript_cache;
 pub mod transition_tools;
 pub mod trim;
 pub mod upscale;
@@ -2109,6 +2110,8 @@ mod tests;
 mod timeline_move_tests;
 #[cfg(test)]
 mod track_params_tests;
+#[cfg(test)]
+mod transcript_cache_tests;
 #[cfg(test)]
 mod transcript_tests;
 #[cfg(test)]

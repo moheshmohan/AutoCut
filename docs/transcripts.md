@@ -25,7 +25,7 @@ the control channel and MCP agents can do the same.
 
 | Command | What it does |
 |---|---|
-| `transcript.generate` | Transcribe media items (`items`, else the Project selection, else the media of the sequence's audio clips). Params: `model` (default `whisper-base`), `language` (`auto` = detect), `diarize`, `maxSpeakers`. One undo step. |
+| `transcript.generate` | Transcribe media items (`items`, else the Project selection, else the media of the sequence's audio clips). Params: `model` (default `whisper-base`), `language` (`auto` = detect), `diarize`, `maxSpeakers`, `reuse` (default true: take a [kept transcript](#re-use-across-projects) of the file; the result lists those items in `cached`). One undo step. |
 | `transcript.set` | Store a transcript you bring (JSON: `language`, `speakers`, `words` with `text`/`start`/`end`/`speaker`); it is sorted and made well formed. |
 | `transcript.delete` | Remove transcripts. |
 | `transcript.inspect` | The sequence transcript: words (index, text, sequence times, speaker, clip), paragraphs, speakers, the word at the playhead. |
@@ -38,6 +38,23 @@ the control channel and MCP agents can do the same.
 | `transcript.createCaptions` | Lay the words out as captions on a new caption track (`maxChars`, `lines`, `minSeconds`, `maxSeconds`, `gapFrames`). |
 | `transcript.models` / `transcript.downloadModel` | List the speech models (size, licence, installed; recognisers and the support models `silero-vad` and `ecapa-voxceleb`) / download one. |
 | `transcript.removeRetakes` | Ripple-delete every take that a retake drops (needs `media.understandSpeech`). |
+
+### Re-use across projects
+
+With Settings ▸ Media Analysis & Transcription ▸ **Cache analysis results for re-use** set to *In
+the Media Cache* (the default), `transcript.generate` keeps what it heard in
+`<media cache>/Transcripts/` and looks there first, so a file transcribed in one project is not
+transcribed again in another. With *In the project* nothing is read or written there.
+
+- A kept transcript is used only for the same file (its size and a fingerprint of its first and last
+  MiB, whatever its name or folder), the same length, model, language, speaker options and installed
+  support models. `"reuse": false` transcribes again and replaces it.
+- Only the file's own audio counts: not a proxy's while proxies are on, not a file that changed on
+  disk until the project reads it again, and not an item without a recorded identity (linking the
+  file records it).
+- `transcript.set`, renamed speakers and `media.understandSpeech` are not kept there.
+- Media Cache ▸ Delete… and the automatic deletion policy clear the folder with the rest of the
+  cache. An entry is at most 64 MiB; a damaged one is transcribed again.
 
 ## Understanding raw talking clips
 

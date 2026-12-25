@@ -8,6 +8,11 @@
 //! test installed one, else the Whisper model named by `model` from `<data dir>/models` (needs the
 //! engine feature `whisper`; without it `transcript.generate` fails with a clear error, and agents
 //! can still bring their own transcript with `transcript.set`).
+//!
+//! With Settings ▸ Media Analysis & Transcription ▸ Cache analysis results for re-use set to
+//! "In the Media Cache", what `transcript.generate` heard is kept in the media cache and reused for
+//! the same file, model and options in any project ([`crate::transcript_cache`]); the result lists
+//! those items in `cached`.
 
 use std::sync::Arc;
 
@@ -245,16 +250,26 @@ fn speech_err(e: SpeechError) -> EngineError {
     EngineError::Other(e.to_string())
 }
 
-/// The transcriber to use: the installed one, else the named catalogue model.
-pub(crate) fn transcriber(s: &Session, p: &Value) -> Result<Arc<dyn Transcriber>> {
+/// The id of the model a transcription uses: the installed transcriber's, else the named
+/// catalogue model's (known, not loaded).
+fn model_id(s: &Session, p: &Value) -> Result<String> {
     if let Some(t) = &s.transcriber {
-        return Ok(t.clone());
+        return Ok(t.id());
     }
     // Settings ▸ Media Analysis & Transcription ▸ Speech model
     let model = str_p(p, "model").unwrap_or(&s.prefs.media_analysis.whisper_model);
     if filmcraft_speech::models::find(model).is_none() {
         return Err(speech_err(SpeechError::UnknownModel(model.into())));
     }
+    Ok(model.to_string())
+}
+
+/// The transcriber to use: the installed one, else the named catalogue model.
+pub(crate) fn transcriber(s: &Session, p: &Value) -> Result<Arc<dyn Transcriber>> {
+    if let Some(t) = &s.transcriber {
+        return Ok(t.clone());
+    }
+    let model = &model_id(s, p)?;
     if !filmcraft_speech::available() {
         return Err(EngineError::Other(NO_SPEECH.into()));
     }
@@ -263,12 +278,49 @@ pub(crate) fn transcriber(s: &Session, p: &Value) -> Result<Arc<dyn Transcriber>
     filmcraft_speech::load_gpu_first(&dir, model).map_err(speech_err)
 }
 
+/// The media cache folder transcripts are kept in, when Settings ▸ Media Analysis &
+/// Transcription ▸ Cache analysis results for re-use is "In the Media Cache" (`None`: "In the
+/// project", or this session has no media cache).
+fn transcript_cache_dir(s: &Session) -> Option<std::path::PathBuf> {
+    (s.prefs.media_analysis.cache_results == "mediaCache").then(|| s.media_cache_dir()).flatten()
+}
+
+/// The identity of `item`'s file as it is now, if it is the one recorded on the item. The record
+/// is made when the file is imported, linked or read again after a change, when the media pool
+/// opens the source the audio is decoded from: a file that changed since then would be transcribed
+/// from the old source. `None` too for items without a readable file (generators, offline or
+/// missing media), for items of older projects, which have no record, and while an attached proxy
+/// is what is heard, since its audio may differ from the file's.
+fn cached_identity(s: &Session, item: ItemId) -> Option<filmcraft_project::MediaIdentity> {
+    let m = s.project.item(item)?.as_media()?;
+    let filmcraft_project::MediaRef::File { path } = &m.media else { return None };
+    if m.offline || (m.proxy.is_some() && s.media.use_proxies()) {
+        return None;
+    }
+    let file = s.media.follow(path).ok()?;
+    let identity = crate::relink::identity_of(&*s.services, &file).ok()?;
+    (m.identity == Some(identity)).then_some(identity)
+}
+
+/// What a kept transcript of `item` must match to be used again.
+fn cache_key(s: &Session, item: ItemId, model: &str, opts: &Options, support: &[String]) -> Option<crate::transcript_cache::Key> {
+    Some(crate::transcript_cache::Key {
+        identity: cached_identity(s, item)?,
+        duration: s.project.item(item)?.as_media()?.duration().0,
+        model: model.to_string(),
+        language: opts.language.clone(),
+        diarize: opts.diarize,
+        max_speakers: if opts.diarize { opts.max_speakers } else { 0 },
+        support: support.to_vec(),
+    })
+}
+
 fn generate(s: &mut Session, p: &Value) -> Result<Value> {
     let items = targets(s, p);
     if items.is_empty() {
         return Err(bad("transcript.generate", "nothing to transcribe (pass `items`, select clips, or open a sequence with audio)"));
     }
-    let t = transcriber(s, p)?;
+    let model = model_id(s, p)?;
     // Settings ▸ Media Analysis & Transcription: language (or auto-detect) and speaker labelling
     let ma = &s.prefs.media_analysis;
     let default_language = if ma.language_auto_detect { None } else { Some(ma.default_language.clone()) };
@@ -288,10 +340,35 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
     let neural = s.transcriber.is_none() && opts.diarize;
     let hear = Options { diarize: opts.diarize && !neural, ..opts.clone() };
     let chunked =
-        s.transcriber.is_none() && (filmcraft_speech::models::find(&t.id()).is_some_and(|m| m.language.is_some()) || opts.language.as_deref() == Some("ml"));
+        s.transcriber.is_none() && (filmcraft_speech::models::find(&model).is_some_and(|m| m.language.is_some()) || opts.language.as_deref() == Some("ml"));
+    // the support models used here (a host's recogniser uses none of them)
+    let support: Vec<String> = [(filmcraft_speech::models::SILERO_VAD, chunked || neural), (filmcraft_speech::models::ECAPA_MODEL, neural)]
+        .into_iter()
+        .filter(|(id, used)| *used && models.as_deref().is_some_and(|dir| filmcraft_speech::models::support_file(dir, id).is_some()))
+        .map(|(id, _)| id.to_string())
+        .collect();
+    let cache = transcript_cache_dir(s);
+    let reuse = bool_p(p, "reuse").unwrap_or(true);
+    let mut cached = Vec::new();
+    // loaded at the first item the cache does not have: reusing never loads a model
+    let mut recogniser: Option<Arc<dyn Transcriber>> = None;
     // why a clip with audio could not be read (offline, still loading, a read error, too long)
     let mut unreadable: Vec<String> = Vec::new();
     for item in items {
+        let key = cache.as_ref().and_then(|_| cache_key(s, item, &model, &opts, &support));
+        if reuse
+            && let (Some(dir), Some(key)) = (&cache, &key)
+            && let Some(tr) = crate::transcript_cache::load(dir, key)
+        {
+            cached.push(item.0);
+            done.push((item, tr));
+            continue;
+        }
+        // before the audio is decoded: a model that cannot be loaded fails before a long read
+        let t = match &recogniser {
+            Some(t) => t.clone(),
+            None => recogniser.insert(transcriber(s, p)?).clone(),
+        };
         let audio = match item_audio(s, item) {
             Ok(Some(audio)) => audio,
             Ok(None) => {
@@ -321,6 +398,15 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
             filmcraft_speech::diarize::diarize_auto(&audio, &mut tr, models.as_deref(), None, opts.max_speakers);
             tr.normalize();
         }
+        // kept only if the file still is what the key says after it was read (a cheap look: its
+        // size and both ends)
+        if let (Some(dir), Some(key)) = (&cache, &key)
+            && cached_identity(s, item) == Some(key.identity)
+            && let Err(e) = crate::transcript_cache::store(dir, key, &tr)
+        {
+            // the project has the transcript; only the next project transcribes the file again
+            log::warn!("could not keep the transcript of item {} in the media cache: {e}", item.0);
+        }
         done.push((item, tr));
     }
     if done.is_empty() {
@@ -340,7 +426,7 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    Ok(json!({"items": report, "skipped": skipped, "errors": unreadable}))
+    Ok(json!({"items": report, "skipped": skipped, "errors": unreadable, "cached": cached}))
 }
 
 fn set(s: &mut Session, p: &Value) -> Result<Value> {
@@ -606,7 +692,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "transcript.generate",
             "Transcribe…",
             &["Sequence", "Transcript"],
-            r#"{"items":[id]?,"model":"whisper-base"?,"language":"en|auto"?,"diarize":bool?,"maxSpeakers":n?}"#,
+            r#"{"items":[id]?,"model":"whisper-base"?,"language":"en|auto"?,"diarize":bool?,"maxSpeakers":n?,"reuse":bool=true (a transcript of this file kept in the media cache)}"#,
             can_transcribe,
             generate,
             true,
