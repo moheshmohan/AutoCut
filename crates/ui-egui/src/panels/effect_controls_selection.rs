@@ -344,9 +344,15 @@ impl Interaction {
                 ui.painter().with_clip_rect(self.area).line_segment([rect.center_top(), rect.center_bottom()], Stroke::new(1.0, app.tokens.accent));
                 app.auto.add("effectControls.snapTarget", rect, &time.0.to_string());
             }
+            // Alt held where the drag ends: the keys are copied there and the originals stay, as in
+            // the reference (upstream 3a3fa7138)
+            let copy = ui.input(|i| i.modifiers.alt);
+            if copy && !group.ended && group.delta != Tick::ZERO {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+            }
             if group.ended {
                 if group.delta != Tick::ZERO {
-                    match app.session.execute("effects.moveKeyframes", json!({"keyframes":group.keys,"delta":group.delta.0})) {
+                    match app.session.execute("effects.moveKeyframes", json!({"keyframes":group.keys,"delta":group.delta.0,"copy":copy})) {
                         Ok(result) => {
                             if let Ok(keys) = serde_json::from_value::<Vec<KeyframeRef>>(result["keyframes"].clone()) {
                                 // undo and redo of this move take the selection with them (#6229)

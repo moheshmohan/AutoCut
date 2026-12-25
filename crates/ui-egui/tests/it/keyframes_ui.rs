@@ -448,6 +448,39 @@ fn select_keys(d: &mut Driver, keys: &[filmcraft_ui_egui::state::KeyframeRef]) {
     assert_eq!(d.harness.state().ui.keyframe_selection, keys);
 }
 
+/// Alt-drag copies the selected keyframes: the originals stay, the copies become the selection,
+/// and it is one undo step.
+#[test]
+fn alt_drag_copies_the_selected_keyframes() {
+    let (mut d, clip) = Driver::demo();
+    let keys = lane_keys(&mut d, &clip, &[("scale", 1.0), ("scale", 2.0)]);
+    select_keys(&mut d, &keys);
+    let lane = d.rect("effectControls.lane");
+    let from = center(d.rect(&key_id(&d, &keys[0])));
+    let undo = d.harness.state().session.history.undo.len();
+    let before = serde_json::to_value(&d.harness.state().session.project).unwrap();
+    let to = from + egui::vec2(lane[2] as f32 * 0.07, 0.0);
+    let alt = egui::Modifiers { alt: true, ..egui::Modifiers::NONE };
+    d.press_drag(from, to, alt);
+    assert_eq!(serde_json::to_value(&d.harness.state().session.project).unwrap(), before, "nothing is edited during the drag");
+    d.release(to, alt);
+    let selected = d.harness.state().ui.keyframe_selection.clone();
+    assert_eq!(selected.len(), 2);
+    let delta = selected[0].time - keys[0].time;
+    assert!(delta > Tick::ZERO);
+    let times: Vec<Tick> = {
+        let it = d.harness.state().session.active_sequence().unwrap().find_item(ClipId(clip.id)).unwrap().1;
+        it.effect("motion").unwrap().params["scale"].keyframes.iter().map(|k| k.time).collect()
+    };
+    for key in &keys {
+        assert!(times.contains(&key.time) && times.contains(&(key.time + delta)), "{times:?}");
+    }
+    assert_eq!(d.harness.state().session.history.undo.len(), undo + 1);
+    d.exec("edit.undo", json!({}));
+    assert_eq!(serde_json::to_value(&d.harness.state().session.project).unwrap(), before);
+    assert_eq!(d.harness.state().ui.keyframe_selection, keys, "the originals are selected again");
+}
+
 #[test]
 fn selected_keyframes_move_together_and_undo_as_one_edit() {
     let (mut d, clip) = Driver::demo();

@@ -45,6 +45,10 @@ pub(crate) fn move_many(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(COMMAND, "keyframe count must be between 1 and 4096"));
     }
     let requested = p.get("delta").and_then(Value::as_i64).ok_or_else(|| bad(COMMAND, "need an integer timeline delta"))?;
+    let copy = match p.get("copy") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| bad(COMMAND, "`copy` must be true or false"))?,
+    };
     let mut keys: Vec<Key> = serde_json::from_value(Value::Array(raw.clone())).map_err(|_| bad(COMMAND, "invalid keyframe reference"))?;
     let mut unique = HashSet::new();
     let mut saved = Vec::with_capacity(keys.len());
@@ -92,13 +96,14 @@ pub(crate) fn move_many(s: &mut Session, p: &Value) -> Result<Value> {
         key.time = k.time;
         lanes.entry((key.clip, key.effect, key.mask, key.param.clone())).or_default().push((from, k));
     }
-    s.edit_sequence("Move Keyframes", |sequence, _, _| {
+    s.edit_sequence(if copy { "Copy Keyframes" } else { "Move Keyframes" }, |sequence, _, _| {
         for (lane, moved) in lanes {
             let param = param_mut(sequence, &lane)?;
-            let from: HashSet<_> = moved.iter().map(|(t, _)| *t).collect();
+            let from: HashSet<_> = moved.iter().filter(|_| !copy).map(|(t, _)| *t).collect();
             let to: HashSet<_> = moved.iter().map(|(_, k)| k.time).collect();
             // Remove all originals before inserting any destination: selected keys can move into
-            // each other's old positions without overwriting a key still waiting to be moved.
+            // each other's old positions without overwriting a key still waiting to be moved. A copy
+            // keeps them, and replaces only a key where it lands.
             param.keyframes.retain(|k| !from.contains(&k.time) && !to.contains(&k.time));
             param.keyframes.extend(moved.into_iter().map(|(_, k)| k));
             param.keyframes.sort_by_key(|k| k.time);
@@ -194,6 +199,28 @@ mod tests {
             assert!(Arc::ptr_eq(&before, &s.project));
             assert_eq!(s.history.undo.len(), undo);
         }
+    }
+
+    /// `copy` leaves the originals where they are, replaces a key where a copy lands, selects the
+    /// copies and is one undo step.
+    #[test]
+    fn copies_keep_the_originals() {
+        let (mut s, keys) = fixture();
+        let (scale, rotation) = (values(&s, &keys[0]), values(&s, &keys[2]));
+        assert_eq!(scale.len(), 2);
+        // half a second on: the first copy lands on the second original
+        let delta = scale[1].time - scale[0].time;
+        let undo = s.history.undo.len();
+        let r = s.execute(COMMAND, json!({"keyframes": keys, "delta": delta.0, "copy": true})).unwrap();
+        let after = values(&s, &keys[0]);
+        assert_eq!(after.iter().map(|k| k.time).collect::<Vec<_>>(), [scale[0].time, scale[1].time, scale[1].time + delta]);
+        assert_eq!((&after[0], &after[1].value, &after[2].value), (&scale[0], &scale[0].value, &scale[1].value));
+        assert_eq!(values(&s, &keys[2]).len(), 2 * rotation.len());
+        assert_eq!(r["keyframes"][0]["time"], scale[1].time.0, "the reply names the copies");
+        assert_eq!(s.history.undo.len(), undo + 1);
+        s.execute("edit.undo", json!({})).unwrap();
+        assert_eq!((values(&s, &keys[0]), values(&s, &keys[2])), (scale, rotation));
+        assert!(s.execute(COMMAND, json!({"keyframes": keys, "delta": 1, "copy": "yes"})).is_err());
     }
 
     #[test]
