@@ -363,6 +363,19 @@ mod tests {
         assert!(seen > 90, "{seen}");
     }
 
+    /// These work on a file until it is written unless told not to wait: no `wait` is needed for
+    /// them to be long.
+    #[test]
+    fn processing_a_file_never_holds_up_the_app() {
+        for id in ["audio.enhanceFile", "audio.keepSpeakers", "audio.removeSpeakers"] {
+            let mut p = json!({"path": "a.wav", "out": "b.wav"});
+            assert!(is_long(id, &p), "{id}");
+            job_params(id, &mut p);
+            assert_eq!(p, json!({"path": "a.wav", "out": "b.wav", "wait": false}));
+            assert!(!is_long(id, &p), "{id}: a job already");
+        }
+    }
+
     #[test]
     fn an_imports_ingest_job_is_not_the_imports_own() {
         assert_eq!(started_job(&json!({"job": 4})), Some((4, false)));

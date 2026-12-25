@@ -292,6 +292,24 @@ fn offline_processing_lines_up_with_the_input() {
     }
 }
 
+/// Asked before every block, it can be stopped on the way: the sound is then as it was.
+#[test]
+fn offline_processing_can_be_stopped() {
+    let x = noise(6, 9000, 0.3);
+    let mut fx = VoiceIsolation::with_model(SR, 1, delay_model());
+    fx.set_param("intensity", 0.0);
+    fx.reset();
+    let mut ch = vec![x.clone()];
+    let mut asked = Vec::new();
+    assert!(!process_offline_while(&mut fx, &mut ch, &mut |done, all| {
+        asked.push((done, all));
+        done < 4096
+    }));
+    assert_eq!(asked.iter().map(|a| a.0).collect::<Vec<_>>(), [0, 4096]);
+    assert!(asked.iter().all(|a| a.1 >= x.len()), "{asked:?}");
+    assert!(ch[0] == x);
+}
+
 /// The fallback (no neural model): speech-like sound in steady noise 5 dB down comes out cleaner
 /// (measured 2026-10-22: SI-SDR 5.0 → 11.9 dB).
 #[test]

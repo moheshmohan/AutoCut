@@ -102,13 +102,13 @@ Each is large, or changes a default, or needs a build to develop.
 ## Checks still to run
 
 On the maintainer's word, in this order. The branch is `freeze-fix`: the fixes AV572–AV579, AV536, AV537 and
-AV544–AV546 of 22 December, then this sync, then what a read through all of it found (AV547, AV554–AV557).
+AV544–AV546 of 22 December, then this sync, then what a read through all of it found (AV547, AV554–AV557) and `audio.enhanceFile` as a job (AV566).
 
-1. Compile and `clippy -D warnings` the changed crates and their dependents (AV581–AV613 and the five review fixes were never compiled).
-2. The new tests: about 165, none of which has run except those of AV572–AV574.
+1. Compile and `clippy -D warnings` the changed crates and their dependents (AV581–AV613, the five review fixes and AV566 were never compiled).
+2. The new tests: about 170, none of which has run except those of AV572–AV574.
 3. One full `cargo xtask ci`, which also covers wasm, layers and assets (new AVIF fixtures).
 4. In a separate copy of the app with the demo project: the eight tools that froze the window, Find Marker, the Text
    panel's Search tab, Edit Metadata, the outline controls, the centering grids, and an export with Upscale.
 5. Speed: a second project that uses a transcribed file, with and without the media cache.
 
-Ids AV580–AV613 are used by this sync; AV580 is this record. The review fixes are AV547 and AV554–AV557. Free: AV566, AV567, AV614 on.
+Ids AV580–AV613 are used by this sync; AV580 is this record. The review fixes are AV547 and AV554–AV557; AV566 is the audio file job. Free: AV567, AV614 on.

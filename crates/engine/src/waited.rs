@@ -22,7 +22,7 @@ enum Made {
     /// The answer is what the command said when it started the job, once that ended well.
     Plain,
     /// The entry's `key`, at the pointer `at` of the answer (its last part may be new). One with an
-    /// `answer` is the whole answer (what speaks in a file, not in clips).
+    /// `answer` is the whole answer (a file processed, not clips: `crate::file_job`).
     Entry { key: &'static str, at: &'static str },
     /// The fields of the entry's `key` are the answer's too.
     Fields(&'static str),
@@ -69,6 +69,7 @@ const SHAPES: &[Shape] = &[
     made_in("audio.dereverb", "dereverb", "/outcome"),
     made_in("audio.keepSpeakers", "speakers", "/outcome"),
     made_in("audio.removeSpeakers", "speakers", "/outcome"),
+    made_in("audio.enhanceFile", "voiceFile", "/outcome"),
     made_in("audio.separateVoices", "separate", "/outcome"),
     made_in("media.analyzeScenes", "scenes", "/scenes"),
     made_in("media.checkText", "scenes", "/scenes"),
@@ -127,10 +128,10 @@ pub fn takes(command: &str) -> bool {
 }
 
 /// Whether `command` called with `params` answers only when its job is done: it is asked to, or
-/// does unless told not to (an Insta360 import; keeping the speakers of a file).
+/// does unless told not to (an Insta360 import; a file's sound processed).
 pub fn asks_to_wait(command: &str, params: &Value) -> bool {
     params.get("wait").and_then(Value::as_bool).unwrap_or_else(|| match command {
-        "insta360.import" => true,
+        "insta360.import" | "audio.enhanceFile" => true,
         "audio.keepSpeakers" | "audio.removeSpeakers" => params.get("path").is_some_and(Value::is_string),
         _ => false,
     })

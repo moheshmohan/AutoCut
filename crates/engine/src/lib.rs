@@ -56,6 +56,7 @@ pub mod export_tools;
 pub mod faces;
 pub mod fact_ledger;
 pub mod feedback;
+mod file_job;
 pub mod fingerprint;
 pub mod follow_reid;
 pub mod generate;
@@ -805,6 +806,8 @@ pub struct Session {
     pub dereverbs: dereverb::Dereverbs,
     /// Keep / Remove Speakers analyses (`audio.keepSpeakers`) written into clips when they finish.
     pub keep_speakers: keep_speakers::KeepJobs,
+    /// Files whose sound is processed in the background (`audio.enhanceFile`), and what was answered.
+    pub voice_files: file_job::FileJobs,
     /// Separate Voices jobs (`audio.separateVoices`): what the finished ones wrote.
     pub separations: separate_voices::Separations,
     /// Smooth Slow Motion jobs (`media.interpolate`) whose copies are attached when they finish.
@@ -1029,6 +1032,7 @@ impl Session {
             upscales: Default::default(),
             dereverbs: Default::default(),
             keep_speakers: Default::default(),
+            voice_files: Default::default(),
             separations: Default::default(),
             interpolations: Default::default(),
             removals: Default::default(),
@@ -1196,6 +1200,7 @@ impl Session {
         upscale::poll(self);
         dereverb::poll(self);
         keep_speakers::poll(self);
+        voice_fx::poll(self);
         separate_voices::poll(self);
         interpolate::poll(self);
         remove_object::poll(self);

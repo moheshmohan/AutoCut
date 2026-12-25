@@ -2975,10 +2975,14 @@ impl FilmcraftMcp {
 
     #[tool(
         title = "Enhance Voice in a File",
-        description = "Process a media file's sound straight to a .wav or .m4a file (`audio.enhanceFile`): `mode` \"enhance\" (Enhance Voice, default), \"isolate\" (Voice Isolation alone) or \"dereverb\" (the room's echo taken out by WPE alone; `dereverb: true` takes it out before enhance or isolate), `amount`, the level to `lufs` (-16) under a -1 dBFS true-peak limiter. Returns the loudness, noise floor (between words) and 1-4 kHz share before and after, which model ran and how fast. Files of at most 30 minutes.",
+        description = "Process a media file's sound straight to a .wav or .m4a file (`audio.enhanceFile`, a background job with progress; cancelled, it writes nothing): `mode` \"enhance\" (Enhance Voice, default), \"isolate\" (Voice Isolation alone) or \"dereverb\" (the room's echo taken out by WPE alone; `dereverb: true` takes it out before enhance or isolate), `amount`, the level to `lufs` (-16) under a -1 dBFS true-peak limiter. Returns the loudness, noise floor (between words) and 1-4 kHz share before and after, which model ran and how fast. Files of at most 30 minutes.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
-    async fn enhance_audio_file(&self, Parameters(p): Parameters<VoiceFileParams>) -> Result<CallToolResult, McpError> {
+    async fn enhance_audio_file(
+        &self,
+        Parameters(p): Parameters<VoiceFileParams>,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
         let mut v = json!({"path": p.path, "out": p.out});
         if let Some(m) = p.mode {
             v["mode"] = json!(m);
@@ -2995,7 +2999,7 @@ impl FilmcraftMcp {
         if let Some(b) = p.bitrate {
             v["bitrate"] = json!(b);
         }
-        wrap(self.run("audio.enhanceFile", v).await)
+        Ok(self.run_long("audio.enhanceFile", v, &context).await)
     }
 
     #[tool(

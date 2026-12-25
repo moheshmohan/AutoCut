@@ -756,6 +756,12 @@ impl AudioEffect for VoiceIsolation {
 /// Run `fx` over whole planar `channels` (each the same length), compensating its latency: the
 /// output lines up with the input. For offline processing of a file or a clip.
 pub fn process_offline(fx: &mut dyn AudioEffect, channels: &mut [Vec<f32>]) {
+    process_offline_while(fx, channels, &mut |_, _| true);
+}
+
+/// [`process_offline`], with `go` asked before each block (given how many samples of how many are
+/// done) whether to go on. `false` when it said no: `channels` are then as they were.
+pub fn process_offline_while(fx: &mut dyn AudioEffect, channels: &mut [Vec<f32>], go: &mut dyn FnMut(usize, usize) -> bool) -> bool {
     let n = channels.iter().map(Vec::len).min().unwrap_or(0);
     let lat = fx.latency();
     const BLOCK: usize = 4096;
@@ -764,6 +770,9 @@ pub fn process_offline(fx: &mut dyn AudioEffect, channels: &mut [Vec<f32>]) {
     let total = n + lat;
     let mut at = 0;
     while at < total {
+        if !go(at, total) {
+            return false;
+        }
         let len = BLOCK.min(total - at);
         for (b, c) in buf.iter_mut().zip(channels.iter()) {
             for (i, v) in b.iter_mut().take(len).enumerate() {
@@ -784,6 +793,7 @@ pub fn process_offline(fx: &mut dyn AudioEffect, channels: &mut [Vec<f32>]) {
         c.extend_from_slice(&o[start..end]);
         c.resize(n, 0.0);
     }
+    true
 }
 
 #[cfg(test)]

@@ -28,6 +28,7 @@ use filmcraft_time::{TICKS_PER_SECOND, Tick};
 use serde_json::{Value, json};
 
 use crate::commands::{CommandSpec, always, audio_effect_targets, bad, bool_p, str_p, target_clips_p};
+use crate::file_job::{self, FileJobs};
 use crate::{EngineError, Result, Session};
 
 pub const KEEP: &str = "audio.keepSpeakers";
@@ -137,12 +138,10 @@ struct Found {
 #[derive(Default)]
 pub struct KeepJobs {
     pending: Vec<Pending>,
-    /// Jobs on files (`path`), and their answers when done.
-    files: Vec<(u64, FileAnswer)>,
+    /// Jobs on files (`path`), and what they answered.
+    files: FileJobs,
     outcomes: BTreeMap<u64, Value>,
 }
-
-type FileAnswer = Arc<Mutex<Option<std::result::Result<Value, String>>>>;
 
 impl KeepJobs {
     fn keep(&mut self, job: u64, outcome: Value) {
@@ -399,19 +398,7 @@ fn run(s: &mut Session, p: &Value, cmd: &'static str) -> Result<Value> {
 /// Writes finished analyses into the clips (one undo step a job). Called each UI frame, by
 /// `jobs.list` and after a `wait: true` run.
 pub fn poll(s: &mut Session) {
-    let over = |s: &Session, id: u64| s.jobs.iter().find(|j| j.id == id).is_none_or(|j| j.progress.finished.load(Ordering::Relaxed));
-    for (job, answer) in std::mem::take(&mut s.keep_speakers.files) {
-        // (looked at first: a job that is over has said by then what it will)
-        let finished = over(s, job);
-        let said = lock(&answer).take();
-        match said {
-            // the whole answer (`crate::waited`)
-            Some(Ok(v)) => s.keep_speakers.keep(job, json!({"answer": v})),
-            Some(Err(e)) => s.keep_speakers.keep(job, json!({"error": e})),
-            None if finished => s.keep_speakers.keep(job, json!({"error": "stopped: nothing was written"})),
-            None => s.keep_speakers.files.push((job, answer)),
-        }
-    }
+    s.keep_speakers.files.poll(&s.jobs);
     let mut i = 0;
     while i < s.keep_speakers.pending.len() {
         let Some(pj) = s.keep_speakers.pending.get(i) else { break };
@@ -523,25 +510,10 @@ fn file(s: &mut Session, p: &Value, cmd: &'static str, path: &str, set: Settings
     if bool_p(p, "wait") != Some(false) {
         return work.run(&mut |_, _| true).map_err(|e| bad(cmd, e));
     }
-    let name = std::path::Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
     let label = if work.set.remove { "Remove Speakers" } else { "Keep Speakers" };
-    let job = crate::narration::new_job(s, format!("{label} ({name})"));
-    job.progress.total.store(FILE_STEPS, Ordering::Relaxed);
-    let out = FileAnswer::default();
-    let (prog, res, answer) = (job.progress.clone(), job.result.clone(), out.clone());
-    let id = crate::narration::spawn(s, job, false, "filmcraft-speakers", move || {
-        let t0 = web_time::Instant::now();
-        let r = work.run(&mut |step, what| {
-            prog.done.store(step, Ordering::Relaxed);
-            *lock(&prog.status) = format!("{what} {name}");
-            !prog.cancel.load(Ordering::Relaxed)
-        });
-        let status = r.as_ref().map(|_| format!("{name} done")).map_err(Clone::clone);
-        // (before the job reads as finished)
-        *lock(&answer) = Some(r);
-        crate::narration::finish(&prog, &res, status, t0);
-    })?;
-    s.keep_speakers.files.push((id, out));
+    let job = file_job::start(s, label, path, FILE_STEPS, "filmcraft-speakers", move |go| work.run(go))?;
+    let id = job.0;
+    s.keep_speakers.files.push(job);
     Ok(json!({"job": id}))
 }
 
@@ -554,7 +526,7 @@ impl FileWork {
     /// `false`; nothing is written then.
     fn run(&self, go: &mut dyn FnMut(u64, &str) -> bool) -> std::result::Result<Value, String> {
         let Self { path, src, set, .. } = self;
-        let mut step = |n: u64, what: &str| if go(n, what) { Ok(()) } else { Err("stopped: nothing was written".to_string()) };
+        let mut step = |n: u64, what: &str| if go(n, what) { Ok(()) } else { Err(file_job::STOPPED.to_string()) };
         step(0, "Listening for who speaks in")?;
         let sr = filmcraft_speech::SAMPLE_RATE;
         let len16 = (self.secs * f64::from(sr)).ceil() as usize;
@@ -665,7 +637,7 @@ fn remove_speakers(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// What a finished job found and did (`speakers` in `jobs.list`).
 pub fn outcome_json(s: &Session, job: u64) -> Option<Value> {
-    s.keep_speakers.outcomes.get(&job).cloned()
+    s.keep_speakers.outcomes.get(&job).cloned().or_else(|| s.keep_speakers.files.outcome(job))
 }
 
 pub fn commands() -> Vec<CommandSpec> {

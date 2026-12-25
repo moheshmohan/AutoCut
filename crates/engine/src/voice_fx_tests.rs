@@ -180,6 +180,69 @@ fn a_file_is_enhanced_to_wav_and_m4a() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Without what a run's own speed decides, and the job's number.
+fn steady(mut v: Value) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.remove("job");
+        o.remove("realTimeFactor");
+        if let Some(echo) = o.get_mut("dereverb").and_then(Value::as_object_mut) {
+            echo.remove("seconds");
+        }
+    }
+    v
+}
+
+/// Regression: a file was always processed on the thread that draws the app's window, which stood
+/// still until it was written. Asked not to wait it is a job, with the same answer.
+#[test]
+fn a_file_is_enhanced_in_the_background() {
+    let dir = std::env::temp_dir().join(format!("filmcraft-voice-fx-job-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("noisy.wav");
+    std::fs::write(&src, crate::previews::write_wav_f32(&noisy_speech(3.0), SR)).unwrap();
+    let (path, out) = (src.to_string_lossy().into_owned(), dir.join("out.wav"));
+    let mut s = Session::default();
+    for (mode, dereverb) in [("enhance", true), ("isolate", false), ("dereverb", false)] {
+        let p = json!({"path": path, "out": out.to_string_lossy(), "mode": mode, "dereverb": dereverb});
+        let now = s.execute(FILE, p.clone()).unwrap();
+        let written = std::fs::read(&out).unwrap();
+        std::fs::remove_file(&out).unwrap();
+        let later = crate::waited::tests::polled(&mut s, FILE, p).unwrap();
+        assert!(later["job"].is_u64(), "{later}");
+        assert_eq!(steady(later), steady(now), "{mode}");
+        assert!(std::fs::read(&out).unwrap() == written, "{mode}: the same sound");
+    }
+    // why a job failed is said too
+    let p = json!({"path": path, "out": dir.join("no/such/folder/out.wav").to_string_lossy()});
+    let e = crate::waited::tests::polled(&mut s, FILE, p).unwrap_err();
+    assert!(e.contains(FILE) && e.contains("out.wav"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Stopped anywhere on the way, nothing is written, and an older file there stays as it was.
+#[test]
+fn a_stopped_file_job_writes_nothing() {
+    let dir = std::env::temp_dir().join(format!("filmcraft-voice-fx-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("noisy.wav");
+    std::fs::write(&src, crate::previews::write_wav_f32(&noisy_speech(2.0), SR)).unwrap();
+    let out = dir.join("out.wav");
+    std::fs::write(&out, b"older").unwrap();
+    let work = open_file(&Session::default(), &json!({"path": src.to_string_lossy(), "out": out.to_string_lossy(), "dereverb": true})).unwrap();
+    for stop in [0, 10, 41, 90, 98] {
+        let mut last = 0;
+        let r = work.run(&mut |at, _| {
+            assert!((last..=FILE_STEPS).contains(&at), "{at} after {last}");
+            last = at;
+            at < stop
+        });
+        assert_eq!(r.unwrap_err(), file_job::STOPPED, "stopped at {stop}");
+        assert!(last >= stop, "{last} of {stop}");
+        assert_eq!(std::fs::read(&out).unwrap(), b"older");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_status_names_the_model_and_its_licence() {
     let mut s = Session::default();

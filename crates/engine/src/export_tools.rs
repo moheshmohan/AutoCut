@@ -926,6 +926,9 @@ pub(crate) fn job_json(s: &Session, j: &crate::Job) -> Value {
     if let Some(r) = crate::keep_speakers::outcome_json(s, j.id) {
         v["speakers"] = r;
     }
+    if let Some(r) = crate::voice_fx::outcome_json(s, j.id) {
+        v["voiceFile"] = r;
+    }
     if let Some(r) = crate::separate_voices::outcome_json(s, j.id) {
         v["separate"] = r;
     }

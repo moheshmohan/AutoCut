@@ -24,7 +24,8 @@ frames, its noise floor by minimum statistics, with the same 40 ms latency: SI-S
 on speech-like sound in white noise).
 
 Engine commands (`crates/engine/src/voice_fx.rs`): `audio.isolateVoice`, `audio.enhanceVoice`
-(and the loudness match to −16 LUFS), `audio.enhanceFile`, `audio.voiceModelStatus`,
+(and the loudness match to −16 LUFS), `audio.enhanceFile` (with `wait: false` a job, as agents'
+tools run it), `audio.voiceModelStatus`,
 `audio.downloadVoiceModel`; MCP tools `isolate_voice`, `enhance_voice`, `enhance_audio_file`;
 `filmcraft-cli audio enhance|isolate <file> --out <wav|m4a> [--download]`, `audio model`.
 

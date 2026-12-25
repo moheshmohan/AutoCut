@@ -265,6 +265,7 @@ fn what_waits_by_itself_is_asked_to_wait() {
         assert!(!asks_to_wait(id, &json!({"clips": [1]})), "{id} of clips is a job already");
         assert!(!asks_to_wait(id, &json!({"path": "a.wav", "wait": false})), "{id}");
     }
+    assert!(asks_to_wait("audio.enhanceFile", &file) && !asks_to_wait("audio.enhanceFile", &json!({"path": "a.wav", "wait": false})));
     assert!(asks_to_wait("insta360.import", &json!({})) && !asks_to_wait("audio.dereverb", &json!({})));
     assert!(asks_to_wait("audio.dereverb", &json!({"wait": true})));
 }

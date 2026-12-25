@@ -234,16 +234,18 @@ progress and stop it:
 - So does every other command with a `wait`: the 360° analyses, tracking and masks, scene detection,
   proxies, render previews, Project Manager, the audio repairs, the voice lab, model downloads,
   `provenance.restore`, `photos.fetch` and `photos.locations`, the export queue, … (`insta360.import`,
-  and `audio.keepSpeakers` / `audio.removeSpeakers` of a file, wait unless given `wait: false`). Many
-  `wait: true` answers have a form of their own (`result`, `outcome`, `track`, `outlines`,
-  `recordings`), and stay the same: `filmcraft_engine::waited` knows where the job leaves each part. Only `export.queue.cancel` waits on the app's own thread, for the
-  moment a cancelled export takes to stop.
+  `audio.enhanceFile`, and `audio.keepSpeakers` / `audio.removeSpeakers` of a file, wait unless given
+  `wait: false`). Many `wait: true` answers have a form of their own (`result`, `outcome`, `track`,
+  `outlines`, `recordings`), and stay the same: `filmcraft_engine::waited` knows where the job leaves
+  each part. Only `export.queue.cancel` waits on the app's own thread, for the moment a cancelled
+  export takes to stop.
 - What a job made is in its `jobs.list` entry, for a caller that doesn't wait: `sceneCuts`
   (`clip.sceneEditDetection`), `fetch` (`photos.fetch`), `locations` and `applied`
   (`photos.locations`, which without `wait` stores the places only with `apply: true`), `voice` (the
-  voice lab), … `export.queue.start {job: true}` (also `add` with `start`, and `retry`) names a job
-  that follows the exports: it ends when they do (`exportQueue`: `running`, `items`), and
-  `jobs.cancel` on it cancels them. An export of the queue that fails is in its item, as with `wait`.
+  voice lab), `voiceFile` (`audio.enhanceFile`: its whole answer under `answer`, or `error`), …
+  `export.queue.start {job: true}` (also `add` with `start`, and `retry`) names a job that follows the
+  exports: it ends when they do (`exportQueue`: `running`, `items`), and `jobs.cancel` on it cancels
+  them. An export of the queue that fails is in its item, as with `wait`.
 - A command that turns out to have nothing to do (`off: true`) answers at once, without a job. As a
   job, `clip.cutOut` is one undo step too, unless something else is edited while it runs.
 - `insta360.download` without `wait` only downloads, unless `import: true` is given: the job then goes
