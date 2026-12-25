@@ -230,6 +230,31 @@ fn damaged_files_are_errors_not_crashes() {
     assert!(e.contains("8192 × 8 tile"), "{e}");
 }
 
+/// A tile that several cells of a grid show is decoded once and laid in each of them; tiles that
+/// name the same bytes over and over are refused before any is decoded.
+#[test]
+fn a_grid_reads_a_repeated_tile_once() {
+    assert_eq!(tile_cells(&[1, 2, 3, 4]), [(1, vec![0]), (2, vec![1]), (3, vec![2]), (4, vec![3])]);
+    assert_eq!(tile_cells(&[7, 9, 7, 7]), [(7, vec![0, 2, 3]), (9, vec![1])]);
+    assert_eq!(tile_cells(&[5; MAX_TILES]), [(5, (0..MAX_TILES).collect::<Vec<_>>())]);
+
+    // the four tiles of a phone's photo, each made to name the whole file
+    let mut f = phone_like(&filmcraft_media::exif::build::block(None, None, None, None));
+    let whole = (f.len() as u32).to_be_bytes();
+    let iloc = f.windows(4).position(|w| w == b"iloc").unwrap();
+    // after the type: version and flags, the field sizes, the item count
+    let first = iloc + 4 + 4 + 2 + 2;
+    for k in 0..4 {
+        // an item: its id, construction method, data reference and extent count, then the extent
+        let extent = first + k * 16 + 8;
+        f[extent..extent + 4].copy_from_slice(&[0; 4]);
+        f[extent + 4..extent + 8].copy_from_slice(&whole);
+    }
+    assert_eq!(Heif::parse("p.heic", &f).unwrap().data(2).unwrap().len(), f.len(), "the test's own patch");
+    let e = decode("p.heic", &f).unwrap_err().to_string();
+    assert!(e.contains("more data than the file"), "{e}");
+}
+
 /// A real HEIC made by macOS's `sips` (an external fixture generator, like ffmpeg elsewhere; the
 /// test is skipped where it is not installed) decodes to the picture it was made from.
 #[test]

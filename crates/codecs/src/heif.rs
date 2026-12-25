@@ -482,7 +482,16 @@ impl<'a> Heif<'a> {
         })
     }
 
-    /// A grid: its tiles decoded (in parallel), laid out and cut to its output size.
+    /// The bytes item `id`'s extents name together (0 for an item without a location); an open
+    /// extent counts as the whole file.
+    fn data_len(&self, id: u32) -> u64 {
+        let whole = self.file.len() as u64;
+        self.locs.get(&id).map_or(0, |l| l.extents.iter().fold(0u64, |n, (_, len)| n.saturating_add(if *len == 0 { whole } else { *len })))
+    }
+
+    /// A grid: its tiles decoded (in parallel), laid out and cut to its output size. A tile that
+    /// several cells show is decoded once, so a small file can't name one tile in thousands of
+    /// cells and keep the decoder busy with it.
     fn grid(&self, id: u32, colour: Option<(u8, u8, u8, bool)>, depth: usize) -> Result<Pic> {
         let name = &self.name;
         let d = self.data(id)?;
@@ -513,13 +522,19 @@ impl<'a> Heif<'a> {
                 return Err(bad(name, format!("a {w} × {h} tile in a {ow} × {oh} grid of {rows} × {cols}")));
             }
         }
+        let cells = tile_cells(tiles);
+        // different items may still name the same bytes: a real grid's tiles are parts of the file
+        let coded = cells.iter().fold(0u64, |n, (t, _)| n.saturating_add(self.data_len(*t)));
+        if coded > (self.file.len() as u64).saturating_mul(2) {
+            return Err(bad(name, "a grid whose tiles hold more data than the file"));
+        }
         let mut out = vec![0u8; ow * oh * 4];
         let mut size: Option<(usize, usize)> = None;
         // a few tiles at a time, in parallel, each laid in as soon as it is decoded
         let per = rayon::current_num_threads().clamp(1, 16);
-        for (c, chunk) in tiles.chunks(per).enumerate() {
-            let decoded: Vec<Result<Pic>> = chunk.par_iter().map(|t| self.picture(*t, colour, depth + 1)).collect();
-            for (j, tile) in decoded.into_iter().enumerate() {
+        for chunk in cells.chunks(per) {
+            let decoded: Vec<Result<Pic>> = chunk.par_iter().map(|(t, _)| self.picture(*t, colour, depth + 1)).collect();
+            for (tile, (_, to)) in decoded.into_iter().zip(chunk) {
                 let tile = tile?;
                 let (w, h) = (tile.w as usize, tile.h as usize);
                 // every tile the first one's size, within its share
@@ -527,14 +542,15 @@ impl<'a> Heif<'a> {
                 if (w, h) != (tw, th) || !fits(w, h) {
                     return Err(bad(name, format!("a {w} × {h} tile in a {ow} × {oh} grid of {tw} × {th} tiles")));
                 }
-                let k = c * per + j;
-                let (x0, y0) = ((k % cols) * tw, (k / cols) * th);
-                for y in 0..h.min(oh.saturating_sub(y0)) {
-                    let n = w.min(ow.saturating_sub(x0)) * 4;
-                    let src = tile.rgba.get(y * w * 4..y * w * 4 + n);
-                    let at = ((y0 + y) * ow + x0) * 4;
-                    if let (Some(src), Some(dst)) = (src, out.get_mut(at..at + n)) {
-                        dst.copy_from_slice(src);
+                for k in to {
+                    let (x0, y0) = ((k % cols) * tw, (k / cols) * th);
+                    for y in 0..h.min(oh.saturating_sub(y0)) {
+                        let n = w.min(ow.saturating_sub(x0)) * 4;
+                        let src = tile.rgba.get(y * w * 4..y * w * 4 + n);
+                        let at = ((y0 + y) * ow + x0) * 4;
+                        if let (Some(src), Some(dst)) = (src, out.get_mut(at..at + n)) {
+                            dst.copy_from_slice(src);
+                        }
                     }
                 }
             }
@@ -554,6 +570,23 @@ impl<'a> Heif<'a> {
         }
         pic
     }
+}
+
+/// A grid's tiles (item ids, a cell each), every item once in the order they are first shown, with
+/// the cells that show it.
+fn tile_cells(tiles: &[u32]) -> Vec<(u32, Vec<usize>)> {
+    let mut cells: Vec<(u32, Vec<usize>)> = Vec::new();
+    let mut seen: HashMap<u32, usize> = HashMap::new();
+    for (k, t) in tiles.iter().enumerate() {
+        let at = *seen.entry(*t).or_insert_with(|| {
+            cells.push((*t, Vec::new()));
+            cells.len() - 1
+        });
+        if let Some((_, to)) = cells.get_mut(at) {
+            to.push(k);
+        }
+    }
+    cells
 }
 
 fn check_pixels(name: &str, w: u32, h: u32) -> Result<()> {
