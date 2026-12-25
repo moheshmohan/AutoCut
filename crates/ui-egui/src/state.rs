@@ -370,6 +370,33 @@ impl DisplayMode {
     }
 }
 
+/// Centering Grid pattern: the lines drawn over the picture to help place a subject.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CenterGridPattern {
+    /// Rule of thirds plus the center cross.
+    #[default]
+    Thirds,
+    /// Only the center cross.
+    Cross,
+    /// Golden-ratio lines plus the center cross.
+    GoldenRatio,
+    /// Both corner-to-corner diagonals plus the center cross.
+    Diagonals,
+}
+
+impl CenterGridPattern {
+    pub const ALL: [CenterGridPattern; 4] = [CenterGridPattern::Thirds, CenterGridPattern::Cross, CenterGridPattern::GoldenRatio, CenterGridPattern::Diagonals];
+    pub fn label(self) -> &'static str {
+        match self {
+            CenterGridPattern::Thirds => "Rule of Thirds",
+            CenterGridPattern::Cross => "Center Cross",
+            CenterGridPattern::GoldenRatio => "Golden Ratio",
+            CenterGridPattern::Diagonals => "Diagonals",
+        }
+    }
+}
+
 /// Monitor guide (frame pixels): `vertical` = a line at x = `position`.
 pub type Guide = filmcraft_engine::autosave::Guide;
 
@@ -390,6 +417,11 @@ pub struct MonitorView {
     /// length (start, end), set with the zoom bar under the ruler; None = all of it.
     pub time_zoom: Option<[f64; 2]>,
     pub safe_margins: bool,
+    /// Centering Grid: lines over the picture that help place a subject in the middle (or on a
+    /// third) of the frame.
+    pub center_grid: bool,
+    /// Which lines the Centering Grid draws.
+    pub center_grid_pattern: CenterGridPattern,
     /// Platform Safe Zones: the parts of a vertical picture this platform's interface covers,
     /// drawn as translucent rectangles with its name (`"youtube"`, `"reels"`, `"tiktok"`,
     /// `"vertical"`; None = off).
@@ -425,6 +457,8 @@ impl Default for MonitorView {
             pan: [0.0, 0.0],
             time_zoom: None,
             safe_margins: false,
+            center_grid: false,
+            center_grid_pattern: CenterGridPattern::Thirds,
             safe_zones: None,
             transparency_grid: false,
             show_transport: true,

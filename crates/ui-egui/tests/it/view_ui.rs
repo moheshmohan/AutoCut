@@ -273,6 +273,48 @@ fn transparency_grid_paints_a_checkerboard_behind_the_picture() {
     assert!(!covers(&rects) && !verts.contains(&GRID_DARK), "the grid goes when it is turned off");
 }
 
+/// The Centering Grid from the wrench menu and the View menu: choosing a pattern turns it on, the
+/// check marks follow, the lines are drawn over the picture, and each monitor keeps its own.
+#[test]
+fn centering_grid_is_drawn_over_the_picture() {
+    fn lines(shape: &egui::Shape, out: &mut Vec<[egui::Pos2; 2]>) {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| lines(s, out)),
+            egui::Shape::LineSegment { points, .. } => out.push(*points),
+            _ => {}
+        }
+    }
+    let mut d = Driver::demo();
+    let checked = |d: &mut Driver, id: &str| filmcraft_ui_egui::panels::monitor_view::checked(d.harness.state(), id);
+    assert_eq!(d.program()["center_grid"], false, "off by default");
+    assert!(d.try_rect("program.centerGrid").is_none());
+
+    d.click("program.settings");
+    assert!(d.try_rect("program.settings.centerGrids").is_some(), "the wrench menu lists the Centering Grid");
+    d.ok("ui.key", json!({"key": "Escape"}));
+
+    d.menu("view.centerGrid.goldenRatio");
+    d.frames(2);
+    assert_eq!(d.program()["center_grid"], true, "choosing a pattern turns the grid on");
+    assert_eq!(d.program()["center_grid_pattern"], "goldenRatio");
+    assert_eq!(checked(&mut d, "view.centerGrid"), Some(true));
+    assert_eq!(checked(&mut d, "view.centerGrid.goldenRatio"), Some(true));
+    assert_eq!(checked(&mut d, "view.centerGrid.thirds"), Some(false));
+    let r = d.rect("program.centerGrid");
+    let pic = egui::Rect::from_min_size(egui::pos2(r[0] as f32, r[1] as f32), egui::vec2(r[2] as f32, r[3] as f32));
+    let mut drawn = Vec::new();
+    d.harness.output().shapes.iter().for_each(|c| lines(&c.shape, &mut drawn));
+    for want in filmcraft_ui_egui::panels::monitor_view::center_grid_lines(pic, filmcraft_ui_egui::state::CenterGridPattern::GoldenRatio) {
+        assert!(drawn.iter().any(|l| (l[0] - want[0]).length() < 1.0 && (l[1] - want[1]).length() < 1.0), "{want:?} is drawn");
+    }
+    assert_eq!(d.ok("ui.inspect", json!({}))["ui"]["source"]["center_grid"], false, "the Source monitor keeps its own setting");
+
+    d.ok("ui.menu.invoke", json!({"id": "view.centerGrid", "params": {"monitor": "program", "enabled": false}}));
+    d.frames(2);
+    assert!(d.try_rect("program.centerGrid").is_none(), "and off again");
+    assert_eq!(checked(&mut d, "view.centerGrid.goldenRatio"), Some(false), "no pattern is checked while the grid is off");
+}
+
 /// Display Mode ▸ Alpha shows a live render of the sequence (render previews are opaque); Red
 /// keeps the usual frames.
 #[test]

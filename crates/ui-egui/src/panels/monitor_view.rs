@@ -27,7 +27,7 @@ use crate::dock::PanelKind;
 use crate::frames::Rgba;
 use crate::models::safe_zones;
 use crate::panels::monitor::Which;
-use crate::state::{DisplayMode, Guide, GuideDialog, MonitorView, PlaybackRes, Tool};
+use crate::state::{CenterGridPattern, DisplayMode, Guide, GuideDialog, MonitorView, PlaybackRes, Tool};
 use crate::theme::Tokens;
 
 /// Magnification levels (View ▸ Magnification and the monitor zoom menu).
@@ -57,6 +57,18 @@ const DISPLAY_NAMES: [(&str, DisplayMode); 8] = [
     ("audioWaveform", DisplayMode::AudioWaveform),
     ("comparison", DisplayMode::Comparison),
     ("videoAndWaveform", DisplayMode::VideoAndWaveform),
+];
+
+/// Golden-ratio section lines: 1 − φ and 1/φ (about 0.382 and 0.618).
+const GOLDEN_LOW: f32 = 0.381_966_02;
+const GOLDEN_HIGH: f32 = 0.618_034;
+
+/// The Centering Grid patterns in menu order: key, pattern.
+pub(crate) const CENTER_GRID_NAMES: [(&str, CenterGridPattern); 4] = [
+    ("thirds", CenterGridPattern::Thirds),
+    ("cross", CenterGridPattern::Cross),
+    ("goldenRatio", CenterGridPattern::GoldenRatio),
+    ("diagonals", CenterGridPattern::Diagonals),
 ];
 
 pub fn prefix(w: Which) -> &'static str {
@@ -136,6 +148,13 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
         v.pan = [0.0, 0.0];
         return Some(Ok(json!({"monitor": pfx, "zoom": zoom})));
     }
+    if let Some(name) = rest.strip_prefix("centerGrid.") {
+        let (key, pattern) = CENTER_GRID_NAMES.iter().find(|(key, _)| *key == name)?;
+        let v = view_mut(app, w);
+        v.center_grid = true;
+        v.center_grid_pattern = *pattern;
+        return Some(Ok(json!({"monitor": pfx, "centerGrid": true, "pattern": key})));
+    }
     if rest == "safeZones" || rest.starts_with("safeZones.") {
         return Some(set_safe_zones(app, w, rest, params));
     }
@@ -149,6 +168,11 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
             let v = view_mut(app, w);
             v.safe_margins = toggled(v.safe_margins, params);
             Ok(json!({"monitor": pfx, "safeMargins": v.safe_margins}))
+        }
+        "centerGrid" => {
+            let v = view_mut(app, w);
+            v.center_grid = toggled(v.center_grid, params);
+            Ok(json!({"monitor": pfx, "centerGrid": v.center_grid}))
         }
         "transparencyGrid" => {
             let v = view_mut(app, w);
@@ -325,6 +349,44 @@ pub fn draw_safe_zones(ui: &egui::Ui, pic: Rect, p: filmcraft_engine::safe_zones
     painter.galley(tr.min + vec2(4.0, 2.0), galley, Color32::WHITE);
 }
 
+/// The Centering Grid's lines over `pic` for `pattern`, the center cross last. Empty when the
+/// picture has no area (an empty or infinite rect must not reach the painter).
+pub fn center_grid_lines(pic: Rect, pattern: CenterGridPattern) -> Vec<[egui::Pos2; 2]> {
+    if !pic.is_positive() || !pic.min.is_finite() || !pic.max.is_finite() {
+        return Vec::new();
+    }
+    let (x0, y0, w, h) = (pic.left(), pic.top(), pic.width(), pic.height());
+    let (x1, y1) = (pic.right(), pic.bottom());
+    let (cx, cy) = (pic.center().x, pic.center().y);
+    let mut lines = match pattern {
+        CenterGridPattern::Thirds => vec![
+            [pos2(x0 + w / 3.0, y0), pos2(x0 + w / 3.0, y1)],
+            [pos2(x0 + 2.0 * w / 3.0, y0), pos2(x0 + 2.0 * w / 3.0, y1)],
+            [pos2(x0, y0 + h / 3.0), pos2(x1, y0 + h / 3.0)],
+            [pos2(x0, y0 + 2.0 * h / 3.0), pos2(x1, y0 + 2.0 * h / 3.0)],
+        ],
+        CenterGridPattern::GoldenRatio => vec![
+            [pos2(x0 + w * GOLDEN_LOW, y0), pos2(x0 + w * GOLDEN_LOW, y1)],
+            [pos2(x0 + w * GOLDEN_HIGH, y0), pos2(x0 + w * GOLDEN_HIGH, y1)],
+            [pos2(x0, y0 + h * GOLDEN_LOW), pos2(x1, y0 + h * GOLDEN_LOW)],
+            [pos2(x0, y0 + h * GOLDEN_HIGH), pos2(x1, y0 + h * GOLDEN_HIGH)],
+        ],
+        CenterGridPattern::Diagonals => vec![[pos2(x0, y0), pos2(x1, y1)], [pos2(x1, y0), pos2(x0, y1)]],
+        CenterGridPattern::Cross => Vec::new(),
+    };
+    lines.push([pos2(cx, y0), pos2(cx, y1)]);
+    lines.push([pos2(x0, cy), pos2(x1, cy)]);
+    lines
+}
+
+/// Paint the Centering Grid `pattern` over the picture `pic`.
+pub fn center_grid(p: &egui::Painter, pic: Rect, pattern: CenterGridPattern) {
+    let cp = p.with_clip_rect(pic);
+    for line in center_grid_lines(pic, pattern) {
+        cp.line_segment(line, Stroke::new(1.0, Color32::from_white_alpha(100)));
+    }
+}
+
 fn save_template(app: &mut FilmcraftApp, w: Which, name: &str) -> Result<Value, String> {
     let name = name.trim();
     if name.is_empty() {
@@ -364,6 +426,9 @@ pub fn checked(app: &FilmcraftApp, id: &str) -> Option<bool> {
     if let Some(z) = rest.strip_prefix("magnification.") {
         return Some(if z == "fit" { v.zoom.is_none() } else { ZOOMS.iter().find(|(n, _)| *n == z).is_some_and(|(_, f)| v.zoom == Some(*f)) });
     }
+    if let Some(name) = rest.strip_prefix("centerGrid.") {
+        return CENTER_GRID_NAMES.iter().find(|(key, _)| *key == name).map(|(_, pattern)| v.center_grid && v.center_grid_pattern == *pattern);
+    }
     if let Some(p) = rest.strip_prefix("safeZones.") {
         return Some(if p == "off" {
             v.safe_zones.is_none()
@@ -374,6 +439,7 @@ pub fn checked(app: &FilmcraftApp, id: &str) -> Option<bool> {
     match rest {
         "highQualityPlayback" => Some(v.high_quality),
         "safeMargins" => Some(v.safe_margins),
+        "centerGrid" => Some(v.center_grid),
         "transparencyGrid" => Some(v.transparency_grid),
         "showRulers" => Some(v.show_rulers),
         "showGuides" => Some(v.show_guides),
@@ -888,6 +954,14 @@ pub fn wrench_items(app: &mut FilmcraftApp, ui: &mut egui::Ui, w: Which) {
     if w == Which::Program {
         pick(ui, &mut out, "snapInProgramMonitor", tl!("Snap in Program Monitor"), v.snap);
     }
+    let grids = ui.menu_button(tl!("Centering Grid"), |ui| {
+        pick(ui, &mut out, "centerGrid", tl!("Centering Grid"), v.center_grid);
+        ui.separator();
+        for (key, pattern) in CENTER_GRID_NAMES {
+            pick(ui, &mut out, &format!("centerGrid.{key}"), crate::i18n::t(pattern.label()), v.center_grid && v.center_grid_pattern == pattern);
+        }
+    });
+    out.push(("centerGrids".into(), grids.response.rect, tl!("Centering Grid").into(), false));
     let zones = ui.menu_button(tl!("Platform Safe Zones"), |ui| {
         pick(ui, &mut out, "safeZones.off", tl!("Off"), v.safe_zones.is_none());
         for p in filmcraft_engine::safe_zones::Platform::ALL {
@@ -1066,6 +1140,24 @@ mod tests {
         assert_eq!(snap_axis([10.0, 20.0, 30.0], &[0.0, 33.0, 100.0], 6.0), Some((3.0, 33.0)));
         assert_eq!(snap_axis([10.0, 20.0, 30.0], &[50.0], 6.0), None);
         assert_eq!(snap_axis([10.0, 20.0, 30.0], &[8.0, 21.0], 6.0), Some((1.0, 21.0)));
+    }
+
+    #[test]
+    fn center_grid_lines_follow_the_picture_and_skip_an_empty_one() {
+        let pic = Rect::from_min_size(pos2(10.0, 20.0), vec2(300.0, 90.0));
+        let thirds = center_grid_lines(pic, CenterGridPattern::Thirds);
+        assert_eq!(thirds.len(), 6, "two lines each way and the cross");
+        assert_eq!(thirds[0], [pos2(110.0, 20.0), pos2(110.0, 110.0)]);
+        assert_eq!(thirds[2], [pos2(10.0, 50.0), pos2(310.0, 50.0)]);
+        let cross = [[pos2(160.0, 20.0), pos2(160.0, 110.0)], [pos2(10.0, 65.0), pos2(310.0, 65.0)]];
+        assert_eq!(center_grid_lines(pic, CenterGridPattern::Cross), cross);
+        for pattern in CenterGridPattern::ALL {
+            assert!(center_grid_lines(pic, pattern).ends_with(&cross), "{pattern:?} ends with the cross");
+            for empty in [Rect::NOTHING, Rect::EVERYTHING, Rect::from_min_size(pic.min, Vec2::ZERO)] {
+                assert!(center_grid_lines(empty, pattern).is_empty(), "{pattern:?} over {empty:?}");
+            }
+        }
+        assert_eq!(CENTER_GRID_NAMES.map(|(_, p)| p), CenterGridPattern::ALL);
     }
 
     #[test]

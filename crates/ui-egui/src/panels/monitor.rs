@@ -302,6 +302,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
             ui.painter().line_segment([c - vec2(8.0, 0.0), c + vec2(8.0, 0.0)], Stroke::new(1.0, Color32::from_white_alpha(120)));
             ui.painter().line_segment([c - vec2(0.0, 8.0), c + vec2(0.0, 8.0)], Stroke::new(1.0, Color32::from_white_alpha(120)));
         }
+        if mv.center_grid {
+            monitor_view::center_grid(ui.painter(), pic, mv.center_grid_pattern);
+            app.auto.add(&format!("{prefix}.centerGrid"), pic, crate::i18n::t(mv.center_grid_pattern.label()));
+        }
         if let Some(p) = mv.safe_zones {
             monitor_view::draw_safe_zones(ui, pic, p);
             app.auto.add(&format!("{prefix}.safeZones"), pic, crate::models::safe_zones::platform_label(p));
