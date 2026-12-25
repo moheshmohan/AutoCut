@@ -45,6 +45,11 @@ import os, pathlib
 token = os.environ.get("FILMCRAFT_CONTROL_TOKEN") or (pathlib.Path.home() / "Library/Application Support/FilmCraft/control/9877.token").read_text().strip()
 ```
 
+A reply takes at most 60 seconds. `{"ok": false, "error": "timeout"}` means the app is still running the
+request, and it may well finish: look before sending it again. `"error": "not run: …"` means the app never
+got to it (it was busy, or its window was not being drawn). The request was withdrawn, so it will not run
+later and is safe to send again.
+
 ### Signing in
 
 A connection's first request decides how it authenticates:

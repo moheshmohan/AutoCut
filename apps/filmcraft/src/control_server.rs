@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 
 use filmcraft_automation::control_token;
 use filmcraft_ui_egui::ControlRequest;
+use filmcraft_ui_egui::control::{NOT_RUN, Queued};
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 
@@ -46,6 +47,8 @@ const CONNECTION_TIMEOUT: Duration = Duration::from_secs(120);
 /// before that request shares the one deadline, so blank lines or a line sent a byte at a time
 /// don't extend it (clients send their request as soon as they connect).
 const FIRST_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a request waits for the app's reply ([`NOT_RUN`] names it).
+const REPLY_LIMIT: Duration = Duration::from_secs(60);
 /// Bytes of a reply buffered before they go to the socket: a small reply is one write, a large one
 /// a few, never a second whole copy in memory.
 const REPLY_BUFFER: usize = 64 * 1024;
@@ -174,6 +177,23 @@ fn serve(stream: TcpStream, tx: &Sender<ControlRequest>, ctx: &egui::Context, to
     }
 }
 
+/// The app's reply to a request, waited for `limit` at most. A request it has not got to by then is
+/// withdrawn, so it can't run later, when its caller may have sent it again; one it is still
+/// running goes on, and its caller is told `timeout`.
+fn wait_for_reply(reply: &Receiver<Value>, queued: &Queued, limit: Duration) -> Value {
+    reply.recv_timeout(limit).unwrap_or_else(|e| {
+        match e {
+            RecvTimeoutError::Timeout if queued.withdraw() => {
+                log::warn!("control request withdrawn: the app did not get to it within {}s", limit.as_secs());
+                return json!({"ok": false, "error": NOT_RUN});
+            }
+            RecvTimeoutError::Timeout => log::warn!("control request got no reply within {}s: {e}", limit.as_secs()),
+            RecvTimeoutError::Disconnected => log::warn!("control request reply channel closed before a response arrived: {e}"),
+        }
+        json!({"ok": false, "error": "timeout"})
+    })
+}
+
 /// Serve one connection: `first_request` in all for the first authenticated request, then at most
 /// `idle` per read; writes time out after `idle`. An error setting a socket timeout is returned.
 fn serve_with_timeouts(
@@ -195,19 +215,14 @@ fn serve_with_timeouts(
     let input = FirstRequestDeadline { socket: read, deadline, timeout_error: &timeout_error };
     let handle = |method, params| {
         let (req, rrx) = ControlRequest::new(method, params);
+        let queued = req.queued();
         // (logged without the request: its method, params and token are the caller's)
         if tx.send(req).is_err() {
             log::warn!("control request dropped: the app no longer receives requests");
             return None;
         }
         ctx.request_repaint();
-        Some(rrx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|e| {
-            match e {
-                RecvTimeoutError::Timeout => log::warn!("control request got no reply within 60s: {e}"),
-                RecvTimeoutError::Disconnected => log::warn!("control request reply channel closed before a response arrived: {e}"),
-            }
-            json!({"ok": false, "error": "timeout"})
-        }))
+        Some(wait_for_reply(&rrx, &queued, REPLY_LIMIT))
     };
     serve_requests(BufReader::new(input), stream, token, |input: &mut FirstRequestDeadline<'_>| input.admit(idle), FirstRequestDeadline::expired, handle);
     timeout_error.take().map_or(Ok(()), Err)
@@ -589,6 +604,22 @@ mod tests {
         });
         let replies = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).collect();
         (replies, calls)
+    }
+
+    /// A request the app never got to is withdrawn and says it did not run; one it took says
+    /// `timeout`, as it may still be running.
+    #[test]
+    fn a_request_the_app_never_got_to_is_withdrawn() {
+        let (req, reply) = ControlRequest::new("engine.execute", json!({}));
+        let queued = req.queued();
+        let answer = wait_for_reply(&reply, &queued, Duration::from_millis(1));
+        assert_eq!(answer, json!({"ok": false, "error": NOT_RUN}));
+        assert!(!NOT_RUN.contains("timeout"), "callers wait on for a command that timed out");
+        assert!(!queued.withdraw(), "once");
+
+        let (req, reply) = ControlRequest::new("engine.execute", json!({}));
+        req.reply.send(json!({"ok": true})).unwrap();
+        assert_eq!(wait_for_reply(&reply, &req.queued(), Duration::from_millis(1)), json!({"ok": true}));
     }
 
     #[test]

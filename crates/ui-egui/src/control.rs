@@ -40,6 +40,8 @@
 //!   `ui.dialog.cancel {dialog?}`: upstream's dialog methods over the Quick Short, Dub Pack, Clip and
 //!   menu dialog drafts (`control_dialogs`); `ui.inspect` → `dialogs` lists the open ones
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 
 use serde_json::{Value, json};
@@ -73,12 +75,44 @@ pub struct ControlRequest {
     pub method: String,
     pub params: Value,
     pub reply: Sender<Value>,
+    turn: Arc<AtomicU8>,
+}
+
+/// A request's `turn`: still in the queue, taken by the UI thread, or withdrawn by its transport.
+const QUEUED: u8 = 0;
+const TAKEN: u8 = 1;
+const WITHDRAWN: u8 = 2;
+
+/// The error for a request the UI thread never took: it did not run and will not, so it is safe to
+/// send again. (Without the word a reply timeout is told by: that one may still be running.)
+pub const NOT_RUN: &str =
+    "not run: the app did not get to the request within 60s (it is busy, or its window is not being drawn); it was withdrawn, so it is safe to send again";
+
+/// The transport's hold on a request it has sent to the UI thread ([`ControlRequest::queued`]).
+pub struct Queued(Arc<AtomicU8>);
+
+impl Queued {
+    /// Withdraw the request: `true` when it was still in the queue and now never runs, `false` when
+    /// the UI thread has taken it.
+    pub fn withdraw(&self) -> bool {
+        self.0.compare_exchange(QUEUED, WITHDRAWN, Ordering::AcqRel, Ordering::Acquire).is_ok()
+    }
 }
 
 impl ControlRequest {
     pub fn new(method: impl Into<String>, params: Value) -> (Self, std::sync::mpsc::Receiver<Value>) {
         let (tx, rx) = std::sync::mpsc::channel();
-        (Self { method: method.into(), params, reply: tx }, rx)
+        (Self { method: method.into(), params, reply: tx, turn: Arc::new(AtomicU8::new(QUEUED)) }, rx)
+    }
+
+    /// What lets the transport withdraw the request after sending it.
+    pub fn queued(&self) -> Queued {
+        Queued(self.turn.clone())
+    }
+
+    /// The UI thread takes the request to run it: `false` when its transport has withdrawn it.
+    pub(crate) fn take_up(&self) -> bool {
+        self.turn.compare_exchange(QUEUED, TAKEN, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
 }
 

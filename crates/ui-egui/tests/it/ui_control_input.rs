@@ -294,3 +294,30 @@ fn native_quit_still_quits_in_control_only_mode() {
     let closing = d.h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(&egui::ViewportCommand::Close));
     assert!(closing, "Quit asks the window to close");
 }
+
+/// A request whose transport gave up on it before the app got to it never runs: its caller was told
+/// so, and may have sent it again.
+#[test]
+fn a_withdrawn_request_never_runs() {
+    let mut d = Driver::new(false);
+    let markers = |d: &Driver| d.h.state().session.active_sequence().unwrap().markers.len();
+    let before = markers(&d);
+    let add = || ControlRequest::new("engine.execute", json!({"command": "markers.add", "params": {}}));
+
+    let (request, reply) = add();
+    let queued = request.queued();
+    d.tx.send(request).unwrap();
+    assert!(queued.withdraw(), "no frame has run since it was sent");
+    d.frames(4, true);
+    assert!(reply.try_recv().is_err(), "nothing answers it");
+    assert_eq!(markers(&d), before, "it did not run");
+
+    // one the app has taken can't be withdrawn
+    let (request, reply) = add();
+    let queued = request.queued();
+    d.tx.send(request).unwrap();
+    d.frames(4, true);
+    assert!(!queued.withdraw());
+    assert_eq!(reply.try_recv().unwrap()["ok"], true);
+    assert_eq!(markers(&d), before + 1);
+}

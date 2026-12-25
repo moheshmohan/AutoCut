@@ -2085,6 +2085,10 @@ impl FilmcraftApp {
         let now = ctx.input(|i| i.time);
         let mut reqs: Vec<(ControlRequest, f64)> = std::mem::take(&mut self.deferred);
         while let Ok(req) = rx.try_recv() {
+            // its caller was told that it did not run, and may have sent it again
+            if !req.take_up() {
+                continue;
+            }
             // UI requests need rendered frames: raise the window if `ui` hasn't run recently
             // (occluded macOS windows stop running `ui`).
             if req.method.starts_with("ui.") && now - self.last_ui_time > 0.25 {
