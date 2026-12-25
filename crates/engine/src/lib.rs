@@ -82,6 +82,7 @@ pub(crate) mod loopback_http;
 pub mod loudness;
 mod marker_edit;
 mod marker_export;
+mod marker_find;
 pub mod masks;
 pub mod media_browser;
 pub mod media_date;
@@ -2116,6 +2117,8 @@ mod voiceover_tests;
 mod work_area_tests;
 #[cfg(test)]
 mod youtube_tests;
+#[cfg(test)]
+mod marker_find_tests;
 
 #[cfg(test)]
 mod review_2026_tests;

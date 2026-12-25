@@ -452,6 +452,27 @@ most 8192 bytes without credentials; `""` clears it, omitted or null keeps it; i
 changes). `markers.delete` takes the same owner and ids. Every refused value leaves the project
 and undo history unchanged. Source markers outside the clip's range are refused, not clamped.
 
+**Finding markers across the project** (upstream #5566, AV605). `markers.find {text?, in?,
+caseSensitive?, color?, kind?}` lists the markers of every sequence, every media item and every
+clip on a timeline. `text` matches the name or the comment (`in:"all"`, the default) or only one
+of them (`"name"`, `"comment"`), ignoring case unless `caseSensitive`; `color` is a preset name
+(markers of that preset without a custom colour) or `#RRGGBB` (exactly that colour). Every filter
+given must match; none lists them all. Results come in Project panel order with `marker`, `start`
+and `duration` (ticks), `name`, `comment`, `kind`, `color`, `author`, `url`, `ownerName`,
+`clipName` for a clip's marker, and `owner`:
+
+| Marker | `owner` | `start` is |
+|---|---|---|
+| sequence marker | `{"target":"program","sequence":id}` | sequence time |
+| marker of a media item | `{"target":"source","item":id}` | media time |
+| marker of one clip on a timeline | `{"target":"clip","sequence":id,"clip":id}` | the clip's media time |
+
+`markers.goTo {...owner, marker}` opens the sequence or the source and puts the playhead on the
+marker; for a clip's marker, on the frame where the clip shows it (an error when that frame is
+trimmed away). `markers.edit` and `markers.delete` take the first two owners, not a clip's.
+Edit ▸ Find… has the same search as its Markers scope (`edit.find {scope:"markers", …}`, then
+`edit.findNext`; `find.scope.markers`, `find.markerIn.<all|name|comment>`, `find.markerColor`).
+
 `colors.addCustom {color, name?}`, `colors.updateCustom {color, replacement?, name?}` and
 `colors.removeCustom {color}` keep the project's saved swatches (at most 64, names at most 128
 bytes); editing or removing a swatch leaves colours already assigned unchanged. `edit.label`
