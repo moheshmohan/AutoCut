@@ -29,7 +29,8 @@ the control channel and MCP agents can do the same.
 | `transcript.set` | Store a transcript you bring (JSON: `language`, `speakers`, `words` with `text`/`start`/`end`/`speaker`); it is sorted and made well formed. |
 | `transcript.delete` | Remove transcripts. |
 | `transcript.inspect` | The sequence transcript: words (index, text, sequence times, speaker, clip), paragraphs, speakers, the word at the playhead. |
-| `transcript.search` | Word-index ranges matching a phrase (case and punctuation ignored; the last word may be a prefix). |
+| `transcript.search` | Word-index ranges matching a phrase (case and punctuation ignored). `scope`: `sequence` (default; the last word may be a prefix) or `project`, which searches every source's transcript for whole words ([below](#search-every-transcript)). `limit` (1–500) caps the matches: 100 by default for the project, none for the sequence; `incomplete` says the cap cut matches off. |
+| `transcript.openSearchResult` | Open a project search result (`item`, `from`, `to`) in the Source monitor at its words. Changes no marks and adds no undo step. |
 | `transcript.select` | Mark In/Out around words `from..=to` (frame-snapped outward) and move the playhead there. |
 | `transcript.extract` / `transcript.lift` | Extract (ripple) or lift the words' frames on the targeted tracks. |
 | `transcript.renameSpeaker` | Rename a speaker by name (every transcript) or by index in one `item`. |
@@ -55,6 +56,20 @@ transcribed again in another. With *In the project* nothing is read or written t
 - `transcript.set`, renamed speakers and `media.understandSpeech` are not kept there.
 - Media Cache ▸ Delete… and the automatic deletion policy clear the folder with the rest of the
   cache. An entry is at most 64 MiB; a damaged one is transcribed again.
+
+### Search every transcript
+
+Text ▸ **Search** finds a phrase in every transcribed source, including clips no sequence uses. A
+result shows the words around the match, its In and Out in the source and the source's name; a click,
+or Enter on the row the arrow keys reached, opens the source at the words. The line under the field
+counts the sources with and without a transcript (nothing is transcribed for a search).
+
+`transcript.search {"scope": "project", "query": "hello world"}` answers `matches` (`item`, `name`,
+`from`, `to`, `start`, `end`, `text`, `context`; times are source ticks), `transcribedSources`,
+`untranscribedSources`, `scannedWords`, `skippedWords` (words over 8 KB, not searched),
+`outOfRangeMatches` (matches outside their source, not listed) and `incomplete` (a limit stopped the
+search). A query is at most 1024 bytes and 32 words; a search reads at most 100,000 project items and
+a million words. The panel searches a snapshot on a thread once typing rests, and again after an edit.
 
 ## Understanding raw talking clips
 

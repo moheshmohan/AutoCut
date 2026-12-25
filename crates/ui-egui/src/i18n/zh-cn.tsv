@@ -4892,3 +4892,16 @@ speech	Language	语言
 	Not every proxy was attached	并非所有代理都已附加
 	Nothing attached: another project was opened meanwhile	未附加任何内容：期间打开了其他项目
 	Unsaved changes to “{name}” were kept as an auto-save	对“{name}”未保存的更改已保留为自动保存
+	Search all transcripts	搜索所有转录文本
+	Find spoken words in any transcribed source, including unused clips.	在任何已转录的素材中查找说过的词语，包括未使用的剪辑。
+	1 result · {sources} transcribed · {missing} not transcribed	1 个结果 · 已转录 {sources} · 未转录 {missing}
+	{count} results · {sources} transcribed · {missing} not transcribed	{count} 个结果 · 已转录 {sources} · 未转录 {missing}
+	Search limit reached. Refine your query.	已达到搜索上限。请细化搜索词。
+	{count} words over 8 KB were not searched.	有 {count} 个超过 8 KB 的词未被搜索。
+	{count} matches lie outside their source and are not listed.	有 {count} 个匹配项超出素材范围，未列出。
+	No matching words.	没有匹配的词语。
+	Use a query of at most {count} bytes.	搜索词最多 {count} 字节。
+	Use at most {count} words.	最多使用 {count} 个词。
+	The search failed; the project is unchanged.	搜索失败；项目未更改。
+	The search could not start: {error}	无法开始搜索：{error}
+	Searching…	正在搜索…

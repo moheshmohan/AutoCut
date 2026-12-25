@@ -5249,3 +5249,16 @@ speech	Language	言語
 	Not every proxy was attached	一部のプロキシは関連付けられませんでした
 	Nothing attached: another project was opened meanwhile	関連付けは行われませんでした：その間に別のプロジェクトが開かれました
 	Unsaved changes to “{name}” were kept as an auto-save	「{name}」の未保存の変更は自動保存として残されました
+	Search all transcripts	すべての文字起こしを検索
+	Find spoken words in any transcribed source, including unused clips.	未使用のクリップも含め、文字起こし済みのすべてのソースから話された言葉を検索します。
+	1 result · {sources} transcribed · {missing} not transcribed	1 件の結果 · 文字起こし済み {sources} · 未処理 {missing}
+	{count} results · {sources} transcribed · {missing} not transcribed	{count} 件の結果 · 文字起こし済み {sources} · 未処理 {missing}
+	Search limit reached. Refine your query.	検索の上限に達しました。検索語を絞り込んでください。
+	{count} words over 8 KB were not searched.	8 KB を超える {count} 語は検索していません。
+	{count} matches lie outside their source and are not listed.	ソースの範囲外にある {count} 件の一致は表示していません。
+	No matching words.	一致する言葉はありません。
+	Use a query of at most {count} bytes.	検索語は {count} バイト以内にしてください。
+	Use at most {count} words.	{count} 語以内にしてください。
+	The search failed; the project is unchanged.	検索に失敗しました。プロジェクトは変更されていません。
+	The search could not start: {error}	検索を開始できませんでした: {error}
+	Searching…	検索中…

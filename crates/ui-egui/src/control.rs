@@ -336,6 +336,10 @@ pub fn handle(app: &mut FilmcraftApp, ctx: &egui::Context, req: &ControlRequest)
                     }
                 }
             }
+            // Text ▸ Search: the words looked for in every transcript
+            if let Some(q) = s("projectTranscriptQuery") {
+                app.ui.project_transcript_query = q.to_string();
+            }
             if let Some(q) = s("effectsSearch") {
                 app.ui.effects_search = q.to_string();
             }

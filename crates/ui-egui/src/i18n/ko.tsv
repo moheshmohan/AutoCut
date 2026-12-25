@@ -4763,3 +4763,16 @@ speech	Language	언어
 	Not every proxy was attached	일부 프록시가 연결되지 않았습니다
 	Nothing attached: another project was opened meanwhile	연결되지 않음: 그동안 다른 프로젝트가 열렸습니다
 	Unsaved changes to “{name}” were kept as an auto-save	“{name}”의 저장되지 않은 변경 사항이 자동 저장으로 보관되었습니다
+	Search all transcripts	모든 기록 검색
+	Find spoken words in any transcribed source, including unused clips.	사용하지 않은 클립을 포함해 받아쓴 모든 소스에서 말한 단어를 찾습니다.
+	1 result · {sources} transcribed · {missing} not transcribed	결과 1개 · 받아쓰기 완료 {sources} · 안 됨 {missing}
+	{count} results · {sources} transcribed · {missing} not transcribed	결과 {count}개 · 받아쓰기 완료 {sources} · 안 됨 {missing}
+	Search limit reached. Refine your query.	검색 한도에 도달했습니다. 검색어를 더 구체적으로 입력하세요.
+	{count} words over 8 KB were not searched.	8KB를 넘는 단어 {count}개는 검색하지 않았습니다.
+	{count} matches lie outside their source and are not listed.	소스 범위를 벗어난 일치 항목 {count}개는 표시하지 않습니다.
+	No matching words.	일치하는 단어가 없습니다.
+	Use a query of at most {count} bytes.	검색어는 최대 {count}바이트까지 입력하세요.
+	Use at most {count} words.	최대 {count}개 단어까지 입력하세요.
+	The search failed; the project is unchanged.	검색에 실패했습니다. 프로젝트는 변경되지 않았습니다.
+	The search could not start: {error}	검색을 시작할 수 없습니다: {error}
+	Searching…	검색 중…

@@ -238,6 +238,7 @@ will fail after a swap unless a shim keeps them, and the docs that rely on them 
 | set | `source.show_rulers` | `true` → `ui.source.show_rulers` | `sets` | docs/control-protocol.md, docs/monitors.md |
 | set | `safeMargins` | `true` → `ui.program.safe_margins` | `sets` | docs/control-protocol.md (the monitors' safe margins) |
 | set | `effectsSearch` | `"blur"` → `ui.effects_search` | `sets` | docs/control-protocol.md |
+| set | `projectTranscriptQuery` | `"hello"` → `ui.project_transcript_query` | `sets` | docs/control-protocol.md |
 | set | `keyframeSelection` | `[]` → `ui.keyframe_selection` | `sets` | docs/control-protocol.md |
 | set | `panels.scopes.shown` | `["histogram"]` → `ui.panels.scopes.shown` | `sets` | docs/control-protocol.md |
 | set | `panels.timecode.showName` | `true` → `ui.panels.timecode.showName` | `sets` | docs/control-protocol.md |

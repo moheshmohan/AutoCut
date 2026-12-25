@@ -4731,3 +4731,16 @@ speech	Language	Язык
 	Not every proxy was attached	Прикреплены не все прокси
 	Nothing attached: another project was opened meanwhile	Ничего не прикреплено: тем временем был открыт другой проект
 	Unsaved changes to “{name}” were kept as an auto-save	Несохранённые изменения в «{name}» сохранены как автосохранение
+	Search all transcripts	Искать во всех расшифровках
+	Find spoken words in any transcribed source, including unused clips.	Поиск произнесённых слов в любом расшифрованном источнике, включая неиспользуемые клипы.
+	1 result · {sources} transcribed · {missing} not transcribed	1 результат · расшифровано: {sources} · не расшифровано: {missing}
+	{count} results · {sources} transcribed · {missing} not transcribed	Результатов: {count} · расшифровано: {sources} · не расшифровано: {missing}
+	Search limit reached. Refine your query.	Достигнут предел поиска. Уточните запрос.
+	{count} words over 8 KB were not searched.	Слова больше 8 КБ не просматривались: {count}.
+	{count} matches lie outside their source and are not listed.	Совпадения за пределами источника не показаны: {count}.
+	No matching words.	Совпадающих слов нет.
+	Use a query of at most {count} bytes.	Длина запроса — не более {count} байт.
+	Use at most {count} words.	Используйте не более {count} слов.
+	The search failed; the project is unchanged.	Поиск не удался; проект не изменён.
+	The search could not start: {error}	Не удалось начать поиск: {error}
+	Searching…	Поиск…

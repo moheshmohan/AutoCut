@@ -4736,3 +4736,16 @@ speech	Language	Jezik
 	Not every proxy was attached	Nisu svi proksiji priloženi
 	Nothing attached: another project was opened meanwhile	Ništa nije priloženo: u međuvremenu je otvoren drugi projekat
 	Unsaved changes to “{name}” were kept as an auto-save	Nesačuvane promjene u „{name}” zadržane su kao automatski sačuvana verzija
+	Search all transcripts	Pretraži sve transkripte
+	Find spoken words in any transcribed source, including unused clips.	Pronađite izgovorene riječi u bilo kojem transkribovanom izvoru, uključujući neiskorištene klipove.
+	1 result · {sources} transcribed · {missing} not transcribed	1 rezultat · transkribovano: {sources} · nije transkribovano: {missing}
+	{count} results · {sources} transcribed · {missing} not transcribed	Rezultata: {count} · transkribovano: {sources} · nije transkribovano: {missing}
+	Search limit reached. Refine your query.	Dostignuto je ograničenje pretrage. Precizirajte upit.
+	{count} words over 8 KB were not searched.	Riječi veće od 8 KB nisu pretražene: {count}.
+	{count} matches lie outside their source and are not listed.	Poklapanja izvan izvora nisu prikazana: {count}.
+	No matching words.	Nema riječi koje se podudaraju.
+	Use a query of at most {count} bytes.	Upit može imati najviše {count} bajtova.
+	Use at most {count} words.	Koristite najviše {count} riječi.
+	The search failed; the project is unchanged.	Pretraga nije uspjela; projekat je nepromijenjen.
+	The search could not start: {error}	Pretraga se nije mogla pokrenuti: {error}
+	Searching…	Pretraživanje…

@@ -4730,3 +4730,16 @@ speech	Language	Sprache
 	Not every proxy was attached	Nicht alle Proxys wurden angehängt
 	Nothing attached: another project was opened meanwhile	Nichts angehängt: Inzwischen wurde ein anderes Projekt geöffnet
 	Unsaved changes to “{name}” were kept as an auto-save	Nicht gespeicherte Änderungen an „{name}“ wurden als automatische Speicherung behalten
+	Search all transcripts	Alle Transkripte durchsuchen
+	Find spoken words in any transcribed source, including unused clips.	Gesprochene Wörter in jeder transkribierten Quelle finden, auch in unbenutzten Clips.
+	1 result · {sources} transcribed · {missing} not transcribed	1 Ergebnis · {sources} transkribiert · {missing} nicht transkribiert
+	{count} results · {sources} transcribed · {missing} not transcribed	{count} Ergebnisse · {sources} transkribiert · {missing} nicht transkribiert
+	Search limit reached. Refine your query.	Suchgrenze erreicht. Verfeinern Sie die Suche.
+	{count} words over 8 KB were not searched.	{count} Wörter über 8 KB wurden nicht durchsucht.
+	{count} matches lie outside their source and are not listed.	{count} Treffer liegen außerhalb ihrer Quelle und werden nicht aufgeführt.
+	No matching words.	Keine passenden Wörter.
+	Use a query of at most {count} bytes.	Verwenden Sie eine Suche mit höchstens {count} Byte.
+	Use at most {count} words.	Verwenden Sie höchstens {count} Wörter.
+	The search failed; the project is unchanged.	Die Suche ist fehlgeschlagen; das Projekt ist unverändert.
+	The search could not start: {error}	Die Suche konnte nicht gestartet werden: {error}
+	Searching…	Suche läuft…

@@ -4742,3 +4742,16 @@ speech	Language	Bahasa
 	Not every proxy was attached	Tidak semua proksi dilampirkan
 	Nothing attached: another project was opened meanwhile	Tidak ada yang dilampirkan: proyek lain dibuka sementara itu
 	Unsaved changes to “{name}” were kept as an auto-save	Perubahan yang belum disimpan pada “{name}” disimpan sebagai simpan otomatis
+	Search all transcripts	Cari di semua transkrip
+	Find spoken words in any transcribed source, including unused clips.	Temukan kata yang diucapkan di sumber mana pun yang sudah ditranskripsi, termasuk klip yang tidak dipakai.
+	1 result · {sources} transcribed · {missing} not transcribed	1 hasil · {sources} ditranskripsi · {missing} belum ditranskripsi
+	{count} results · {sources} transcribed · {missing} not transcribed	{count} hasil · {sources} ditranskripsi · {missing} belum ditranskripsi
+	Search limit reached. Refine your query.	Batas pencarian tercapai. Persempit kata pencarian.
+	{count} words over 8 KB were not searched.	{count} kata yang lebih dari 8 KB tidak dicari.
+	{count} matches lie outside their source and are not listed.	{count} kecocokan berada di luar sumbernya dan tidak ditampilkan.
+	No matching words.	Tidak ada kata yang cocok.
+	Use a query of at most {count} bytes.	Gunakan kata pencarian paling banyak {count} byte.
+	Use at most {count} words.	Gunakan paling banyak {count} kata.
+	The search failed; the project is unchanged.	Pencarian gagal; proyek tidak berubah.
+	The search could not start: {error}	Pencarian tidak dapat dimulai: {error}
+	Searching…	Mencari…

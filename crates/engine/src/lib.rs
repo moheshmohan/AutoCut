@@ -173,6 +173,7 @@ pub mod taste_history;
 pub mod text_fx;
 pub mod transcript;
 pub mod transcript_cache;
+pub mod transcript_search;
 pub mod transition_tools;
 pub mod trim;
 pub mod upscale;

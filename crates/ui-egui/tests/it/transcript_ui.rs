@@ -172,3 +172,71 @@ fn transcript_toolbar_removes_pauses() {
     let after = gap(&mut d);
     assert!(after < before / 2.0, "the pause was removed: {before} -> {after}");
 }
+
+/// The demo project with Text ▸ Search shown, no sequence open and `words` as the transcript of the
+/// first audio clip's source, which it returns.
+fn search_tab(words: Vec<Value>) -> (Driver, filmcraft_project::ItemId) {
+    let mut d = Driver::demo();
+    let item = d.app().session.active_sequence().unwrap().audio_tracks[0].items[0].item;
+    if !words.is_empty() {
+        d.exec("transcript.set", json!({"item": item.0, "transcript": {"words": words}}));
+    }
+    // no sequence open: a source is found though no open sequence uses it
+    d.app().session.state.active_sequence = None;
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.frames(2);
+    d.ok("ui.click", json!({"id": "text.tab.Search"}));
+    d.frames(3);
+    (d, item)
+}
+
+/// Draw frames until `done` (the search waits for typing to rest, then runs on a thread).
+fn until(d: &mut Driver, what: &str, done: impl Fn(&mut Driver) -> bool) {
+    for _ in 0..500 {
+        d.frames(1);
+        if done(d) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("still waiting for {what}");
+}
+
+/// The text of the search's status line.
+fn search_status(d: &mut Driver) -> String {
+    let v = d.ok("ui.elements", json!({"prefix": "text.search.status.0"}));
+    v[0]["label"].as_str().unwrap_or_default().to_string()
+}
+
+#[test]
+fn search_finds_words_in_unused_sources_and_opens_them_without_an_edit() {
+    let s = filmcraft_time::TICKS_PER_SECOND;
+    let (mut d, item) = search_tab(vec![
+        json!({"text": "Hello,", "start": s, "end": s + s / 2}),
+        json!({"text": "world!", "start": s + s / 2, "end": 2 * s}),
+        json!({"text": "hello", "start": 3 * s, "end": 4 * s}),
+    ]);
+    d.ok("ui.click", json!({"id": "text.search.query"}));
+    d.ok("ui.type", json!({"text": "hello world"}));
+    until(&mut d, "the query's result", |d| d.ids("text.search.result.").len() == 1);
+    assert!(search_status(&mut d).starts_with("1 result ·"), "{}", search_status(&mut d));
+    d.snapshot("project-search");
+    let project = d.app().session.project.clone();
+    d.ok("ui.click", json!({"id": "text.search.result.0"}));
+    d.frames(2);
+    assert_eq!(d.app().session.state.source_item, Some(item));
+    let rate = filmcraft_engine::clip_ops::source_view(&d.app().session, item).unwrap().rate;
+    assert_eq!(d.app().session.state.source_playhead, rate.snap(filmcraft_time::Tick(s)));
+    assert!(std::sync::Arc::ptr_eq(&project, &d.app().session.project), "opening a result leaves the project as it was");
+}
+
+#[test]
+fn search_limits_are_told_in_the_panels_words_and_a_long_query_fits_the_byte_limit() {
+    let (mut d, _) = search_tab(Vec::new());
+    // 600 characters of two bytes each
+    d.ok("ui.set", json!({"projectTranscriptQuery": "é".repeat(600)}));
+    until(&mut d, "the long query's result", |d| search_status(d).contains("results ·"));
+    assert!(d.app().ui.project_transcript_query.len() <= filmcraft_engine::transcript_search::MAX_QUERY_BYTES);
+    d.ok("ui.set", json!({"projectTranscriptQuery": vec!["word"; 33].join(" ")}));
+    until(&mut d, "the refusal", |d| search_status(d).contains("Use at most 32 words"));
+}

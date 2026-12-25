@@ -1,4 +1,4 @@
-//! The Text panel: Transcript / Captions / Graphics tabs. The Graphics tab lists the text of every
+//! The Text panel: Transcript / Captions / Graphics / Search tabs. The Graphics tab lists the text of every
 //! text layer in the sequence's graphics (#1487), with a search; clicking an entry goes to its clip
 //! and selects the layer, and the text edits in place (`graphics.set`). The list marks the graphics
 //! selected in the timeline and scrolls to one that joins the selection. The Captions tab lists the caption
@@ -6,7 +6,8 @@
 //! merge, delete), track choice and the track style. Every edit dispatches a `captions.*` engine
 //! command; every widget registers an automation id (`text.*`). The Transcript tab shows the
 //! sequence transcript as speaker paragraphs of clickable words (click, Shift+click to extend);
-//! the selection marks In/Out and can be extracted or lifted (`transcript.*` commands).
+//! the selection marks In/Out and can be extracted or lifted (`transcript.*` commands). The Search
+//! tab finds spoken words in every transcribed source ([`super::media_search`]).
 
 use std::collections::HashSet;
 
@@ -19,7 +20,7 @@ use crate::FilmcraftApp;
 use crate::icons::{self, Icon};
 use crate::theme::Tokens;
 
-const TABS: [&str; 3] = ["Transcript", "Captions", "Graphics"];
+const TABS: [&str; 4] = ["Transcript", "Captions", "Graphics", "Search"];
 
 /// The width a tab label needs: 7 px per character, which the strip was laid out with for Latin
 /// text, or the label as drawn if that is wider (Japanese glyphs are about twice as wide, and a
@@ -67,6 +68,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         "Transcript" => {
             track_graphics_selection(app, ui);
             transcript(app, ui, body)
+        }
+        "Search" => {
+            track_graphics_selection(app, ui);
+            super::media_search::show(app, ui, body)
         }
         _ => graphics(app, ui, body),
     }

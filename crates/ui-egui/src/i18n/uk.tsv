@@ -1539,3 +1539,17 @@ speech	Language	Мова
 	Not every proxy was attached	Приєднано не всі проксі
 	Nothing attached: another project was opened meanwhile	Нічого не приєднано: тим часом відкрито інший проєкт
 	Unsaved changes to “{name}” were kept as an auto-save	Незбережені зміни в «{name}» збережено як автозбереження
+	Search all transcripts	Шукати в усіх розшифровках
+	Find spoken words in any transcribed source, including unused clips.	Пошук вимовлених слів у будь-якому розшифрованому джерелі, зокрема в невикористаних кліпах.
+	1 result · {sources} transcribed · {missing} not transcribed	1 результат · розшифровано: {sources} · не розшифровано: {missing}
+	{count} results · {sources} transcribed · {missing} not transcribed	Результатів: {count} · розшифровано: {sources} · не розшифровано: {missing}
+	Search limit reached. Refine your query.	Досягнуто межі пошуку. Уточніть запит.
+	{count} words over 8 KB were not searched.	Слова понад 8 КБ не переглядалися: {count}.
+	{count} matches lie outside their source and are not listed.	Збіги за межами джерела не показано: {count}.
+	No matching words.	Немає слів, що збігаються.
+	Use a query of at most {count} bytes.	Довжина запиту — не більше {count} байтів.
+	Use at most {count} words.	Використовуйте не більше {count} слів.
+	The search failed; the project is unchanged.	Пошук не вдався; проєкт не змінено.
+	The search could not start: {error}	Не вдалося розпочати пошук: {error}
+	Searching…	Пошук…
+	Search	Пошук
