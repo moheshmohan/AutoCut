@@ -4,7 +4,7 @@
 //!   frames from the chosen file's number up to the highest number present (gaps are `None`).
 //! - [`ImageSequenceSource`] decodes frames on demand through a [`FrameLoader`] (the host's file
 //!   access) with the still decoders (PNG, JPEG, TIFF, BMP, WebP, GIF, Targa, DPX; OpenEXR and DNG
-//!   camera raw as linear float frames), keeps recently used frames in a byte-budgeted
+//!   camera raw as linear float frames; AVIF with the host's [`StillDecoder`]), keeps recently used frames in a byte-budgeted
 //!   [`FrameCache`], and shows the nearest earlier frame for a missing or undecodable one (the
 //!   nearest later frame before the first).
 //! - The frame rate is the caller's (Settings ▸ Media ▸ Indeterminate Media Timebase), except for
@@ -22,6 +22,10 @@ use crate::{FrameCache, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSou
 
 /// Reads a file's bytes (the host's file access).
 pub type FrameLoader = Arc<dyn Fn(&str) -> std::io::Result<Vec<u8>> + Send + Sync>;
+
+/// Decodes a still of a format this crate has no decoder for (AVIF, `filmcraft-codecs`): `None` when
+/// the bytes are not its format, else its size, straight RGBA8 and whether any pixel is transparent.
+pub type StillDecoder = fn(name: &str, bytes: &[u8]) -> Option<Result<(u32, u32, Vec<u8>, bool)>>;
 
 /// A file name with a frame number: `<dir><prefix><digits><suffix>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,8 +48,8 @@ impl Numbered {
         let (dir, name) = path.split_at(cut);
         let ext_at = name.rfind('.').filter(|&i| i > 0)?;
         let ext = name[ext_at + 1..].to_ascii_lowercase();
-        if !crate::STILL_EXTENSIONS.contains(&ext.as_str()) || crate::HEIF_EXTENSIONS.contains(&ext.as_str()) || crate::INSP_EXTENSIONS.contains(&ext.as_str())
-        {
+        let photo = (crate::HEIF_EXTENSIONS.contains(&ext.as_str()) && ext != "avif") || crate::INSP_EXTENSIONS.contains(&ext.as_str());
+        if photo || !crate::STILL_EXTENSIONS.contains(&ext.as_str()) {
             return None;
         }
         let stem = &name[..ext_at];
@@ -142,22 +146,33 @@ pub struct ImageSequenceSource {
     cache: FrameCache<(usize, u8)>,
     /// DNG frames: the raw settings they are developed with and the first frame's as-shot white.
     raw: Option<RawInfo>,
+    /// The decoder of the formats this crate does not read.
+    other: Option<StillDecoder>,
 }
 
 impl ImageSequenceSource {
     /// `frames`: path per frame (`None`: missing). The first present frame is decoded now (size,
     /// alpha); the rest on demand.
     pub fn new(name: &str, frames: Vec<Option<String>>, rate: FrameRate, loader: FrameLoader) -> Result<Self> {
-        Self::with_settings(name, frames, rate, loader, RawSettings::default())
+        Self::open(name, frames, rate, loader, RawSettings::default(), None)
+    }
+
+    /// [`Self::new`] with `decoder` for the formats this crate does not read (AVIF).
+    pub fn with_decoder(name: &str, frames: Vec<Option<String>>, rate: FrameRate, loader: FrameLoader, decoder: StillDecoder) -> Result<Self> {
+        Self::open(name, frames, rate, loader, RawSettings::default(), Some(decoder))
     }
 
     /// [`Self::new`] developing DNG frames with raw `settings` (other formats ignore them).
     pub fn with_settings(name: &str, frames: Vec<Option<String>>, rate: FrameRate, loader: FrameLoader, settings: RawSettings) -> Result<Self> {
+        Self::open(name, frames, rate, loader, settings, None)
+    }
+
+    fn open(name: &str, frames: Vec<Option<String>>, rate: FrameRate, loader: FrameLoader, settings: RawSettings, other: Option<StillDecoder>) -> Result<Self> {
         let first = frames.iter().flatten().next().ok_or_else(|| MediaError::Offline(format!("{name}: no frames")))?.clone();
         let bytes = loader(&first).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound { MediaError::Offline(format!("{first}: {e}")) } else { MediaError::Io(format!("{first}: {e}")) }
         })?;
-        let (frame, has_alpha, pixel_format, timing) = decode_frame(&first, &bytes, &settings, 0)?;
+        let (frame, has_alpha, pixel_format, timing) = decode_frame(&first, &bytes, &settings, 0, other)?;
         let raw = timing.is_some().then(|| RawInfo { as_shot: crate::still::dng::as_shot(&bytes), settings });
         let (w, h) = (frame.width, frame.height);
         let (rate, start_timecode) = match timing {
@@ -189,7 +204,7 @@ impl ImageSequenceSource {
         };
         let cache = FrameCache::new(256 << 20);
         cache.insert((frames.iter().position(Option::is_some).unwrap_or(0), 0), Arc::new(frame));
-        Ok(Self { info, frames, loader, cache, raw })
+        Ok(Self { info, frames, loader, cache, raw, other })
     }
 
     pub fn frame_count(&self) -> usize {
@@ -215,7 +230,7 @@ impl ImageSequenceSource {
         let path = self.frames.get(i).and_then(|f| f.as_deref()).ok_or(MediaError::NoStream("video"))?;
         let bytes = (self.loader)(path).map_err(|e| MediaError::Io(format!("{path}: {e}")))?;
         let settings = self.raw.map(|r| r.settings).unwrap_or_default();
-        let f = Arc::new(decode_frame(path, &bytes, &settings, level)?.0);
+        let f = Arc::new(decode_frame(path, &bytes, &settings, level, self.other)?.0);
         self.cache.insert((i, level), f.clone());
         Ok(f)
     }
@@ -252,16 +267,22 @@ impl MediaSource for ImageSequenceSource {
 
     fn with_raw_settings(&self, settings: &RawSettings) -> Option<SharedSource> {
         self.raw?;
-        let s = Self::with_settings(&self.info.name, self.frames.clone(), self.info.frame_rate(), self.loader.clone(), *settings).ok()?;
+        let s = Self::open(&self.info.name, self.frames.clone(), self.info.frame_rate(), self.loader.clone(), *settings, self.other).ok()?;
         Some(Arc::new(s))
     }
 }
 
 /// Decode one frame file: OpenEXR, Radiance HDR and DNG camera raw as linear floats (DNG with its
 /// metadata, for the sequence's timing, developed with `settings` at reduced-resolution `level`),
-/// every other format through the still decoders as RGBA8. Returns the frame, whether it has
-/// alpha, and its pixel format for the media info.
-fn decode_frame(name: &str, bytes: &[u8], settings: &RawSettings, level: u8) -> Result<(VideoFrame, bool, String, Option<filmcraft_dng::Info>)> {
+/// every other format through the still decoders, `other`'s first, as RGBA8. Returns the frame,
+/// whether it has alpha, and its pixel format for the media info.
+fn decode_frame(
+    name: &str,
+    bytes: &[u8],
+    settings: &RawSettings,
+    level: u8,
+    other: Option<StillDecoder>,
+) -> Result<(VideoFrame, bool, String, Option<filmcraft_dng::Info>)> {
     if crate::still::exr::sniff(bytes) {
         let d = crate::still::exr::decode(name, bytes)?;
         return Ok((d.frame, d.has_alpha, d.pixel_format, None));
@@ -274,9 +295,15 @@ fn decode_frame(name: &str, bytes: &[u8], settings: &RawSettings, level: u8) -> 
         let d = crate::still::dng::decode_with(name, bytes, settings, level)?;
         return Ok((d.frame, false, d.pixel_format, Some(d.info)));
     }
-    let img = crate::still::decode_raster(name, bytes)?;
-    let pixel_format = if img.has_alpha { "RGBA 8-bit" } else { "RGB 8-bit" }.to_string();
-    Ok((VideoFrame::rgba8(img.width, img.height, img.rgba), img.has_alpha, pixel_format, None))
+    let (width, height, rgba, has_alpha) = match other.and_then(|decode| decode(name, bytes)) {
+        Some(picture) => picture?,
+        None => {
+            let img = crate::still::decode_raster(name, bytes)?;
+            (img.width, img.height, img.rgba, img.has_alpha)
+        }
+    };
+    let pixel_format = if has_alpha { "RGBA 8-bit" } else { "RGB 8-bit" }.to_string();
+    Ok((VideoFrame::rgba8(width, height, rgba), has_alpha, pixel_format, None))
 }
 
 #[cfg(test)]
@@ -304,6 +331,10 @@ mod tests {
         assert_eq!(u.number_of("frame10.tif"), Some(10), "Linux stills often mix .TIF and .tif");
         assert_eq!(Numbered::parse("clip.mov"), None, "not a still");
         assert_eq!(Numbered::parse("nodigits.png"), None);
+        assert!(Numbered::parse("render_0001.AVIF").is_some());
+        for photo in ["IMG_0001.HEIC", "IMG_0001.heif", "IMG_0001.hif", "IMG_0001.insp"] {
+            assert_eq!(Numbered::parse(photo), None, "a camera's photos are no sequence");
+        }
         let w = Numbered::parse("C:\\renders\\out.0010.exr.png").unwrap();
         assert_eq!((w.dir.as_str(), w.prefix.as_str(), w.number), ("C:\\renders\\", "out.", 10));
     }

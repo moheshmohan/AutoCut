@@ -197,6 +197,42 @@ fn import_numbered_webp_sequence_keeps_frames_and_alpha() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Upstream #4740 (ba169b840): numbered AVIF files import as a still, or as a sequence when asked or
+/// with the setting on, and keep their colour and alpha in a project saved and opened again.
+#[test]
+fn numbered_avif_files_are_stills_or_a_sequence_with_alpha() {
+    let dir = tmp_dir("avif-sequence-import");
+    let first = dir.join("render_0001.AVIF");
+    std::fs::write(&first, include_bytes!("../tests/fixtures/avif/render_0001.avif")).unwrap();
+    std::fs::write(dir.join("render_0002.AVIF"), include_bytes!("../tests/fixtures/avif/render_0002.avif")).unwrap();
+    for (explicit, automatic) in [(false, false), (true, false), (false, true)] {
+        let mut s = demo();
+        s.execute("prefs.set", json!({"key": "media.importImageSequences", "value": automatic})).unwrap();
+        let r = s.execute("file.import", json!({"paths": [first.to_string_lossy()], "imageSequence": explicit.then_some(true)})).unwrap();
+        let id = item_of(&r);
+        let path = dir.join(format!("avif-{explicit}-{automatic}.fcproj"));
+        s.execute("file.saveAs", json!({"path": path.to_string_lossy()})).unwrap();
+        let mut reopened = Session::default();
+        reopened.execute("file.open", json!({"path": path.to_string_lossy()})).unwrap();
+        let src = reopened.media.source_for(&reopened.project, id, &*reopened.services).unwrap();
+        let sequence = explicit || automatic;
+        assert_eq!(src.info().kind, if sequence { MediaKind::ImageSequence } else { MediaKind::Still });
+        if sequence {
+            assert_eq!(src.info().duration, src.info().frame_rate().tick_of(2));
+        }
+        for frame in 0..=i64::from(sequence) {
+            let image = src.video_frame(FrameRequest::full(src.info().frame_rate().tick_of(frame))).unwrap();
+            let filmcraft_frame::PixelData::Rgba8(pixels) = &image.data else { panic!("expected RGBA frames") };
+            // the first is red, a quarter opaque; the second is blue, three quarters opaque
+            let (main, alpha) = if frame == 0 { (0, 64) } else { (2, 192) };
+            assert_eq!(pixels.len(), 16 * 16 * 4);
+            let right = |p: &[u8; 4]| p[main] > 240 && p[2 - main] < 15 && p[1] < 15 && p[3].abs_diff(alpha) <= 1;
+            assert!(pixels.as_chunks::<4>().0.iter().all(right), "frame {frame}: {:?}", &pixels[..4]);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn import_image_sequences_setting_detects_a_numbered_still() {
     let dir = tmp_dir("imgseq-auto");

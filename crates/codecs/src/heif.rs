@@ -128,6 +128,12 @@ pub fn decode_with_alpha(name: &str, bytes: &[u8]) -> Result<(u32, u32, Vec<u8>,
     Ok((w, h, rgba, has_alpha))
 }
 
+/// [`decode_with_alpha`] for the frames of an image sequence
+/// ([`filmcraft_media::sequence::StillDecoder`]): `None` when `bytes` are no HEIF still.
+pub fn sequence_frame(name: &str, bytes: &[u8]) -> Option<Result<(u32, u32, Vec<u8>, bool)>> {
+    sniff(bytes).then(|| decode_with_alpha(name, bytes))
+}
+
 /// The EXIF of a HEIF file's `Exif` item (the one describing the primary item, else the first).
 pub fn exif(bytes: &[u8]) -> Option<filmcraft_media::exif::Exif> {
     let file = Heif::parse("", bytes).ok()?;
