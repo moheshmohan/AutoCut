@@ -1513,7 +1513,11 @@ fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, seq_id:
     if resp.clicked() {
         let r = app.session.execute("file.exportMedia", export_params(app));
         match r {
-            Ok(v) => app.ui.status = tlf!("Exporting {path}", path = v["path"].as_str().unwrap_or("")),
+            Ok(v) => {
+                let path = v["path"].as_str().unwrap_or("");
+                app.ui.status = tlf!("Exporting {path}", path);
+                crate::panels::file_notes::captions_written(app, path, &v["captionWarnings"]);
+            }
             Err(e) => app.ui.status = e.to_string(),
         }
     }

@@ -4693,3 +4693,7 @@ speech	Language	Sprache
 	{added} added to the export queue	{added} zur Exportwarteschlange hinzugefügt
 	{added} added to the export queue, {skipped} skipped: {details}	{added} zur Exportwarteschlange hinzugefügt, {skipped} übersprungen: {details}
 	Gradient Position	Verlaufsposition
+	Part of the file was not imported as it is	Ein Teil der Datei wurde nicht unverändert importiert
+	{name} was imported with these changes:	{name} wurde mit diesen Änderungen importiert:
+	Not every caption fits this format	Nicht jeder Untertitel passt in dieses Format
+	{name} was exported with these changes:	{name} wurde mit diesen Änderungen exportiert:

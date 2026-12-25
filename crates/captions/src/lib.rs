@@ -334,6 +334,120 @@ pub fn write(doc: &Document, format: Format, opts: WriteOptions) -> Vec<u8> {
     }
 }
 
+/// How many characters [`charset_warnings`] names one by one per caption stream; the rest share one warning.
+const LISTED_CHARS: usize = 20;
+/// How many cut captions [`charset_warnings`] names one by one per caption stream; the rest share one warning.
+const LISTED_CUTS: usize = 20;
+/// The rows of 32 columns CEA-608 shows ([`scc::caption_rows`] keeps at most this many).
+const ROWS_608: usize = 15;
+
+/// What writing `doc` as `format` loses of its text, the characters the caption data cannot carry
+/// and the text cut to fit. EBU STL writes `?` for the characters ISO/IEC 6937 has no code for.
+/// SCC and MCC drop the characters CEA-608 has no code for (…) or send a close one (’ as '), and
+/// MCC's CEA-708 service sends `?` for the characters it has no code for. One warning per such
+/// character, in order of first use, with how often and the first caption that has it. CEA-608
+/// shows at most 15 rows of 32 characters and MCC's CEA-708 window 12 rows: one warning per
+/// caption cut to fit, with how many characters it lost (spaces not counted) and where the lost
+/// text starts. Other formats: none.
+pub fn charset_warnings(doc: &Document, format: Format, opts: WriteOptions) -> Vec<String> {
+    let mut out = Vec::new();
+    // the time code the file has for a caption: counted from the start time code, as the writers do
+    let origin = label_frame(doc.start_timecode, scc::RATE, opts.drop_frame);
+    let at_608 = |t: Tick| scc::format_timecode(scc::frame_of(t).saturating_add(origin), opts.drop_frame);
+    // the rows each writer loads, so the warnings name exactly what the files leave out
+    if matches!(format, Format::Scc | Format::Mcc) {
+        lossy_chars(doc, "CEA-608", |text| changed_in_rows(&scc::caption_rows(text), cea608::shown_as), at_608, &mut out);
+        cut_rows(doc, &format!("CEA-608 shows {ROWS_608} rows of 32 characters"), scc::caption_rows, at_608, &mut out);
+    }
+    if format == Format::Mcc {
+        let shown_as = |c| Some(mcc::shown_as_708(c));
+        lossy_chars(doc, "CEA-708", |text| changed_in_rows(&mcc::window_rows(text), shown_as), at_608, &mut out);
+        let limit = format!("The CEA-708 window holds {} rows of 32 characters", mcc::WINDOW_ROWS);
+        cut_rows(doc, &limit, mcc::window_rows, at_608, &mut out);
+    }
+    if format == Format::Stl {
+        let unencodable = |text: &str| -> Vec<(char, Option<char>)> { stl::unencodable(text).into_iter().map(|c| (c, Some('?'))).collect() };
+        lossy_chars(doc, "EBU STL (ISO/IEC 6937)", unencodable, |t| stl::timecode(t, opts.rate), &mut out);
+    }
+    out
+}
+
+/// The characters of the `rows` a writer loads that `shown_as` changes, with what a decoder shows
+/// instead.
+fn changed_in_rows(rows: &[String], shown_as: impl Fn(char) -> Option<char>) -> Vec<(char, Option<char>)> {
+    rows.iter().flat_map(|r| r.chars()).map(|c| (c, shown_as(c))).filter(|(c, shown)| *shown != Some(*c)).collect()
+}
+
+/// `n` of `what`, singular for one.
+fn count(n: usize, what: &str) -> String {
+    if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
+}
+
+/// Warnings for the captions of `doc` whose text the writer's `rows_of` (the rows it loads for a
+/// caption's text) does not hold in full, as `limit` says: how many characters each loses, not
+/// counting spaces, and the start of the lost text.
+fn cut_rows(doc: &Document, limit: &str, rows_of: impl Fn(&str) -> Vec<String>, at: impl Fn(Tick) -> String, out: &mut Vec<String>) {
+    let visible = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    let mut cues: Vec<&Cue> = doc.cues.iter().filter(|c| c.end > c.start).collect();
+    cues.sort_by_key(|c| c.start);
+    // (start of the caption, the text it loses)
+    let mut cut: Vec<(Tick, String)> = Vec::new();
+    for cue in cues {
+        let text = filmcraft_project::plain_text(&cue.text);
+        // the rows keep a prefix of the text: the lost part starts at the first character past them
+        let kept: usize = rows_of(&cue.text).iter().map(|r| visible(r)).sum();
+        if let Some((i, _)) = text.char_indices().filter(|(_, c)| !c.is_whitespace()).nth(kept) {
+            cut.push((cue.start, text[i..].to_string()));
+        }
+    }
+    for (start, lost) in cut.iter().take(LISTED_CUTS) {
+        // the first characters of the lost text, on one line
+        let lost_text = lost.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut from: String = lost_text.chars().take(24).collect();
+        if from.len() < lost_text.len() {
+            from.push('…');
+        }
+        let n = visible(lost);
+        let what = if n == 1 { "its last character".to_string() } else { format!("its last {n} characters") };
+        out.push(format!("{limit}: the caption at {} lost {what}, from \"{from}\"", at(*start)));
+    }
+    if let Some(rest) = cut.get(LISTED_CUTS..).filter(|rest| !rest.is_empty()) {
+        let n = rest.iter().fold(0usize, |n, (_, lost)| n.saturating_add(visible(lost)));
+        let captions = if rest.len() == 1 { "caption was" } else { "captions were" };
+        out.push(format!("{limit}: {} more {captions} cut to fit too, losing {}", rest.len(), count(n, "character")));
+    }
+}
+
+/// Warnings for the characters of `doc` that the writer changes (`lost_in` gives them for a
+/// caption's text, with what a decoder shows instead), timed by `at`.
+fn lossy_chars(doc: &Document, stream: &str, lost_in: impl Fn(&str) -> Vec<(char, Option<char>)>, at: impl Fn(Tick) -> String, out: &mut Vec<String>) {
+    // (character, what a decoder shows instead, count, start of the first caption with it)
+    let mut lost: Vec<(char, Option<char>, usize, Tick)> = Vec::new();
+    let mut index: std::collections::HashMap<char, usize> = std::collections::HashMap::new();
+    let mut cues: Vec<&Cue> = doc.cues.iter().filter(|c| c.end > c.start).collect();
+    cues.sort_by_key(|c| c.start);
+    for cue in cues {
+        for (c, shown) in lost_in(&cue.text) {
+            match index.get(&c).and_then(|&i| lost.get_mut(i)) {
+                Some(entry) => entry.2 = entry.2.saturating_add(1),
+                None => {
+                    index.insert(c, lost.len());
+                    lost.push((c, shown, 1, cue.start));
+                }
+            }
+        }
+    }
+    let times = |n: usize| if n == 1 { "once".to_string() } else { format!("{n} times") };
+    for &(c, shown, n, start) in lost.iter().take(LISTED_CHARS) {
+        let what = shown.map_or_else(|| "dropped".to_string(), |s| format!("written as \"{s}\""));
+        out.push(format!("{stream} has no \"{c}\" (U+{:04X}): {what} {}, first in the caption at {}", c as u32, times(n), at(start)));
+    }
+    if let Some(rest) = lost.get(LISTED_CHARS..).filter(|rest| !rest.is_empty()) {
+        let n = rest.iter().fold(0usize, |n, e| n.saturating_add(e.2));
+        out.push(format!("{stream} has no code for {} more characters either: changed or dropped {}", rest.len(), times(n)));
+    }
+}
+
 /// [`write`] into `out`. MCC goes out line by line, so a long `every_frame_until` export is never
 /// held in memory (wrap a file in a `BufWriter`); the other formats are small and written whole.
 pub fn write_to(out: &mut dyn std::io::Write, doc: &Document, format: Format, opts: WriteOptions) -> std::io::Result<()> {
@@ -487,6 +601,148 @@ pub fn document_from_track(t: &CaptionTrack, offset: Tick) -> Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SCC and MCC exports name each character CEA-608 or CEA-708 drops or replaces.
+    #[test]
+    fn charset_warnings_name_lost_characters() {
+        let rate = FrameRate::FPS_29_97;
+        let cue = |s: i64, text: &str| Cue { start: rate.tick_of(s), end: rate.tick_of(s + 60), text: text.into(), ..Default::default() };
+        let doc = Document { cues: vec![cue(0, "Espere… isso é “demais” — não?"), cue(90, "<i>Don’t</i> stop… ♪")], ..Default::default() };
+        let opts = WriteOptions::default();
+        let dropped = "CEA-608 has no \"…\" (U+2026): dropped 2 times, first in the caption at 00:00:00;00";
+        let replaced = "CEA-608 has no \"’\" (U+2019): written as \"'\" once, first in the caption at 00:00:03;00";
+        assert_eq!(charset_warnings(&doc, Format::Scc, opts), [dropped, replaced]);
+        // CEA-708 carries … (G2) and ’ but not the em dash, which 608 does carry
+        let em_dash = "CEA-708 has no \"—\" (U+2014): written as \"?\" once, first in the caption at 00:00:00;00";
+        assert_eq!(charset_warnings(&doc, Format::Mcc, opts), [dropped, replaced, em_dash]);
+        // a document that starts at 01:00:00:00 names the time codes its file has
+        let master = Document { start_timecode: Tick(3600 * TICKS_PER_SECOND), ..doc.clone() };
+        assert!(charset_warnings(&master, Format::Scc, opts)[0].ends_with("first in the caption at 01:00:00;00"));
+        let ndf = charset_warnings(&doc, Format::Scc, WriteOptions { drop_frame: false, ..opts });
+        assert!(ndf[0].ends_with("00:00:00:00"), "{ndf:?}");
+        for f in [Format::Srt, Format::WebVtt, Format::Ttml, Format::Dfxp] {
+            assert!(charset_warnings(&doc, f, opts).is_empty(), "{f:?}");
+        }
+        // what the warnings name is what the files lose
+        let scc = scc::parse(&String::from_utf8(write(&doc, Format::Scc, opts)).unwrap()).unwrap();
+        assert_eq!(scc.cues[0].text, "Espere isso é “demais” — não?");
+        let clean = Document { cues: vec![cue(0, "Café “q” ♪ — ação")], ..Default::default() };
+        assert!(charset_warnings(&clean, Format::Scc, opts).is_empty());
+    }
+
+    /// A track in a script 608 cannot show gives a bounded list, not one warning per character.
+    #[test]
+    fn charset_warnings_are_bounded() {
+        let text: String = (0x4e00..0x4e00 + 400).filter_map(char::from_u32).collect();
+        let doc = Document {
+            cues: (0..3)
+                .map(|i| Cue { start: Tick(i * TICKS_PER_SECOND), end: Tick((i + 1) * TICKS_PER_SECOND), text: text.clone(), ..Default::default() })
+                .collect(),
+            ..Default::default()
+        };
+        let w = charset_warnings(&doc, Format::Scc, WriteOptions::default());
+        assert_eq!(w.len(), LISTED_CHARS + 1);
+        assert_eq!(w[LISTED_CHARS], "CEA-608 has no code for 380 more characters either: changed or dropped 1140 times");
+    }
+
+    /// EBU STL writes `?` for what ISO/IEC 6937 has no code for, and names it with the time code
+    /// the STL file gives the caption (25 fps, or 29.97 for a 29.97 or 30 fps sequence).
+    #[test]
+    fn charset_warnings_name_what_stl_cannot_carry() {
+        let at = |s: i64| Tick(TICKS_PER_SECOND * s / 5);
+        let cue = |s: i64, text: &str| Cue { start: at(s), end: at(s + 10), text: text.into(), ..Default::default() };
+        let doc = Document { cues: vec![cue(6, "Espere… custa 5 €, não?"), cue(20, "<i>Mais €</i> — Ação ♪")], ..Default::default() };
+        // (sequence rate, time code of the first caption, of the second)
+        for (rate, first, second) in [(None, "00:00:01:05", "00:00:04:00"), (Some(FrameRate::FPS_29_97), "00:00:01:06", "00:00:04:00")] {
+            let opts = WriteOptions { rate, ..Default::default() };
+            let warnings = charset_warnings(&doc, Format::Stl, opts);
+            assert_eq!(
+                warnings,
+                [
+                    format!("EBU STL (ISO/IEC 6937) has no \"…\" (U+2026): written as \"?\" once, first in the caption at {first}"),
+                    format!("EBU STL (ISO/IEC 6937) has no \"€\" (U+20AC): written as \"?\" 2 times, first in the caption at {first}"),
+                    format!("EBU STL (ISO/IEC 6937) has no \"—\" (U+2014): written as \"?\" once, first in the caption at {second}"),
+                ],
+                "{rate:?}"
+            );
+            // what the warnings name is what the file loses
+            let back = stl::parse(&write(&doc, Format::Stl, opts)).unwrap();
+            assert_eq!(back.cues[0].text, "Espere? custa 5 ?, não?");
+        }
+        let clean = Document { cues: vec![cue(0, "Ação “já” ♪ ½ ― Øre")], ..Default::default() };
+        assert!(charset_warnings(&clean, Format::Stl, WriteOptions::default()).is_empty());
+    }
+
+    /// CEA-608 shows 15 rows of 32 characters and the MCC writer's CEA-708 window 12: a longer
+    /// caption loses its last rows, and the warning names the caption and exactly what the file
+    /// leaves out, short rows included.
+    #[test]
+    fn charset_warnings_name_captions_cut_to_fit() {
+        let visible = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+        // rows of exactly 32 characters, numbered so the lost part is visible
+        let full = |k: usize| format!("row{k:02}{}", "x".repeat(27));
+        let rows = |n: usize, last: &[&str]| (1..=n).map(full).chain(last.iter().map(|r| r.to_string())).collect::<Vec<_>>();
+        let doc = |rows: &[String], cues: i64| Document {
+            cues: (0..cues)
+                .map(|i| Cue {
+                    start: Tick((2 * i + 1) * TICKS_PER_SECOND),
+                    end: Tick((2 * i + 2) * TICKS_PER_SECOND),
+                    text: rows.join("\n"),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let row13 = format!("row13{}…", "x".repeat(19));
+        let row16 = format!("row16{}…", "x".repeat(19));
+        // (case, rows of text, what SCC loses, what MCC's CEA-708 loses: characters and the start)
+        let cases = [
+            ("12 full rows", rows(12, &[]), (0, ""), (0, "")),
+            ("12 rows, the last short", rows(11, &["end"]), (0, ""), (0, "")),
+            ("a short row 12, then one character", rows(11, &["end", "z"]), (0, ""), (1, "z")),
+            ("13 full rows", rows(13, &[]), (0, ""), (32, row13.as_str())),
+            ("17 full rows", rows(17, &[]), (64, row16.as_str()), (160, row13.as_str())),
+        ];
+        let cut = |limit: &str, (n, from): (usize, &str)| {
+            let what = if n == 1 { "its last character".to_string() } else { format!("its last {n} characters") };
+            (n > 0).then(|| format!("{limit}: the caption at 00:00:01;00 lost {what}, from \"{from}\""))
+        };
+        let opts = WriteOptions::default();
+        for (case, rows, scc_lost, dtv_lost) in cases {
+            let doc = doc(&rows, 1);
+            let c608 = cut("CEA-608 shows 15 rows of 32 characters", scc_lost);
+            let c708 = cut("The CEA-708 window holds 12 rows of 32 characters", dtv_lost);
+            assert_eq!(charset_warnings(&doc, Format::Scc, opts), Vec::from_iter(c608.clone()), "{case}, SCC");
+            assert_eq!(charset_warnings(&doc, Format::Mcc, opts), Vec::from_iter(c608.into_iter().chain(c708)), "{case}, MCC");
+            for f in [Format::Srt, Format::WebVtt, Format::Stl, Format::Ttml, Format::Dfxp] {
+                assert!(charset_warnings(&doc, f, opts).is_empty(), "{case}, {f:?}");
+            }
+            // what the warnings count is what the files leave out
+            let all = visible(&rows.concat());
+            let scc = scc::parse(&String::from_utf8(write(&doc, Format::Scc, opts)).unwrap()).unwrap();
+            assert_eq!(all - visible(&scc.cues[0].text), scc_lost.0, "{case}, SCC file");
+            let dtv = mcc::parse(&mcc::write_with(&doc, true, false, true)).unwrap();
+            assert_eq!(all - visible(&dtv.cues[0].text), dtv_lost.0, "{case}, CEA-708 in the MCC file");
+        }
+        // many cut captions: a bounded list
+        let w = charset_warnings(&doc(&rows(16, &[]), 23), Format::Scc, opts);
+        assert_eq!(w.len(), LISTED_CUTS + 1);
+        assert_eq!(w[LISTED_CUTS], "CEA-608 shows 15 rows of 32 characters: 3 more captions were cut to fit too, losing 96 characters");
+    }
+
+    /// A script a broadcast caption format cannot carry at all (Malayalam) is named, not lost in silence.
+    #[test]
+    fn charset_warnings_name_a_script_the_format_lacks() {
+        let doc = Document {
+            cues: vec![Cue { start: Tick(TICKS_PER_SECOND), end: Tick(3 * TICKS_PER_SECOND), text: "നന്ദി".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        for f in [Format::Scc, Format::Mcc, Format::Stl] {
+            let w = charset_warnings(&doc, f, WriteOptions::default());
+            assert!(w.first().is_some_and(|w| w.contains("U+0D28")), "{f:?}: {w:?}");
+        }
+        assert!(charset_warnings(&doc, Format::Srt, WriteOptions::default()).is_empty());
+    }
 
     /// A start time code keeps its label from a sequence's rate to the SCC / MCC 29.97 grid.
     #[test]

@@ -225,17 +225,20 @@ const G2: &[(u8, char)] = &[
     (0x79, '⅞'),
 ];
 
-/// Service-data atoms (a command with its parameters, or one character) for a character.
-fn char_atom(c: char) -> Vec<u8> {
-    match c {
+/// The service-data atom of a character (`None`: CEA-708 has no code for it).
+fn char_atom(c: char) -> Option<Vec<u8>> {
+    Some(match c {
         '♪' => vec![0x7f],
         ' '..='~' => vec![c as u8],
         '\u{a0}'..='\u{ff}' => vec![c as u32 as u8],
-        _ => match G2.iter().find(|g| g.1 == c) {
-            Some((b, _)) => vec![0x10, *b],
-            None => vec![b'?'],
-        },
-    }
+        _ => vec![0x10, G2.iter().find(|g| g.1 == c)?.0],
+    })
+}
+
+/// What a CEA-708 decoder shows for `c`: `c`, or `?`, which the writer sends for a character
+/// with no code.
+pub fn shown_as_708(c: char) -> char {
+    if char_atom(c).is_some() { c } else { '?' }
 }
 
 /// Atoms that make window `win` anew, hidden, and load `rows` into it.
@@ -255,7 +258,7 @@ fn load_atoms(win: u8, rows: &[String]) -> Vec<Vec<u8>> {
         if i > 0 {
             v.push(vec![0x0d]);
         }
-        v.extend(r.chars().map(char_atom));
+        v.extend(r.chars().map(|c| char_atom(c).unwrap_or_else(|| vec![b'?'])));
     }
     v
 }
@@ -312,6 +315,18 @@ impl Dtv {
     }
 }
 
+/// The rows of the CEA-708 window a caption is loaded into.
+pub const WINDOW_ROWS: usize = 12;
+
+/// The rows the CEA-708 writer loads for caption `text`: the CEA-608 rows (plain text in 32-column
+/// rows), as many as the window holds. The rest is left out: past a window's last row, decoders
+/// differ (one scrolls the first rows away, another runs the text into the last row).
+pub fn window_rows(text: &str) -> Vec<String> {
+    let mut rows = scc::caption_rows(text);
+    rows.truncate(WINDOW_ROWS);
+    rows
+}
+
 /// Schedule CEA-708 service 1 pop-on captions (see the module docs): DTVCC pairs
 /// `(start_of_packet, b1, b2)` per 29.97 fps frame, at most 18 per frame.
 pub(crate) fn schedule_708(doc: &Document) -> BTreeMap<i64, Vec<(bool, u8, u8)>> {
@@ -324,7 +339,7 @@ pub(crate) fn schedule_708(doc: &Document) -> BTreeMap<i64, Vec<(bool, u8, u8)>>
         let win = (i % 2) as u8;
         let s = scc::frame_of(c.start).max(cursor);
         let e = scc::frame_of(c.end);
-        let rows = scc::wrap_rows(&filmcraft_project::plain_text(&c.text));
+        let rows = window_rows(&c.text);
         let load = packets(&load_atoms(win, &rows), &mut seq);
         let mut f = (s - load.len() as i64).max(cursor);
         let mut last = f;

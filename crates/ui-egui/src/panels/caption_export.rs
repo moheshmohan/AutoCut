@@ -161,6 +161,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 match app.session.execute("captions.export", Value::Object(p)) {
                     Ok(v) => {
                         let path = v["path"].as_str().unwrap_or_default();
+                        crate::panels::file_notes::captions_written(app, path, &v["warnings"]);
                         app.ui.status = if format == chosen {
                             tlf!("Exported {path}", path)
                         } else {

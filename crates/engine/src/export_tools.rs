@@ -573,13 +573,14 @@ pub(crate) fn sidecar_path(path: &str, ext: &str) -> String {
 }
 
 /// Write the caption sidecar (`settings.caption_sidecar`) next to `path` for `range` of `seq`.
-fn write_sidecar(s: &Session, project: &Project, seq: ItemId, settings: &ExportSettings) -> Result<Option<String>> {
+/// Returns what the captions lost in that format ([`filmcraft_captions::charset_warnings`]).
+fn write_sidecar(s: &Session, project: &Project, seq: ItemId, settings: &ExportSettings) -> Result<Vec<String>> {
     const CMD: &str = "file.exportMedia";
     let Some(kind) = settings.caption_sidecar.as_deref() else {
         if settings.caption_sidecar_every_frame {
             return Err(bad(CMD, "captionSidecarEveryFrame pads an MCC sidecar: set captionSidecar to mcc"));
         }
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let q = project.sequence(seq).ok_or(EngineError::NoSequence)?;
     // a packet on every frame is asked for a continuous stream (SDI, frame-wrapped MXF), so that
@@ -587,7 +588,7 @@ fn write_sidecar(s: &Session, project: &Project, seq: ItemId, settings: &ExportS
     // sidecar needs captions (upstream FilmCraft 51f263519)
     let track = q.caption_tracks.first();
     if track.is_none() && !settings.caption_sidecar_every_frame {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let format = filmcraft_captions::Format::from_name(kind)
         .ok_or_else(|| bad(CMD, format!("caption sidecar `{kind}`: srt | vtt | scc | mcc | stl | ttml | dfxp | ass")))?;
@@ -623,7 +624,7 @@ fn write_sidecar(s: &Session, project: &Project, seq: ItemId, settings: &ExportS
     let path = sidecar_path(&settings.path, &sidecar_extension(settings).unwrap_or_else(|| kind.to_string()));
     crate::output_safety::protect(s, project, &path, CMD)?;
     crate::captions::write_streamed(s, &path, &doc, format, opts).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
-    Ok(Some(path))
+    Ok(filmcraft_captions::charset_warnings(&doc, format, opts))
 }
 
 /// Run an export of `seq` in `project` as a background job (or now, with `wait`); returns the job id.
@@ -645,8 +646,11 @@ pub fn spawn_export(s: &mut Session, project: Arc<Project>, seq: ItemId, mut set
     if let Some(dir) = Path::new(&settings.path).parent().filter(|d| !d.as_os_str().is_empty() && !s.services.export_in_memory()) {
         let _ = std::fs::create_dir_all(dir);
     }
-    write_sidecar(s, &project, seq, &settings)?;
+    let caption_warnings = write_sidecar(s, &project, seq, &settings)?;
     let id = s.next_job_id();
+    if !caption_warnings.is_empty() {
+        s.export_captions.insert(id, caption_warnings);
+    }
     let job = crate::Job { id, label, progress: Default::default(), result: Default::default() };
     // Export always renders full-resolution media, whatever the proxy toggle says.
     let provider = s.media.full_res_provider(project.clone(), s.services.clone()).recording();
@@ -776,6 +780,7 @@ pub fn export_media(s: &mut Session, p: &Value) -> Result<Value> {
         out["poll"] = json!("jobs.list");
         out["cancel"] = json!("jobs.cancel");
     }
+    add_caption_warnings(s, id, &mut out);
     if wait && let Some(j) = s.jobs.iter().find(|j| j.id == id) {
         let v = j.to_json();
         if let Some(e) = v["result"]["error"].as_str() {
@@ -866,6 +871,7 @@ pub(crate) fn job_json(s: &Session, j: &crate::Job) -> Value {
     if s.export_offline.contains_key(&j.id) {
         v["offlineMedia"] = offline_media_json(s, j.id);
     }
+    add_caption_warnings(s, j.id, &mut v);
     if crate::photos::is_upload(s, j.id) {
         v["upload"] = crate::photos::upload_json(s, j.id);
     }
@@ -971,13 +977,21 @@ fn offline_media_json(s: &Session, job: u64) -> Value {
     serde_json::to_value(list).unwrap_or_else(|_| json!([]))
 }
 
+/// `captionWarnings`: what the caption file written beside export `job` could not hold, when it
+/// lost something.
+fn add_caption_warnings(s: &Session, job: u64, out: &mut Value) {
+    if let Some(w) = s.export_captions.get(&job) {
+        out["captionWarnings"] = json!(w);
+    }
+}
+
 fn item_json(s: &Session, it: &QueueItem) -> Value {
     let job = it.job.and_then(|id| s.jobs.iter().find(|j| j.id == id));
     let (progress, status_text) = match job {
         Some(j) => (j.progress.fraction() as f64, j.progress.status.lock().unwrap_or_else(|e| e.into_inner()).clone()),
         None => (if it.status == QueueStatus::Done { 1.0 } else { 0.0 }, String::new()),
     };
-    json!({
+    let mut v = json!({
         "id": it.id,
         "sequence": it.sequence.0,
         "sourceItem": it.source_item.map(|i| i.0),
@@ -996,7 +1010,11 @@ fn item_json(s: &Session, it: &QueueItem) -> Value {
         // the finished export's report, as `file.exportMedia` and `jobs.list` give it: the encoder
         // that ran and its warnings (`null` until it is done, and when it failed)
         "result": job.and_then(|j| j.result.lock().unwrap_or_else(|e| e.into_inner()).clone()).and_then(std::result::Result::ok),
-    })
+    });
+    if let Some(job) = it.job {
+        add_caption_warnings(s, job, &mut v);
+    }
+    v
 }
 
 /// Advance the queue: settle finished encodes, start the next ready item. `wait` encodes all of
@@ -1425,7 +1443,9 @@ fn quick(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(e) = crate::proxies::failure(s, id).filter(|_| wait) {
         return Err(EngineError::Other(format!("export failed: {e}")));
     }
-    Ok(json!({"job": id, "path": path, "preset": used}))
+    let mut out = json!({"job": id, "path": path, "preset": used});
+    add_caption_warnings(s, id, &mut out);
+    Ok(out)
 }
 
 fn resolve(s: &mut Session, p: &Value) -> Result<Value> {

@@ -4726,3 +4726,7 @@ speech	Language	언어
 	{added} added to the export queue	{added}개를 내보내기 대기열에 추가함
 	{added} added to the export queue, {skipped} skipped: {details}	{added}개를 내보내기 대기열에 추가함, {skipped}개 건너뜀: {details}
 	Gradient Position	그레이디언트 위치
+	Part of the file was not imported as it is	파일의 일부가 그대로 가져와지지 않았습니다
+	{name} was imported with these changes:	{name}을(를) 다음과 같이 변경하여 가져왔습니다:
+	Not every caption fits this format	일부 자막이 이 형식에 맞지 않습니다
+	{name} was exported with these changes:	{name}을(를) 다음과 같이 변경하여 내보냈습니다:

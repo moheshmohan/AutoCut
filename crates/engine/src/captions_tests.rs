@@ -680,3 +680,31 @@ fn caption_sidecar_every_frame_is_a_setting() {
     let old: filmcraft_export::ExportSettings = serde_json::from_value(json!({"captionSidecar": "mcc"})).unwrap();
     assert!(!old.caption_sidecar_every_frame);
 }
+
+/// A caption file whose format has no code for the text says so: in `captions.export`'s reply, and
+/// in an export's for the sidecar written beside it, in the reply and for whoever follows the job.
+#[test]
+fn a_caption_file_names_the_text_it_cannot_hold() {
+    let dir = std::env::temp_dir().join(format!("fc-cap-lost-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name).to_string_lossy().to_string();
+    let mut s = Session::default();
+    s.execute("file.newSequence", json!({"name": "Lost", "fps": 25, "width": 16, "height": 16, "video": 1, "audio": 1})).unwrap();
+    s.execute("captions.add", json!({"seconds": 0.0, "durationSeconds": 1.0, "text": "നന്ദി"})).unwrap();
+    for (name, lost) in [("a.scc", true), ("a.mcc", true), ("a.stl", true), ("a.srt", false), ("a.vtt", false)] {
+        let r = s.execute("captions.export", json!({"path": path(name)})).unwrap();
+        let w = r["warnings"].as_array().unwrap_or_else(|| panic!("{name}: {r}"));
+        assert_eq!(w.iter().any(|w| w.as_str().is_some_and(|w| w.contains("U+0D28"))), lost, "{name}: {r}");
+    }
+    let mut export = |sidecar: &str| {
+        let p = json!({"preset": "Waveform Audio 48 kHz 16-bit", "path": path(&format!("{sidecar}.wav")), "captionSidecar": sidecar, "wait": true});
+        let r = s.execute("file.exportMedia", p).unwrap();
+        let jobs = s.execute("jobs.list", json!({})).unwrap();
+        let job = jobs.as_array().unwrap().iter().find(|j| j["id"] == r["job"]).cloned().unwrap();
+        assert_eq!(r["captionWarnings"], job["captionWarnings"]);
+        r["captionWarnings"].clone()
+    };
+    assert!(export("scc")[0].as_str().is_some_and(|w| w.contains("CEA-608 has no")));
+    assert!(export("srt").is_null(), "nothing lost, nothing said");
+    let _ = std::fs::remove_dir_all(&dir);
+}

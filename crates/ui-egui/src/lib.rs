@@ -306,6 +306,8 @@ pub struct FilmcraftApp {
     pub source_playback: source_playback::SourcePlayback,
     pub audio: Option<Box<dyn AudioOut>>,
     pub(crate) caption_export: Option<panels::caption_export::Draft>,
+    /// What the last import or caption export changed, shown until closed.
+    pub(crate) file_notes: Option<panels::file_notes::Notes>,
     pub scrub_out: Option<Box<dyn scrub::ScrubOut>>,
     pub(crate) scrub_rate: Option<u32>,
     pub(crate) scrub_sequence: Option<filmcraft_project::ItemId>,
@@ -607,6 +609,7 @@ impl FilmcraftApp {
             source_playback: Default::default(),
             audio: None,
             caption_export: None,
+            file_notes: None,
             scrub_out: None,
             scrub_rate: None,
             scrub_sequence: None,
@@ -1719,6 +1722,9 @@ impl FilmcraftApp {
                     }
                     let bin = bin.unwrap_or_else(|| json!(app.import_bin().0));
                     let r = app.session.execute("file.import", json!({"paths": paths, "bin": bin})).map_err(|e| e.to_string());
+                    if let Ok(v) = &r {
+                        panels::file_notes::imported(app, &paths, v);
+                    }
                     if let Ok(v) = &r
                         && let Some(errs) = v.get("errors").and_then(Value::as_array)
                         && !errs.is_empty()
@@ -1774,7 +1780,12 @@ impl FilmcraftApp {
             }
             "captions.import" => self.pick(FileDialog::open_files(&["srt", "vtt", "scc", "mcc", "stl", "ttml", "dfxp", "xml", "ass", "ssa"]), |app, paths| {
                 let Some(path) = paths.into_iter().next() else { return Ok(Value::Null) };
-                app.session.execute("captions.import", json!({"path": path})).map_err(|e| e.to_string())
+                let r = app.session.execute("captions.import", json!({"path": path})).map_err(|e| e.to_string());
+                match &r {
+                    Ok(v) => panels::file_notes::imported(app, &[path], v),
+                    Err(e) => app.ui.status = e.clone(),
+                }
+                r
             }),
             "captions.export" => panels::caption_export::open(self, params),
             _ => match EXPORT_SAVE_DIALOGS.iter().find(|(c, ..)| *c == id) {
@@ -1934,6 +1945,8 @@ impl FilmcraftApp {
             || panels::interchange_export::is_open(ctx)
             || panels::frame_export::is_open(ctx)
             || panels::voiceover::settings_open(ctx)
+            || self.caption_export.is_some()
+            || self.file_notes.is_some()
     }
 
     /// Settings ▸ Timeline ▸ Ripple Delete Clip Under Playhead (upstream #4744): whether the Ripple
@@ -2408,6 +2421,7 @@ impl FilmcraftApp {
         self.pending_timeline_drop = None;
         panels::dialogs::show(self, &ctx);
         panels::caption_export::show(self, &ctx);
+        panels::file_notes::show(self, &ctx);
         if !self.ui.show_status_bar {
             // no bar to draw the job in, but a finished preview render still plays
             self.watch_jobs(ui.ctx());

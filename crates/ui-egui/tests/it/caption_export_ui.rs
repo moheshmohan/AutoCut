@@ -322,3 +322,49 @@ fn caption_export_dialog_writes_an_mcc_packet_on_every_frame() {
     assert!(every > sparse * 2 && every >= 30, "{sparse} packets, then {every} on every frame: {}", d.status());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A format that cannot hold every caption says what it lost, until Close; one that can says nothing.
+#[test]
+fn an_export_that_loses_text_lists_it() {
+    let dir = tmp("lost");
+    let mut s = session();
+    s.execute("captions.add", json!({"text": "Wait… നന്ദി", "seconds": 5.0})).unwrap();
+    let mut d = Driver::new(s, dir.clone());
+    for (format, lost) in [("srt", false), ("scc", true)] {
+        d.ok("ui.menu.invoke", json!({"id": "captions.export", "params": {"format": format}}));
+        d.frames(3);
+        d.ok("ui.click", json!({"id": "captionExport.ok"}));
+        d.frames(4);
+        let list = d.elements("fileNotes.list");
+        assert_eq!(!list.is_empty(), lost, "{format}: {list:?}");
+        if lost {
+            assert!(list[0].1.contains("U+2026") && list[0].1.contains("U+0D28"), "{list:?}");
+            d.shot("lost");
+            d.ok("ui.click", json!({"id": "fileNotes.close"}));
+            d.frames(2);
+            assert!(d.ids("fileNotes.").is_empty(), "closed");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// File ▸ Import of a caption file that is partly unreadable lists what was skipped.
+#[test]
+fn an_import_that_skips_captions_lists_them() {
+    let dir = tmp("skipped");
+    let srt = dir.join("broken.srt");
+    // the second cue ends before it starts
+    std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:05,000 --> 00:00:04,000\nTwo\n").unwrap();
+    for id in ["captions.import", "file.import"] {
+        let mut d = Driver::new(session(), dir.clone());
+        let picked = srt.to_string_lossy().into_owned();
+        d.harness.state_mut().hooks.pick_files = Some(Box::new(move |_| vec![picked.clone()]));
+        d.ok("ui.menu.invoke", json!({"id": id}));
+        d.frames(4);
+        assert_eq!(d.ids("fileNotes.list"), ["fileNotes.list"], "{id}: {}", d.status());
+        d.ok("ui.key", json!({"key": "Escape"}));
+        d.frames(2);
+        assert!(d.ids("fileNotes.").is_empty(), "{id}: Escape closes it");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

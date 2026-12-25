@@ -4694,3 +4694,7 @@ speech	Language	Язык
 	{added} added to the export queue	{added} добавлено в очередь экспорта
 	{added} added to the export queue, {skipped} skipped: {details}	{added} добавлено в очередь экспорта, {skipped} пропущено: {details}
 	Gradient Position	Положение градиента
+	Part of the file was not imported as it is	Часть файла импортирована с изменениями
+	{name} was imported with these changes:	{name} импортирован со следующими изменениями:
+	Not every caption fits this format	Не все субтитры помещаются в этот формат
+	{name} was exported with these changes:	{name} экспортирован со следующими изменениями:

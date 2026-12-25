@@ -16,6 +16,7 @@ pub mod essential_sound;
 pub mod events;
 pub mod export_mode;
 pub mod file_dialogs;
+pub mod file_notes;
 pub mod frame_export;
 pub mod generate;
 pub mod generate_audio;

@@ -735,6 +735,9 @@ pub struct Session {
     /// Export job → the offline items it drew the slate for, filled when the export finishes
     /// (#1054; `offlineMedia` in `file.exportMedia` and queue results).
     pub export_offline: std::collections::HashMap<u64, Arc<std::sync::Mutex<Vec<media_pool::OfflineMedia>>>>,
+    /// What the caption file an export wrote beside its media could not hold, by export job
+    /// (`captionWarnings`): only the exports that lost something.
+    pub export_captions: std::collections::HashMap<u64, Vec<String>>,
     /// Export jobs started outside the queue → the files they write, while they run (AV548).
     pub(crate) export_writes: Vec<(u64, export_outputs::Outputs)>,
     /// User preferences (`prefs.*` commands) and where they persist (None = not persisted).
@@ -987,6 +990,7 @@ impl Session {
             journal: Vec::new(),
             jobs: Vec::new(),
             export_offline: Default::default(),
+            export_captions: Default::default(),
             export_writes: Vec::new(),
             prefs: Default::default(),
             prefs_path: None,

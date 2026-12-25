@@ -64,6 +64,14 @@ captions and a one-frame minimum. Sync-locked caption tracks follow insert, extr
 edits on the media tracks (a caption across an insert point is split). `Add Edit to All Tracks` (⇧⌘K)
 also splits captions.
 
+SCC, MCC and EBU STL files cannot hold every character: CEA-608 (SCC, MCC) has Latin letters only,
+STL the ISO/IEC 6937 set, so a script such as Malayalam is lost in them, and CEA-608 shows at most 15
+rows of 32 characters. `captions.export` lists what a file lost in `warnings`, and an export's caption
+sidecar in `captionWarnings` (`file.exportMedia`, `export.quick`, `export.queue.list`, `jobs.list`):
+which character, how often, the time code of the first caption with it, and each caption cut to fit.
+In the app a dialog lists them after the export, and what an import skipped or changed after an import
+(`fileNotes.list`, `fileNotes.close`). SRT, WebVTT, TTML, DFXP and ASS carry every character.
+
 An MCC file has a packet only on the frames with caption data unless one on every frame is asked
 for, as SDI and frame-wrapped MXF (SMPTE 436M) carry them. File ▸ Export ▸ Captions… has **A
 Packet on Every Frame** for MCC (`captions.export` `everyFrame`). An export's caption sidecar

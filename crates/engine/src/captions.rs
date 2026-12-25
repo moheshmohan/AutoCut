@@ -516,6 +516,8 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
         warnings.push("An MCC time code counts 24 hours: the packets on every frame stop there".to_string());
     }
     let opts = WriteOptions { drop_frame: df, rate: Some(seq.settings.frame_rate), every_frame_until: every_frame.then_some(until) };
+    // the characters the format has no code for, the text cut to the rows it shows
+    warnings.extend(filmcraft_captions::charset_warnings(&doc, format, opts));
     let n = doc.cues.len();
     crate::output_safety::protect(s, &s.project, &path, "captions.export")?;
     let overwrite = p.get("overwrite").map_or(Ok(true), |v| v.as_bool().ok_or_else(|| bad("captions.export", "overwrite must be boolean")))?;
@@ -528,10 +530,9 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
         s.services.write_file_new(&path, &bytes).map(|()| bytes.len() as u64)
     }
     .map_err(|e| EngineError::Other(e.to_string()))?;
-    let mut out = json!({"path": path, "format": format.name(), "captions": n, "bytes": bytes});
+    let mut out = json!({"path": path, "format": format.name(), "captions": n, "bytes": bytes, "warnings": warnings});
     if every_frame {
         out["everyFrame"] = json!(true);
-        out["warnings"] = json!(warnings);
     }
     Ok(out)
 }

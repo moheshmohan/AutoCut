@@ -5212,3 +5212,7 @@ speech	Language	言語
 	{added} added to the export queue	{added} 件を書き出しキューに追加しました
 	{added} added to the export queue, {skipped} skipped: {details}	{added} 件を書き出しキューに追加しました。{skipped} 件はスキップしました: {details}
 	Gradient Position	グラデーションの位置
+	Part of the file was not imported as it is	ファイルの一部はそのままでは読み込まれませんでした
+	{name} was imported with these changes:	{name} は次の変更を加えて読み込まれました:
+	Not every caption fits this format	この形式に収まらないキャプションがあります
+	{name} was exported with these changes:	{name} は次の変更を加えて書き出されました:

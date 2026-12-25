@@ -4705,3 +4705,7 @@ speech	Language	Bahasa
 	{added} added to the export queue	{added} ditambahkan ke antrean ekspor
 	{added} added to the export queue, {skipped} skipped: {details}	{added} ditambahkan ke antrean ekspor, {skipped} dilewati: {details}
 	Gradient Position	Posisi Gradien
+	Part of the file was not imported as it is	Sebagian file tidak diimpor apa adanya
+	{name} was imported with these changes:	{name} diimpor dengan perubahan berikut:
+	Not every caption fits this format	Tidak semua takarir muat dalam format ini
+	{name} was exported with these changes:	{name} diekspor dengan perubahan berikut:

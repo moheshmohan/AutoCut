@@ -1500,3 +1500,7 @@ speech	Language	Мова
 	{added} added to the export queue	{added} додано до черги експорту
 	{added} added to the export queue, {skipped} skipped: {details}	{added} додано до черги експорту, {skipped} пропущено: {details}
 	Gradient Position	Положення градієнта
+	Part of the file was not imported as it is	Частину файлу імпортовано зі змінами
+	{name} was imported with these changes:	{name} імпортовано з такими змінами:
+	Not every caption fits this format	Не всі субтитри вміщуються в цей формат
+	{name} was exported with these changes:	{name} експортовано з такими змінами:

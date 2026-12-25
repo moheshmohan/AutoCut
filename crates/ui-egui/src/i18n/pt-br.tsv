@@ -4733,3 +4733,7 @@ speech	Language	Idioma
 	{added} added to the export queue	{added} adicionados à fila de exportação
 	{added} added to the export queue, {skipped} skipped: {details}	{added} adicionados à fila de exportação, {skipped} ignorados: {details}
 	Gradient Position	Posição do gradiente
+	Part of the file was not imported as it is	Parte do arquivo não foi importada como está
+	{name} was imported with these changes:	{name} foi importado com estas alterações:
+	Not every caption fits this format	Nem todas as legendas cabem neste formato
+	{name} was exported with these changes:	{name} foi exportado com estas alterações:

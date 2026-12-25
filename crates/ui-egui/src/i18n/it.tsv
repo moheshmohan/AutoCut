@@ -4731,3 +4731,7 @@ speech	Language	Lingua
 	{added} added to the export queue	{added} aggiunti alla coda di esportazione
 	{added} added to the export queue, {skipped} skipped: {details}	{added} aggiunti alla coda di esportazione, {skipped} saltati: {details}
 	Gradient Position	Posizione sfumatura
+	Part of the file was not imported as it is	Parte del file non è stata importata così com’è
+	{name} was imported with these changes:	{name} è stato importato con queste modifiche:
+	Not every caption fits this format	Non tutti i sottotitoli rientrano in questo formato
+	{name} was exported with these changes:	{name} è stato esportato con queste modifiche:

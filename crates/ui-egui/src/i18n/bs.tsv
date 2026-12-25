@@ -4699,3 +4699,7 @@ speech	Language	Jezik
 	{added} added to the export queue	{added} dodano u red izvoza
 	{added} added to the export queue, {skipped} skipped: {details}	{added} dodano u red izvoza, {skipped} preskočeno: {details}
 	Gradient Position	Položaj gradijenta
+	Part of the file was not imported as it is	Dio datoteke nije uvezen onakav kakav jeste
+	{name} was imported with these changes:	{name} je uvezen s ovim izmjenama:
+	Not every caption fits this format	Ne staju svi titlovi u ovaj format
+	{name} was exported with these changes:	{name} je izvezen s ovim izmjenama:

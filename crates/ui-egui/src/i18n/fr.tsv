@@ -4728,3 +4728,7 @@ speech	Language	Langue
 	{added} added to the export queue	{added} ajoutés à la file d'attente d'exportation
 	{added} added to the export queue, {skipped} skipped: {details}	{added} ajoutés à la file d'attente d'exportation, {skipped} ignorés : {details}
 	Gradient Position	Position du dégradé
+	Part of the file was not imported as it is	Une partie du fichier n’a pas été importée telle quelle
+	{name} was imported with these changes:	{name} a été importé avec ces modifications :
+	Not every caption fits this format	Certains sous-titres ne tiennent pas dans ce format
+	{name} was exported with these changes:	{name} a été exporté avec ces modifications :
