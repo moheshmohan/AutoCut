@@ -25,7 +25,7 @@ the control channel and MCP agents can do the same.
 
 | Command | What it does |
 |---|---|
-| `transcript.generate` | Transcribe media items (`items`, else the Project selection, else the media of the sequence's audio clips). Params: `model` (default `whisper-base`), `language` (`auto` = detect), `diarize`, `maxSpeakers`, `reuse` (default true: take a [kept transcript](#re-use-across-projects) of the file; the result lists those items in `cached`). One undo step. |
+| `transcript.generate` | Transcribe media items (`items`, else the Project selection, else the media of the sequence's audio clips). Params: `model` (default `whisper-base`), `language` (`auto` = detect), `diarize`, `maxSpeakers`; `channel` (a channel index of the primary audio stream, 0 = the first, or `mix`, the default); `range` (`{start, end}` in media ticks, clamped to each item) or `inOut: true` (the active sequence's In to Out, mapped to the media of the enabled audio clips there; without `items` it transcribes those clips' media); `merge: true` (keep the existing words outside the transcribed ranges; without it the result replaces the transcript); `reuse` (default true: take a [kept transcript](#re-use-across-projects) of the file; the result lists those items in `cached`, and the `ranges` read when `range` or `inOut` is given). One undo step. |
 | `transcript.set` | Store a transcript you bring (JSON: `language`, `speakers`, `words` with `text`/`start`/`end`/`speaker`); it is sorted and made well formed. |
 | `transcript.delete` | Remove transcripts. |
 | `transcript.inspect` | The sequence transcript: words (index, text, sequence times, speaker, clip), paragraphs, speakers, the word at the playhead. |
@@ -47,6 +47,7 @@ the Media Cache* (the default), `transcript.generate` keeps what it heard in
 `<media cache>/Transcripts/` and looks there first, so a file transcribed in one project is not
 transcribed again in another. With *In the project* nothing is read or written there.
 
+- Only a whole-item mix without `merge` is kept or reused.
 - A kept transcript is used only for the same file (its size and a fingerprint of its first and last
   MiB, whatever its name or folder), the same length, model, language, speaker options and installed
   support models. `"reuse": false` transcribes again and replaces it.
@@ -157,6 +158,14 @@ Apple-silicon laptop CPU).
 
 ## Limits
 
+- `channel` reads the original media, never a proxy (whose channels may be fewer), and is refused
+  when the original cannot be read. The other audio streams of a file are not transcribed yet.
+- With `range`, `inOut` or `merge`, a word belongs to a range when its midpoint is inside it. Words
+  kept outside a range keep their bounds; a new word that overlaps one is cut back to it. Words cut
+  by a range edge are recognised from part of their audio, so the words next to the edges can differ
+  from a whole-item run. When merging, speakers are matched by name (Speaker 1 to Speaker 1), which
+  is only right when the labels agree between the runs: each run numbers its speakers on its own.
+- `inOut` skips reversed and frame-hold clips, as the sequence transcript does.
 - `transcript.generate` runs synchronously inside the command; `media.understandSpeech` is the
   background job (progress, cancellable).
 - Overlapping speech is labelled with one speaker; two very similar voices (two of Kokoro's male

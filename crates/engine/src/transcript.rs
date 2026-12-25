@@ -189,20 +189,127 @@ fn still_loading() -> bool {
     deferred
 }
 
-/// Mono 16 kHz audio of a media item, read in pieces: `Ok(None)` when it has no audio, `Err` when
-/// its audio cannot be read (offline, still loading, an unusable format, a read error, or longer
-/// than [`MAX_TRANSCRIBE_SECONDS`]). Never the offline slate's silence, which would replace the
-/// item's transcript with nothing.
-fn item_audio(s: &Session, item: ItemId) -> std::result::Result<Option<Vec<f32>>, String> {
+/// Which audio of the primary stream `transcript.generate` hears (`channel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Channel {
+    /// Every channel mixed down to mono (the default).
+    Mix,
+    /// One channel (0 = the first), for example the lavalier of a file that has a boom on another.
+    One(usize),
+}
+
+fn channel_p(p: &Value) -> Result<Channel> {
+    match p.get("channel") {
+        None | Some(Value::Null) => Ok(Channel::Mix),
+        Some(Value::String(v)) if v == "mix" => Ok(Channel::Mix),
+        Some(v) => {
+            // `try_from`: on a 32-bit target (wasm) a larger index must not wrap to a real channel.
+            v.as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .map(Channel::One)
+                .ok_or_else(|| bad("transcript.generate", "`channel` is a channel index (0 = the first) or \"mix\""))
+        }
+    }
+}
+
+/// Which part of each item `transcript.generate` transcribes.
+#[derive(Clone, Copy, Debug)]
+enum Span {
+    /// The whole item.
+    Whole,
+    /// A media-time range (`range`), clamped to each item.
+    Media(TimeRange),
+    /// The active sequence's In to Out (`inOut`), mapped to the media of the clips inside it.
+    InOut(TimeRange),
+}
+
+fn span_p(s: &Session, p: &Value) -> Result<Span> {
+    let cmd = "transcript.generate";
+    let range = p.get("range").filter(|v| !v.is_null());
+    let in_out = bool_p(p, "inOut").unwrap_or(false);
+    match (range, in_out) {
+        (Some(_), true) => Err(bad(cmd, "pass `range` or `inOut`, not both")),
+        (Some(r), false) => {
+            let tick = |k: &str| r.get(k).and_then(Value::as_i64).map(Tick);
+            let (Some(a), Some(b)) = (tick("start"), tick("end")) else {
+                return Err(bad(cmd, "`range` needs `start` and `end` (media time, ticks)"));
+            };
+            if a < Tick::ZERO || b <= a {
+                return Err(bad(cmd, "`range` must start at 0 or later and end after it starts"));
+            }
+            Ok(Span::Media(TimeRange::from_bounds(a, b)))
+        }
+        (None, true) => {
+            let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
+            if q.mark_in.is_none() && q.mark_out.is_none() {
+                return Err(bad(cmd, "the sequence has no In or Out point"));
+            }
+            Ok(Span::InOut(crate::commands::in_out_range(s)?))
+        }
+        (None, false) => Ok(Span::Whole),
+    }
+}
+
+/// The active sequence's clips that `transcript.generate` reads through In to Out: enabled audio
+/// clips that play forward, as (media item, the clip's sequence range inside In to Out, the clip).
+fn in_out_clips(s: &Session, seq: TimeRange) -> Vec<(ItemId, TimeRange, &filmcraft_project::TrackItem)> {
+    let Some(q) = s.active_sequence() else { return Vec::new() };
+    q.audio_tracks
+        .iter()
+        .flat_map(|t| t.items.iter())
+        .filter(|it| it.enabled && !it.reverse && it.frame_hold.is_none() && it.speed > 0.0)
+        .filter_map(|it| Some((media_item(s, it.item)?, it.range().intersect(&seq)?, it)))
+        .collect()
+}
+
+/// Sorted, merged media ranges of `item` to transcribe for `span` (empty: nothing to transcribe).
+fn media_ranges(s: &Session, item: ItemId, span: Span) -> Vec<TimeRange> {
+    let Some(ItemKind::Media(m)) = s.project.item(item).map(|i| &i.kind) else { return Vec::new() };
+    let whole = TimeRange::from_bounds(Tick::ZERO, m.duration());
+    let mut out: Vec<TimeRange> = match span {
+        Span::Whole => vec![whole],
+        Span::Media(r) => r.intersect(&whole).into_iter().collect(),
+        Span::InOut(seq) => in_out_clips(s, seq)
+            .into_iter()
+            .filter(|(media, _, _)| *media == item)
+            .filter_map(|(_, r, it)| {
+                let to_media = |t: Tick| it.source_in + Tick(((t - it.start).0 as f64 * it.speed).round() as i64);
+                TimeRange::from_bounds(to_media(r.start), to_media(r.end())).intersect(&whole)
+            })
+            .collect(),
+    };
+    out.sort_by_key(|r| r.start);
+    let mut merged: Vec<TimeRange> = Vec::new();
+    for r in out {
+        match merged.last_mut() {
+            Some(last) if r.start <= last.end() => *last = TimeRange::from_bounds(last.start, last.end().max(r.end())),
+            _ => merged.push(r),
+        }
+    }
+    merged
+}
+
+/// Mono 16 kHz audio of the media range `range` of an item, read in pieces, and the media time of
+/// its first sample: `Ok(None)` when it has no audio, `Err` when its audio cannot be read (offline,
+/// still loading, an unusable format, a read error, no such channel, or longer than
+/// [`MAX_TRANSCRIBE_SECONDS`]). Never the offline slate's silence, which would replace the item's
+/// transcript with nothing.
+///
+/// One channel is read from the original media, never a proxy: a proxy may carry fewer channels (a
+/// stereo proxy of a six-channel recording), so its channel `n` is not the original's. The mix
+/// reads the source the monitors play.
+fn item_audio(s: &Session, item: ItemId, range: TimeRange, channel: Channel) -> std::result::Result<Option<(Vec<f32>, Tick)>, String> {
     let Some(project_item) = s.project.item(item) else { return Ok(None) };
     let ItemKind::Media(m) = &project_item.kind else { return Ok(None) };
     let name = project_item.name.as_str();
     if m.offline {
         return Err(format!("{name}: media is offline"));
     }
-    let dur = m.duration();
     let _earlier = KeepEarlierDeferral(filmcraft_media::pending::take());
-    let src = s.source(item);
+    let src = match channel {
+        Channel::Mix => s.source(item),
+        Channel::One(_) => s.media.full_res_source(&s.project, item, &*s.services),
+    };
     if still_loading() {
         return Err(format!("{name}: media is still loading"));
     }
@@ -218,7 +325,8 @@ fn item_audio(s: &Session, item: ItemId) -> std::result::Result<Option<Vec<f32>>
     }
     let sr = filmcraft_speech::SAMPLE_RATE;
     let rate = i64::from(sr);
-    let len = dur.to_units_floor(rate).max(0);
+    let first = range.start.to_units_floor(rate).max(0);
+    let len = range.end().to_units_floor(rate).saturating_sub(first).max(0);
     if len > MAX_TRANSCRIBE_SECONDS.saturating_mul(rate) {
         return Err(format!("{name}: longer than {} hours, too long to transcribe in one go", MAX_TRANSCRIBE_SECONDS / 3600));
     }
@@ -235,15 +343,57 @@ fn item_audio(s: &Session, item: ItemId) -> std::result::Result<Option<Vec<f32>>
         if frames == 0 {
             break;
         }
-        let buf = src.audio(start, frames, sr).map_err(|e| format!("{name}: cannot read its audio: {e}"))?;
-        out.extend(filmcraft_speech::downmix(&buf.channels));
+        let buf = src.audio(first.saturating_add(start), frames, sr).map_err(|e| format!("{name}: cannot read its audio: {e}"))?;
+        match channel {
+            Channel::Mix => out.extend(filmcraft_speech::downmix(&buf.channels)),
+            Channel::One(i) => {
+                let one = buf.channels.get(i).ok_or_else(|| format!("{name}: no audio channel {i} (it has {}, counted from 0)", buf.channels.len()))?;
+                out.extend_from_slice(one);
+            }
+        }
         start = start.saturating_add(chunk);
     }
     // A read made while the host was still fetching the bytes may be incomplete.
     if still_loading() {
         return Err(format!("{name}: media is still loading"));
     }
-    Ok(Some(out))
+    Ok(Some((out, Tick::from_units(first, rate))))
+}
+
+/// How `transcript.generate` hears and labels audio: the recogniser with the models beside it.
+struct Hearing {
+    recogniser: Arc<dyn Transcriber>,
+    /// What the recogniser is asked for (it labels no speakers when `neural`).
+    hear: Options,
+    models: Option<std::path::PathBuf>,
+    /// Speech is found first and heard chunk by chunk, words timed by alignment.
+    chunked: bool,
+    /// Speakers are told apart here, after the words are known.
+    neural: bool,
+    max_speakers: usize,
+}
+
+impl Hearing {
+    fn transcribe(&self, audio: &[f32]) -> Result<Transcript> {
+        let models = self.models.as_deref();
+        // a model fine-tuned for one language (Malayalam's) reads best without timestamps: its
+        // speech is heard chunk by chunk (voice activity, 12 s at most), words timed by alignment
+        let mut tr = if self.chunked {
+            let silero = models.and_then(filmcraft_speech::vad::load_silero);
+            let (segs, _) = filmcraft_speech::vad::speech_segments(audio, silero.as_deref(), &filmcraft_speech::silero::SegmentParams::default());
+            let sr = filmcraft_speech::SAMPLE_RATE as usize;
+            let chunks = filmcraft_speech::vad::chunks(audio, &segs, 12 * sr, sr / 5);
+            self.recogniser.transcribe_chunks(audio, &chunks, &self.hear, &mut |_, _| true).map_err(speech_err)?
+        } else {
+            self.recogniser.transcribe(audio, &self.hear, &mut |_, _| true).map_err(speech_err)?
+        };
+        tr.normalize();
+        if self.neural && !tr.words.is_empty() {
+            filmcraft_speech::diarize::diarize_auto(audio, &mut tr, models, None, self.max_speakers);
+            tr.normalize();
+        }
+        Ok(tr)
+    }
 }
 
 fn speech_err(e: SpeechError) -> EngineError {
@@ -316,7 +466,24 @@ fn cache_key(s: &Session, item: ItemId, model: &str, opts: &Options, support: &[
 }
 
 fn generate(s: &mut Session, p: &Value) -> Result<Value> {
-    let items = targets(s, p);
+    let channel = channel_p(p)?;
+    let span = span_p(s, p)?;
+    let merge = bool_p(p, "merge").unwrap_or(false);
+    let explicit = p.get("items").is_some() || p.get("item").is_some();
+    let items = match span {
+        // In to Out reads the sequence, so without `items` it takes the media of the clips there
+        // rather than the Project panel selection
+        Span::InOut(seq) if !explicit => {
+            let mut v: Vec<ItemId> = Vec::new();
+            for (m, _, _) in in_out_clips(s, seq) {
+                if !v.contains(&m) {
+                    v.push(m);
+                }
+            }
+            v
+        }
+        _ => targets(s, p),
+    };
     if items.is_empty() {
         return Err(bad("transcript.generate", "nothing to transcribe (pass `items`, select clips, or open a sequence with audio)"));
     }
@@ -332,7 +499,7 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
         diarize: bool_p(p, "diarize").unwrap_or(ma.speaker_labeling != "off"),
         max_speakers: u64_p(p, "maxSpeakers").map(|n| n.clamp(1, 32) as usize).unwrap_or(Options::default().max_speakers),
     };
-    let mut done: Vec<(ItemId, Transcript)> = Vec::new();
+    let mut done: Vec<(ItemId, Transcript, Vec<TimeRange>)> = Vec::new();
     let mut skipped = Vec::new();
     // the catalogue's models: speakers told apart by their voices (ECAPA) where the speaker model
     // is downloaded, MFCC clustering otherwise; a host's recogniser labels speakers itself
@@ -347,81 +514,97 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
         .filter(|(id, used)| *used && models.as_deref().is_some_and(|dir| filmcraft_speech::models::support_file(dir, id).is_some()))
         .map(|(id, _)| id.to_string())
         .collect();
-    let cache = transcript_cache_dir(s);
+    // only a whole-item mix that replaces the transcript is the file's transcript: a channel, a
+    // range or a merge neither reuses a kept one nor is kept
+    let whole = matches!(span, Span::Whole);
+    let cache = transcript_cache_dir(s).filter(|_| whole && channel == Channel::Mix && !merge);
     let reuse = bool_p(p, "reuse").unwrap_or(true);
     let mut cached = Vec::new();
     // loaded at the first item the cache does not have: reusing never loads a model
-    let mut recogniser: Option<Arc<dyn Transcriber>> = None;
+    let mut hearing: Option<Hearing> = None;
     // why a clip with audio could not be read (offline, still loading, a read error, too long)
     let mut unreadable: Vec<String> = Vec::new();
-    for item in items {
+    'items: for item in items {
+        let ranges = media_ranges(s, item, span);
         let key = cache.as_ref().and_then(|_| cache_key(s, item, &model, &opts, &support));
         if reuse
             && let (Some(dir), Some(key)) = (&cache, &key)
             && let Some(tr) = crate::transcript_cache::load(dir, key)
         {
             cached.push(item.0);
-            done.push((item, tr));
+            done.push((item, tr, ranges));
             continue;
         }
         // before the audio is decoded: a model that cannot be loaded fails before a long read
-        let t = match &recogniser {
-            Some(t) => t.clone(),
-            None => recogniser.insert(transcriber(s, p)?).clone(),
-        };
-        let audio = match item_audio(s, item) {
-            Ok(Some(audio)) => audio,
-            Ok(None) => {
-                skipped.push(item.0);
-                continue;
-            }
-            Err(e) => {
-                log::warn!("transcript.generate: {e}");
-                skipped.push(item.0);
-                unreadable.push(e);
-                continue;
+        let ears = match &hearing {
+            Some(h) => h,
+            None => {
+                let recogniser = transcriber(s, p)?;
+                &*hearing.insert(Hearing { recogniser, hear: hear.clone(), models: models.clone(), chunked, neural, max_speakers: opts.max_speakers })
             }
         };
-        // a model fine-tuned for one language (Malayalam's) reads best without timestamps: its
-        // speech is heard chunk by chunk (voice activity, 12 s at most), words timed by alignment
-        let mut tr = if chunked {
-            let silero = models.as_deref().and_then(filmcraft_speech::vad::load_silero);
-            let (segs, _) = filmcraft_speech::vad::speech_segments(&audio, silero.as_deref(), &filmcraft_speech::silero::SegmentParams::default());
-            let sr = filmcraft_speech::SAMPLE_RATE as usize;
-            let chunks = filmcraft_speech::vad::chunks(&audio, &segs, 12 * sr, sr / 5);
-            t.transcribe_chunks(&audio, &chunks, &hear, &mut |_, _| true).map_err(speech_err)?
-        } else {
-            t.transcribe(&audio, &hear, &mut |_, _| true).map_err(speech_err)?
-        };
-        tr.normalize();
-        if neural && !tr.words.is_empty() {
-            filmcraft_speech::diarize::diarize_auto(&audio, &mut tr, models.as_deref(), None, opts.max_speakers);
-            tr.normalize();
+        // without `merge` the result replaces the transcript; with it, the words outside the
+        // transcribed ranges stay
+        let mut out = if merge { s.project.transcripts.get(&item).map(|t| (**t).clone()).unwrap_or_default() } else { Transcript::default() };
+        let mut heard = false;
+        for &range in &ranges {
+            let (audio, offset) = match item_audio(s, item, range, channel) {
+                Ok(Some(audio)) => audio,
+                Ok(None) => break,
+                Err(e) => {
+                    log::warn!("transcript.generate: {e}");
+                    skipped.push(item.0);
+                    unreadable.push(e);
+                    continue 'items;
+                }
+            };
+            let mut tr = ears.transcribe(&audio)?;
+            if whole && !merge {
+                out = tr;
+            } else {
+                for w in &mut tr.words {
+                    w.start += offset;
+                    w.end += offset;
+                }
+                out.splice(range, &tr).map_err(|e| bad("transcript.generate", format!("item {}: {e}", item.0)))?;
+            }
+            heard = true;
+        }
+        if !heard {
+            skipped.push(item.0);
+            continue;
         }
         // kept only if the file still is what the key says after it was read (a cheap look: its
         // size and both ends)
         if let (Some(dir), Some(key)) = (&cache, &key)
             && cached_identity(s, item) == Some(key.identity)
-            && let Err(e) = crate::transcript_cache::store(dir, key, &tr)
+            && let Err(e) = crate::transcript_cache::store(dir, key, &out)
         {
             // the project has the transcript; only the next project transcribes the file again
             log::warn!("could not keep the transcript of item {} in the media cache: {e}", item.0);
         }
-        done.push((item, tr));
+        done.push((item, out, ranges));
     }
     if done.is_empty() {
         // say why a clip with audio could not be read, not that there was no audio
         if let Some(e) = unreadable.first() {
             return Err(EngineError::Other(e.clone()));
         }
-        return Err(EngineError::Other("none of the clips has audio to transcribe".into()));
+        let msg = if whole { "none of the clips has audio to transcribe" } else { "none of the clips has audio in the range to transcribe" };
+        return Err(EngineError::Other(msg.into()));
     }
     let report: Vec<Value> = done
         .iter()
-        .map(|(i, t)| json!({"item": i.0, "words": t.words.len(), "speakers": t.speakers.len(), "language": t.language, "source": t.source}))
+        .map(|(i, t, ranges)| {
+            let mut v = json!({"item": i.0, "words": t.words.len(), "speakers": t.speakers.len(), "language": t.language, "source": t.source});
+            if !whole {
+                v["ranges"] = ranges.iter().map(|r| range_json(*r)).collect();
+            }
+            v
+        })
         .collect();
     s.edit("Transcribe", move |pr, _| {
-        for (i, t) in done {
+        for (i, t, _) in done {
             pr.transcripts.insert(i, Arc::new(t));
         }
         Ok(())
@@ -701,7 +884,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "transcript.generate",
             "Transcribe…",
             &["Sequence", "Transcript"],
-            r#"{"items":[id]?,"model":"whisper-base"?,"language":"en|auto"?,"diarize":bool?,"maxSpeakers":n?,"reuse":bool=true (a transcript of this file kept in the media cache)}"#,
+            r#"{"items":[id]?,"model":"whisper-base"?,"language":"en|auto"?,"diarize":bool?,"maxSpeakers":n?,"channel":n|"mix"?,"range":{"start":tick,"end":tick}?,"inOut":bool?,"merge":bool?,"reuse":bool=true (a transcript of this file kept in the media cache)}"#,
             can_transcribe,
             generate,
             true,

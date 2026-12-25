@@ -2112,6 +2112,8 @@ mod timeline_move_tests;
 #[cfg(test)]
 mod track_params_tests;
 #[cfg(test)]
+mod transcribe_options_tests;
+#[cfg(test)]
 mod transcript_cache_tests;
 #[cfg(test)]
 mod transcript_tests;
