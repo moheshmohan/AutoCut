@@ -222,14 +222,27 @@ fn is_unsupported(error: &io::Error) -> bool {
 
 /// [`publish_new`] without an exclusive rename or hard links (exFAT on macOS): create an empty file
 /// at `path`, which fails if the name is taken, then rename the staged file over it. A crash
-/// between the two leaves the empty file.
+/// between the two leaves the empty file. What another program puts there meanwhile is left alone
+/// (`AlreadyExists`), but for bytes it writes between the last look and the rename.
 #[cfg(not(target_arch = "wasm32"))]
 fn publish_claimed(staged: tempfile::NamedTempFile, path: &Path) -> io::Result<()> {
+    publish_claimed_with(staged, path, || {})
+}
+
+/// [`publish_claimed`]; `claimed` runs once the empty file holds the name (the tests' other program).
+#[cfg(not(target_arch = "wasm32"))]
+fn publish_claimed_with(staged: tempfile::NamedTempFile, path: &Path, claimed: impl FnOnce()) -> io::Result<()> {
     // Never follows a link: `create_new` counts one as taken.
     OpenOptions::new().write(true).create_new(true).open(path)?;
+    claimed();
+    let still_empty = || fs::symlink_metadata(path).map(|m| m.is_file() && m.len() == 0);
+    // An empty file that is gone, or can't be looked at, is the rename's to report.
+    if matches!(still_empty(), Ok(false)) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("another program has written {}", path.display())));
+    }
     staged.persist(path).map(|_| ()).map_err(|e| {
         // Give the name back, unless another program has put something there since.
-        if fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        if matches!(still_empty(), Ok(true)) {
             let _ = fs::remove_file(path);
         }
         e.error
@@ -551,6 +564,10 @@ mod tests {
         assert_eq!(fs::read(&p).unwrap(), b"complete");
         assert_eq!(publish_on_exfat(&p, b"replacement", |_| {}).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(&p).unwrap(), b"complete");
+        // Bytes another program writes into the empty file before the rename stay.
+        let (taken, staged) = (d.join("taken.fcproj"), tempfile::NamedTempFile::new_in(&d).unwrap());
+        assert_eq!(publish_claimed_with(staged, &taken, || fs::write(&taken, b"theirs").unwrap()).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&taken).unwrap(), b"theirs");
         #[cfg(unix)]
         for target in [p.clone(), d.join("missing")] {
             let link = d.join("link.fcproj");
