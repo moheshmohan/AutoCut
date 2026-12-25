@@ -12,12 +12,37 @@
 //! The last folder, Elements, is the bundled sound / sticker / animated text library
 //! ([`crate::panels::elements`]).
 
+use std::borrow::Cow;
+
 use egui::{Align2, Color32, Rect, Sense, pos2, vec2};
 use serde_json::json;
 
 use crate::FilmcraftApp;
 use crate::icons::{self, Icon};
 use crate::theme::Tokens;
+
+/// `name` marked with `legacy`, the word "Legacy" in its language, unless the effect's own name
+/// says so already ("Directional Blur (Legacy)").
+fn mark_legacy<'a>(d: &filmcraft_project::EffectDef, name: &'a str, legacy: &str) -> Cow<'a, str> {
+    if d.category.first() == Some(&"Legacy") && !d.name.ends_with("(Legacy)") { Cow::Owned(format!("{name} ({legacy})")) } else { Cow::Borrowed(name) }
+}
+
+/// An effect's row in the interface's language: a search result from the Legacy folder says that it
+/// is one, as another effect can have nearly the same name (upstream #6211).
+fn effect_label(d: &filmcraft_project::EffectDef) -> Cow<'static, str> {
+    mark_legacy(d, crate::i18n::t(d.name), tl!("Legacy"))
+}
+
+/// [`effect_label`] in English.
+fn english_label(d: &filmcraft_project::EffectDef) -> Cow<'static, str> {
+    mark_legacy(d, d.name, "Legacy")
+}
+
+/// Whether the search `filter` finds `d`: by its name or its whole label, in English or the
+/// interface's language.
+fn matches_effect(d: &filmcraft_project::EffectDef, filter: &str) -> bool {
+    crate::i18n::matches_query(d.name, filter) || crate::i18n::matches_query(&english_label(d), filter) || crate::i18n::matches_query(&effect_label(d), filter)
+}
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let t = app.tokens;
@@ -61,7 +86,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             let mut items: Vec<_> = defs
                 .iter()
                 .filter(|d| d.category.first() == Some(&top))
-                .filter(|d| crate::i18n::matches_query(d.name, &filter) || filmcraft_project::transition_catalog::keyword_match(d.id, &filter))
+                .filter(|d| matches_effect(d, &filter) || filmcraft_project::transition_catalog::keyword_match(d.id, &filter))
                 .collect();
             // Premiere lists effect folders and effects alphabetically (obsolete ones last)
             if top == "Video Effects" || top == "Legacy" {
@@ -105,7 +130,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     } else {
                         ui.painter().text(icon_r.center(), Align2::CENTER_CENTER, "fx", Tokens::ui(8.0), t.text_dim);
                     }
-                    ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, crate::i18n::t(d.name), Tokens::ui(12.0), t.text);
+                    ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, effect_label(d), Tokens::ui(12.0), t.text);
                     // badges: accelerated / 32-bit / YUV
                     let mut bx = r.max.x - 8.0;
                     for (on, label) in [(d.yuv, "YUV"), (d.float32, "32"), (d.accelerated, "⚡")] {
@@ -116,7 +141,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             bx -= 24.0;
                         }
                     }
-                    app.auto.add(&format!("effects.item.{}", d.id), r, d.name);
+                    app.auto.add(&format!("effects.item.{}", d.id), r, &english_label(d));
                     if resp.drag_started() {
                         crate::panels::start_drag_effect(ui, d.id);
                     }
@@ -314,4 +339,35 @@ fn preset_grid(app: &mut FilmcraftApp, ui: &mut egui::Ui, area: Rect) -> Option<
         }
     }
     apply
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{effect_label, english_label, matches_effect};
+    use crate::i18n::{self, Language};
+
+    /// Effects of the Legacy folder say so once, and are found by their name or the whole label, in
+    /// English or the interface's language.
+    #[test]
+    fn legacy_effects_say_so_and_are_found_by_it() {
+        let defs = filmcraft_project::effect_defs();
+        let legacy: Vec<_> = defs.iter().filter(|d| d.category.first() == Some(&"Legacy")).collect();
+        assert!(!legacy.is_empty());
+        let before = i18n::current();
+        for lang in [Language::En, Language::Fr] {
+            i18n::set_current(lang);
+            for d in &legacy {
+                let label = effect_label(d);
+                assert_eq!(english_label(d).matches("Legacy").count(), 1, "{}", d.id);
+                assert_ne!(label, "", "{}", d.id);
+                for query in [d.name.to_lowercase(), english_label(d).to_lowercase(), label.to_lowercase()] {
+                    assert!(matches_effect(d, &query), "{} by `{query}`", d.id);
+                }
+            }
+            for d in defs.iter().filter(|d| d.category.first() == Some(&"Video Effects")) {
+                assert_eq!(effect_label(d), i18n::t(d.name));
+            }
+        }
+        i18n::set_current(before);
+    }
 }
