@@ -66,4 +66,19 @@ GitHub's machines have no usable GPU or hardware video, so Metal, VideoToolbox a
 on a Mac before `main` moves: see "Checks still to run" in
 [upstream-sync-2026-12-25.md](upstream-sync-2026-12-25.md#checks-still-to-run).
 
-Ids: AV619–AV640, with AV620, AV635 and AV639 for the check itself. AV618 is kept for the scopes. Free: AV567, AV641 on.
+Ids: AV619–AV648, with AV620, AV635, AV639 and AV641–AV648 for the check itself and what it found. AV618 is kept for the
+scopes. Free: AV567, AV649 on.
+
+The first run that reached the tests (commit c3ec17b51): everything compiled on Linux and macOS, 9,244 tests passed and
+14 failed. What they showed:
+
+| Task | What it was |
+| --- | --- |
+| AV641 | Rust 1.101 builds tests into another folder, so tests used the user's own data and lock folders |
+| AV642 | A scale or opacity that is not a finite number (AV626) came in as 0, not as the setting's default |
+| AV643 | Four upstream tests that did not fit AutoCut, and a lint |
+| AV644 | The transcript's last buttons (AV598) were out of reach in a narrow panel |
+| AV645 | Two interface tests: a held key that was not held, and too little time on a slow machine |
+| AV646 | A photo that fills the frame did not hide the clips under it (AV637) on the CPU renderer |
+| AV647 | Depth effects ran on a GPU that the CPU acts out, slower than on the CPU itself |
+| AV648 | The screen capture test expected the macOS answer everywhere |
