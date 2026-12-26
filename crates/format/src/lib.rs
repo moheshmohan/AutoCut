@@ -71,7 +71,7 @@ use filmcraft_project::{Project, ProjectView};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use atomic::{SaveTurn, atomic_write, atomic_write_new, atomic_write_new_with, atomic_write_with};
+pub use atomic::{SaveTurn, atomic_write, atomic_write_new, atomic_write_new_copy, atomic_write_new_with, atomic_write_with};
 
 /// The `format` tag written in every envelope.
 pub const FORMAT_ID: &str = "filmcraft.project";
@@ -275,6 +275,11 @@ pub fn encode_with_view(project: &Project, view: Option<&ProjectView>, pretty: b
 pub fn detect_version(doc: &Value) -> Result<u32, FormatError> {
     let probe: Probe = serde_json::from_value(doc.clone()).map_err(|e| FormatError::NotAProject(e.to_string()))?;
     probe_version(&probe)
+}
+
+/// The schema version the project file `bytes` says it is in. `None` when it does not say.
+pub fn version_of(bytes: &[u8]) -> Option<u32> {
+    serde_json::from_slice::<Probe>(bytes).ok().and_then(|p| probe_version(&p).ok())
 }
 
 fn probe_version(p: &Probe) -> Result<u32, FormatError> {

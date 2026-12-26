@@ -177,6 +177,22 @@ pub fn atomic_write_new(_path: &Path, _data: &[u8]) -> io::Result<()> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "native exclusive file creation is unavailable in the browser"))
 }
 
+/// [`atomic_write_new`] for a copy of the file `original`: the new file has its permissions before
+/// it has any content, so the copy of a private file is private too.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn atomic_write_new_copy(path: &Path, data: &[u8], original: &Path) -> io::Result<()> {
+    let permissions = fs::metadata(original)?.permissions();
+    atomic_write_new_with(path, |file| {
+        file.set_permissions(permissions)?;
+        file.write_all(data)
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn atomic_write_new_copy(_path: &Path, _data: &[u8], _original: &Path) -> io::Result<()> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "native exclusive file creation is unavailable in the browser"))
+}
+
 /// Stage, sync and exclusively publish a streaming writer; failures leave the target untouched.
 /// The sync has [`atomic_write_new`]'s exception for file systems that can't sync (macOS SMB).
 #[cfg(not(target_arch = "wasm32"))]

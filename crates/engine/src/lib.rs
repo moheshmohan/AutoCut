@@ -340,6 +340,20 @@ pub trait Services: Send + Sync {
     fn write_file_new(&self, _path: &str, _data: &[u8]) -> std::io::Result<()> {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "exclusive file creation is unavailable on this host"))
     }
+    /// Publish `data`, a copy of the file `original`, as a new file, with the original's permissions
+    /// where the host has them. `ErrorKind::AlreadyExists` for an occupied path, as
+    /// [`Services::write_file_new`]; a host without that looks first and then writes.
+    fn write_file_copy(&self, path: &str, data: &[u8], _original: &str) -> std::io::Result<()> {
+        match self.write_file_new(path, data) {
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                if self.file_size(path).is_ok() {
+                    return Err(std::io::ErrorKind::AlreadyExists.into());
+                }
+                self.write_file(path, data)
+            }
+            written => written,
+        }
+    }
     /// Size of a file in bytes (an error when it is missing). Hosts should override this: the
     /// default reads the whole file.
     fn file_size(&self, path: &str) -> std::io::Result<u64> {
@@ -407,6 +421,9 @@ impl Services for FsServices {
             fill(&mut out)?;
             std::io::Write::flush(&mut out)
         })
+    }
+    fn write_file_copy(&self, path: &str, data: &[u8], original: &str) -> std::io::Result<()> {
+        filmcraft_format::atomic_write_new_copy(std::path::Path::new(path), data, std::path::Path::new(original))
     }
     fn write_file_new(&self, path: &str, data: &[u8]) -> std::io::Result<()> {
         let path = std::path::Path::new(path);
@@ -760,7 +777,8 @@ pub struct Session {
     /// open project's own where `file.listAutoSaves` looks.
     pub(crate) snapshot_dirs: Vec<std::path::PathBuf>,
     /// Schema version of the file at `path` as found on disk (older = upgraded on load; the first
-    /// save over it keeps a backup of the original).
+    /// save over it keeps a backup of the original). [`filmcraft_format::OLDEST_SCHEMA`] after a
+    /// crash recovery, which doesn't read that file.
     pub loaded_schema: u32,
     /// The project file as this session last read or wrote it: (path, fingerprint). The recovery
     /// journal records it, so a later launch can tell whether the file was saved again (by
@@ -1179,7 +1197,15 @@ impl Session {
             return;
         }
         if dirty {
-            p.send_dirty(self.project.clone(), self.media.clone(), self.revision, self.path.clone(), cur.based_on.clone());
+            p.send_dirty(autosave::Snapshot {
+                project: self.project.clone(),
+                media: self.media.clone(),
+                revision: self.revision,
+                path: self.path.clone(),
+                based_on: cur.based_on.clone(),
+                loaded_schema: self.loaded_schema,
+                epoch: self.document_epoch,
+            });
         } else {
             p.send_clean();
         }
@@ -1229,11 +1255,14 @@ impl Session {
         let Some(p) = self.persistence.as_mut() else { return };
         for ev in p.drain_events() {
             match ev {
-                autosave::WorkerEvent::SavedProject { path, revision, based_on }
-                    if self.path.as_deref() == Some(path.as_str()) && revision > self.saved_revision && revision <= self.revision =>
+                autosave::WorkerEvent::SavedProject { path, revision, based_on, schema, epoch }
+                    if epoch == self.document_epoch && self.path.as_deref() == Some(path.as_str()) =>
                 {
-                    self.saved_revision = revision;
-                    self.based_on = Some((path, based_on));
+                    self.loaded_schema = schema;
+                    if revision > self.saved_revision && revision <= self.revision {
+                        self.saved_revision = revision;
+                        self.based_on = Some((path, based_on));
+                    }
                 }
                 autosave::WorkerEvent::Error(m) => {
                     self.log.push(panels::Level::Error, "autosave", m.clone());
