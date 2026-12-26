@@ -595,6 +595,14 @@ impl MkvSource {
                 Some(Ok(MkvAudio { track: i, state, starts, preroll, eac3_7_1 }))
             })
             .collect::<crate::Result<_>>()?;
+        // pictures that start a fraction of a frame after the sound go on their own frames
+        if let Some((t, v)) = vtrack.and_then(|i| file.tracks.get_mut(i)).zip(info.video.as_ref()) {
+            let (n, d) = tb(t);
+            let shift = crate::gop::start_shift(t.samples.iter().map(|s| s.pts), n, d, v.frame_rate);
+            for s in &mut t.samples {
+                s.pts = s.pts.saturating_add(shift);
+            }
+        }
         // WebM transparency: VP8 / VP9 alpha in each block's BlockAdditional (ID 1)
         let alpha = vtrack.and_then(|i| file.tracks.get(i)).filter(|t| {
             matches!(t.codec, Codec::Vp8 | Codec::Vp9 { .. })

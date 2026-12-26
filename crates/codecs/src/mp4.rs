@@ -512,6 +512,12 @@ impl Mp4Source {
         snap_to_frame_grid(&mut file, lens2);
         let offset_before = vtrack.and_then(|i| file.tracks.get(i)).map(|t| t.edit_offset);
         let rebased = rebase_unedited_video(&mut file, vtrack, &mut audios);
+        // pictures that start a fraction of a frame after the sound go on their own frames
+        if let Some((t, v)) = vtrack.and_then(|i| file.tracks.get_mut(i)).zip(info.video.as_ref()) {
+            let stamps = t.samples.iter().map(|s| s.pts.saturating_add(t.edit_offset));
+            let shift = crate::gop::start_shift(stamps, 1, i64::from(t.timescale), v.frame_rate);
+            t.edit_offset = t.edit_offset.saturating_add(shift);
+        }
         // the second lens moves with the first (both tracks share a timescale)
         if let (Some(before), Some(after), Some(t2)) =
             (offset_before, vtrack.and_then(|i| file.tracks.get(i)).map(|t| t.edit_offset), lens2.and_then(|j| file.tracks.get_mut(j)))
