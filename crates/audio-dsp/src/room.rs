@@ -160,7 +160,7 @@ pub fn schroeder_rt60(h: &[f32], rate: u32) -> Option<f64> {
     let (mx, my) = (sx / n, sy / n);
     let (num, den) = pts.iter().fold((0.0, 0.0), |(u, v), p| (u + (p.0 - mx) * (p.1 - my), v + (p.0 - mx).powi(2)));
     let slope = num / den;
-    (slope < 0.0).then(|| -60.0 / slope)
+    (slope < 0.0).then_some(-60.0 / slope)
 }
 
 /// Direct-to-reverberant ratio (dB): the energy within ±2.5 ms of the direct sound against the

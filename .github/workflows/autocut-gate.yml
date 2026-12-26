@@ -1,0 +1,103 @@
+# AutoCut fork: the full checks of a branch on GitHub's machines, for when the maintainer's computer
+# is needed for other work. The steps of `cargo xtask ci`, but in parallel jobs that each report all
+# they find: the lint job collects every crate's warnings before it fails, and a second one checks
+# the code that is only built on macOS. What needs a GPU, Metal or VideoToolbox is not run here:
+# that stays a check on a Mac before `main` moves. (`ci.yml` is upstream's and stays as it is.)
+name: AutoCut gate
+
+on:
+  push:
+    branches: [freeze-fix, "gate/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autocut-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same craft-fonts commit as ci.yml.
+  CRAFT_FONTS_REF: abb83316d96aa59c1cf64784289e378fe9fa5695
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  # As in ci.yml: the release profile without what only shipped binaries need.
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+
+jobs:
+  lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    name: lint (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev libasound2-dev
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Clippy, every crate
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets --keep-going 2>&1 | tee clippy.log
+          # (cargo's own note about dependencies that a later Rust will refuse is not ours to fix)
+          ! grep -E '^(warning|error)(\[|:)' clippy.log | grep -qv 'the following packages contain code that will be rejected'
+      - name: Clippy with EffectCraft
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: >
+          cargo clippy --all-targets -p filmcraft-effectcraft -p filmcraft-engine -p filmcraft-cli
+          --features filmcraft-effectcraft/effectcraft,filmcraft-engine/effectcraft,filmcraft-cli/effectcraft -- -D warnings
+      - name: Layers, assets, wasm
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo xtask layers && cargo xtask assets && cargo xtask wasm
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out craft-fonts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers \
+            libasound2-dev
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Tests
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+        run: cargo test --workspace --release --no-fail-fast

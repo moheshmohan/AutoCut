@@ -91,7 +91,7 @@ fn disc_x(s: &mut Session, k: i64) -> Option<f64> {
             n += 1.0;
         }
     }
-    (n > 20.0).then(|| sx / n / w as f64)
+    (n > 20.0).then_some(sx / n / w as f64)
 }
 
 fn motion(s: &Session, seq: ItemId) -> filmcraft_project::EffectInstance {

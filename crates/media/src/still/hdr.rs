@@ -185,7 +185,7 @@ pub fn decode(name: &str, b: &[u8]) -> Result<VideoFrame> {
     }
     let res = line(&mut pos)?;
     let t: Vec<&str> = res.split_whitespace().collect();
-    let &[a1, n1, a2, n2] = t.as_slice().first_chunk::<4>().ok_or_else(|| err(name, "bad resolution line"))?;
+    let &[a1, n1, a2, n2] = t.first_chunk::<4>().ok_or_else(|| err(name, "bad resolution line"))?;
     let ((x1, p1), (x2, p2)) = (axis(a1).ok_or_else(|| err(name, "bad resolution line"))?, axis(a2).ok_or_else(|| err(name, "bad resolution line"))?);
     if x1 == x2 {
         return Err(err(name, "resolution line names one axis twice"));

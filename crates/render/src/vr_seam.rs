@@ -233,7 +233,7 @@ impl SeamFlow {
                 }
             }
         }
-        (n > 0).then(|| sum / n as f64)
+        (n > 0).then_some(sum / n as f64)
     }
 }
 

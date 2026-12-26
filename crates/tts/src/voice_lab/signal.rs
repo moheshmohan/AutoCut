@@ -312,7 +312,7 @@ fn slope(ys: &[f64], dt: f64) -> Option<f64> {
         num += x * (y - my);
         den += x * x;
     }
-    (den > 0.0).then(|| num / den)
+    (den > 0.0).then_some(num / den)
 }
 
 /// Spectra of 1024-sample Hann frames of `x` at `rate` centred on the frames `pick` says yes to
