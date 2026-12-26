@@ -218,6 +218,13 @@ impl DepthGpu for GpuDepthFx {
 /// without a GPU does not look again).
 struct Lazy;
 
+/// Whether an adapter is a CPU that acts as one (Mesa's llvmpipe, Windows' WARP). The depth effects
+/// run faster on the CPU itself: a 4K depth blur took such an adapter over 8 s, after which the CPU
+/// did it in 4.
+fn is_software(adapter: &wgpu::Adapter) -> bool {
+    adapter.get_info().device_type == wgpu::DeviceType::Cpu
+}
+
 fn shared() -> Option<&'static GpuDepthFx> {
     static SHARED: OnceLock<Option<GpuDepthFx>> = OnceLock::new();
     SHARED
@@ -228,6 +235,11 @@ fn shared() -> Option<&'static GpuDepthFx> {
             }
             let instance = wgpu::Instance::default();
             let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+            // (tests take one: it is what shows on a machine without a GPU that the shaders are right)
+            if is_software(&adapter) && !cfg!(test) {
+                log::info!("the only GPU here is a CPU acting as one: depth effects run on the CPU");
+                return None;
+            }
             let desc = wgpu::DeviceDescriptor { required_limits: adapter.limits(), ..Default::default() };
             let (device, queue) = pollster::block_on(adapter.request_device(&desc)).ok()?;
             device.on_uncaptured_error(Arc::new(|e: wgpu::Error| mark_failed(&format!("GPU error: {e}"))));
@@ -335,6 +347,9 @@ mod tests {
     #[test]
     fn speed() {
         let Some(g) = gpu() else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()));
+        // (one that is a CPU can run out of time on a 4K blur, which then is the CPU's)
+        let software = adapter.is_ok_and(|a| is_software(&a));
         for (w, h) in [(1920, 1080), (3840, 2160)] {
             let (img, depth) = scene(w, h);
             let held = depth.held(2);
@@ -353,7 +368,7 @@ mod tests {
             let (cp, _) = time(&|| Some(parallax_cpu(&img, &held, &p)));
             let (cb, _) = time(&|| Some(blur_cpu(&img, &nr, &t)));
             eprintln!("{w} × {h}: 3D photo GPU {gp:.0} ms (CPU {cp:.0}), depth blur GPU {gb:.0} ms (CPU {cb:.0}, {} taps)", t.len());
-            assert!(a && b);
+            assert!(software || (a && b));
         }
     }
 }
