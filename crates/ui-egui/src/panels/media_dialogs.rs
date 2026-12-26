@@ -456,8 +456,14 @@ fn make_offline(app: &mut FilmcraftApp, ctx: &egui::Context) {
         app.auto.add(&id, r, &l);
     }
     if ok {
-        if let Err(e) = app.session.execute("media.makeOffline", json!({"deleteFiles": delete})) {
-            app.ui.status = e.to_string();
+        match app.session.execute("media.makeOffline", json!({"deleteFiles": delete})) {
+            Ok(result) => {
+                let kept: Vec<&str> = result["errors"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).collect();
+                if !kept.is_empty() {
+                    app.ui.status = kept.join("; ");
+                }
+            }
+            Err(e) => app.ui.status = e.to_string(),
         }
         keep = false;
     }

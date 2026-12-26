@@ -349,3 +349,59 @@ fn image_sequence_survives_save_and_reopen() {
     assert!(v.media.offline_status(id).is_some(), "missing first frame: offline");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Make Offline told to delete the files removed an image sequence's first picture and left the
+/// others: the sequence was lost, and its files were not gone either. It deletes nothing of a selected
+/// sequence and says so, also when one of the pictures is selected as a still; other files go as
+/// before (upstream FilmCraft #7179).
+#[test]
+fn make_offline_deletes_no_picture_of_an_image_sequence_and_says_so() {
+    let dir = tmp_dir("imgseq-offline-delete");
+    let shot = write_frames(&dir, "shot_", &[1, 2, 3, 4], "png");
+    let plate = write_frames(&dir, "plate_", &[1, 2], "png");
+    let mut s = Session::default();
+    let import = |s: &mut Session, path: &str| item_of(&s.execute("file.import", json!({"paths": [path]})).unwrap());
+    // the sequence starts at picture 2: picture 1 is no part of it
+    let sequence = item_of(&s.execute("file.importFromMediaBrowser", json!({"paths": [shot[1]], "imageSequence": true})).unwrap());
+    let (before, third, other) = (import(&mut s, &shot[0]), import(&mut s, &shot[2]), import(&mut s, &plate[1]));
+    let name = s.project.item(sequence).unwrap().name.clone();
+
+    let r = s.execute("media.makeOffline", json!({"items": [third.0, sequence.0, before.0, other.0], "deleteFiles": true})).unwrap();
+    assert_eq!(r["offline"], json!([third.0, sequence.0, before.0, other.0]), "every item goes offline");
+    assert_eq!(r["deleted"], json!([shot[0], plate[1]]), "the other files are deleted as before");
+    let kept = [
+        format!("shot_0003.png was not deleted: it is a picture of the image sequence {name}"),
+        format!("{name}: no picture was deleted, because only the first picture of an image sequence can be checked against what was imported"),
+    ];
+    assert_eq!(r["errors"], json!(kept));
+    let logged = |s: &Session| s.log.entries.iter().filter(|e| e.source == "media.makeOffline").map(|e| e.message.clone()).collect::<Vec<_>>();
+    assert_eq!(logged(&s), kept, "the Events panel keeps it");
+    for path in &shot[1..] {
+        assert!(Path::new(path).exists(), "{path} was deleted");
+    }
+    // so nothing is lost: an undo brings the whole sequence back
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!((red_at(&s, sequence, 0), red_at(&s, sequence, 1), red_at(&s, sequence, 2)), (20, 30, 40));
+
+    // nothing to say when no file was to be deleted
+    let r = s.execute("media.makeOffline", json!({"items": [sequence.0]})).unwrap();
+    assert_eq!((&r["deleted"], &r["errors"]), (&json!([]), &json!([])));
+    assert_eq!(logged(&s).len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A picture of a selected sequence is known by its file, not by how a path to it is written.
+#[test]
+fn make_offline_knows_a_sequences_picture_by_another_path() {
+    let dir = tmp_dir("imgseq-offline-path");
+    let shot = write_frames(&dir, "shot_", &[1, 2], "png");
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    let mut s = Session::default();
+    let sequence = item_of(&s.execute("file.importFromMediaBrowser", json!({"paths": [shot[0]], "imageSequence": true})).unwrap());
+    let path = dir.join("sub").join("..").join("shot_0002.png").to_string_lossy().into_owned();
+    let still = item_of(&s.execute("file.import", json!({"paths": [path]})).unwrap());
+    let r = s.execute("media.makeOffline", json!({"items": [still.0, sequence.0], "deleteFiles": true})).unwrap();
+    assert_eq!((&r["deleted"], r["errors"].as_array().map(Vec::len)), (&json!([]), Some(2)), "{r}");
+    assert!(shot.iter().all(|p| Path::new(p).exists()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

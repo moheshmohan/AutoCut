@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use filmcraft_geom::Vec2;
-use filmcraft_media::MediaInfo;
+use filmcraft_media::sequence::Numbered;
+use filmcraft_media::{MediaInfo, MediaKind};
 use filmcraft_project::{ItemId, ItemKind, MediaIdentity, MediaRef, ParamValue, Project};
 use filmcraft_time::Tick;
 use serde::{Deserialize, Serialize};
@@ -644,7 +645,18 @@ pub fn search(s: &Session, p: &Value) -> Result<Value> {
     Ok(json!({"results": out}))
 }
 
-/// `media.makeOffline {items?, deleteFiles?}`.
+/// Whether `file` is a picture of the image sequence that starts with the file `first`: in the same
+/// folder, however the path is written, named alike in any case and not numbered before it.
+fn picture_of_sequence(file: &str, first: &str) -> bool {
+    let Some(start) = Numbered::parse(&file_name(first).to_lowercase()) else { return false };
+    let folder = |p: &str| Path::new(p).parent().map(|d| std::fs::canonicalize(d).unwrap_or_else(|_| d.to_path_buf()));
+    start.number_of(&file_name(file).to_lowercase()).is_some_and(|n| n >= start.number) && folder(file) == folder(first)
+}
+
+/// `media.makeOffline {items?, deleteFiles?}`. No picture of an image sequence is deleted: its item
+/// names and identifies only the first, so the others can't be checked, and deleting the first alone
+/// only breaks the sequence. The result's `errors` say which pictures were kept for that; a file kept
+/// for another reason is only missing from `deleted`.
 pub fn make_offline(s: &mut Session, p: &Value) -> Result<Value> {
     // items that are named must be readable: an unreadable name never takes the Project panel's
     // selection offline, nor deletes its files
@@ -669,19 +681,39 @@ pub fn make_offline(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(())
     })?;
     let mut deleted = Vec::new();
+    let mut errors = Vec::new();
     if delete {
-        for (_, path) in &files {
+        // the image sequences among them: name and first picture
+        let sequences: BTreeMap<ItemId, (String, String)> = files
+            .iter()
+            .filter_map(|(id, path)| {
+                let it = s.project.item(*id)?;
+                (it.as_media()?.info.kind == MediaKind::ImageSequence).then(|| (*id, (it.name.clone(), s.media.follow(path).unwrap_or_else(|_| path.clone()))))
+            })
+            .collect();
+        for (id, path) in &files {
+            if let Some((name, _)) = sequences.get(id) {
+                errors.push(format!(
+                    "{name}: no picture was deleted, because only the first picture of an image sequence can be checked against what was imported"
+                ));
+                continue;
+            }
             // Stored paths in an opened document are not authority to delete arbitrary files.
             // Delete only the resolved path that the media pool permits opening.
-            if let Ok(path) = s.media.follow(path)
-                && std::fs::remove_file(&path).is_ok()
-            {
-                deleted.push(path.clone());
+            let Ok(path) = s.media.follow(path) else { continue };
+            if let Some((name, _)) = sequences.values().find(|(_, first)| picture_of_sequence(&path, first)) {
+                errors.push(format!("{} was not deleted: it is a picture of the image sequence {name}", file_name(&path)));
+            } else if std::fs::remove_file(&path).is_ok() {
+                deleted.push(path);
             }
         }
     }
+    for line in &errors {
+        // a status line shows it for seconds only: the Events panel keeps it
+        s.log.push(crate::panels::Level::Warning, "media.makeOffline", line.clone());
+    }
     refresh(s);
-    Ok(json!({"offline": files.iter().map(|f| f.0.0).collect::<Vec<_>>(), "deleted": deleted}))
+    Ok(json!({"offline": files.iter().map(|f| f.0.0).collect::<Vec<_>>(), "deleted": deleted, "errors": errors}))
 }
 
 fn status_json(s: &Session, id: ItemId) -> Option<Value> {

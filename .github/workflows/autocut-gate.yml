@@ -61,7 +61,8 @@ jobs:
           set -o pipefail
           cargo clippy --workspace --all-targets --keep-going 2>&1 | tee clippy.log
           # (cargo's own note about dependencies that a later Rust will refuse is not ours to fix)
-          ! grep -E '^(warning|error)(\[|:)' clippy.log | grep -qv 'the following packages contain code that will be rejected'
+          found=$(grep -E '^(warning|error)(\[|:)' clippy.log | grep -cv 'the following packages contain code that will be rejected' || true)
+          test "$found" = 0
       - name: Clippy with EffectCraft
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: >
