@@ -193,9 +193,12 @@ fn test_dir() -> Option<PathBuf> {
     .clone()
 }
 
-/// Whether an executable is one cargo built into its `deps` folder (a test).
+/// Whether an executable is a test: one cargo built into its `deps` folder or, since Rust 1.101,
+/// into `build/<package>/<hash>/out`. (Without the second one, tests on a newer toolchain took
+/// the user's own locks and data folder for theirs.)
 pub fn in_cargo_deps(exe: &Path) -> bool {
-    exe.parent().and_then(Path::file_name).is_some_and(|n| n == "deps")
+    let above = |n: usize| exe.ancestors().nth(n).and_then(Path::file_name);
+    above(1).is_some_and(|n| n == "deps") || (above(1).is_some_and(|n| n == "out") && above(4).is_some_and(|n| n == "build"))
 }
 
 fn lock_path(dir: &Path, r: Resource) -> PathBuf {
@@ -317,6 +320,8 @@ mod tests {
     #[test]
     fn a_test_binary_keeps_its_locks_in_a_folder_of_its_own() {
         assert!(in_cargo_deps(Path::new("/x/target/debug/deps/filmcraft_locks-0123")));
+        assert!(in_cargo_deps(Path::new("/x/target/debug/build/filmcraft-locks/0123/out/filmcraft_locks-0123")));
+        assert!(!in_cargo_deps(Path::new("/home/me/out/filmcraft")));
         assert!(!in_cargo_deps(Path::new("/x/target/release/filmcraft-cli")));
         assert!(!in_cargo_deps(Path::new("/Applications/FilmCraft.app/Contents/MacOS/FilmCraft")));
         assert!(!in_cargo_deps(Path::new("/x/target/release/examples/privacy_probe")));

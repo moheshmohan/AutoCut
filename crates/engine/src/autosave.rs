@@ -552,8 +552,8 @@ pub fn default_data_dir() -> Option<PathBuf> {
     env("XDG_DATA_HOME").map(|d| d.join("filmcraft")).or_else(|| env("HOME").map(|h| h.join(".local/share/filmcraft")))
 }
 
-/// A test's own data directory: a test binary (its executable in cargo's `deps` folder, where
-/// cargo builds unit and integration tests — never the app, its examples or an install) gets a
+/// A test's own data directory: a test binary (its executable in the folder where cargo builds
+/// unit and integration tests — never the app, its examples or an install) gets a
 /// fresh temporary one, so no test sees the user's downloaded models (loading them took 14 GB a
 /// test with the workspace's features), caches, sign-ins or settings, or writes into them. A
 /// measuring test that wants the downloaded models names the real directory in
@@ -567,7 +567,7 @@ pub fn test_data_dir() -> Option<PathBuf> {
     .clone()
 }
 
-/// Whether an executable is one cargo built into its `deps` folder (a test).
+/// Whether an executable is one cargo built as a test.
 pub fn in_cargo_deps(exe: &Path) -> bool {
     filmcraft_locks::in_cargo_deps(exe)
 }

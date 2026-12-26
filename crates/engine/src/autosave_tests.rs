@@ -571,11 +571,12 @@ fn portable_marker_keeps_data_next_to_the_executable() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// A test keeps off the user's data: its executable is in cargo's `deps` folder, so it has a
+/// A test keeps off the user's data: its executable is in cargo's folder for tests, so it has a
 /// temporary data directory of its own (unless FILMCRAFT_DATA_DIR names one).
 #[test]
 fn a_test_has_a_data_directory_of_its_own() {
     assert!(autosave::in_cargo_deps(std::path::Path::new("/x/target/release/deps/filmcraft_engine-0123")));
+    assert!(autosave::in_cargo_deps(std::path::Path::new("/x/target/release/build/filmcraft-engine/0123/out/filmcraft_engine-0123")));
     assert!(!autosave::in_cargo_deps(std::path::Path::new("/x/target/release/filmcraft")));
     assert!(!autosave::in_cargo_deps(std::path::Path::new("/Applications/FilmCraft.app/Contents/MacOS/FilmCraft")));
     assert!(!autosave::in_cargo_deps(std::path::Path::new("/x/target/release/examples/privacy_probe")));
