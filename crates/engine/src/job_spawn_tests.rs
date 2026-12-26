@@ -171,3 +171,26 @@ fn explainer_shots_whose_thread_is_refused_fail() {
     refused(&mut b.s, crate::explainer_shots::CMD, params);
     assert!(b.calls().iter().all(|c| !c.starts_with("render ")), "nothing was rendered: {:?}", b.calls());
 }
+
+/// Uses at least `frames` times 64 KiB of stack and returns how many frames it went down.
+fn use_stack(frames: usize) -> usize {
+    let frame = std::hint::black_box([0u8; 64 << 10]);
+    let below = if frames <= 1 { 0 } else { use_stack(frames - 1) };
+    // read after the call, so the frame stays on the stack while the ones below it run
+    std::hint::black_box(&frame);
+    below + 1
+}
+
+/// A job finishes with twice the stack std gives a thread. Without room for it the process ends
+/// here, as the app would.
+#[test]
+fn a_job_has_room_for_a_deep_call_chain() {
+    const FRAMES: usize = 64;
+    let (done, result) = std::sync::mpsc::channel();
+    crate::export_tools::spawn_thread("deep-job", move || {
+        let _ = done.send(use_stack(FRAMES));
+    })
+    .unwrap();
+    // (a job that panicked closes the channel, so this does not wait for ever)
+    assert_eq!(result.recv(), Ok(FRAMES));
+}

@@ -1193,7 +1193,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     });
     s.jobs.push(job);
     s.recipes.running = Some(id);
-    if let Err(e) = std::thread::Builder::new().name("filmcraft-recipe".into()).spawn(body) {
+    if let Err(e) = crate::export_tools::spawn_thread("filmcraft-recipe", body) {
         if let Some(j) = s.jobs.iter().find(|j| j.id == id) {
             *lock(&j.progress.error) = Some(e.to_string());
             j.progress.finished.store(true, Ordering::Relaxed);

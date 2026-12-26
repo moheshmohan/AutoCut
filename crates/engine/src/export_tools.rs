@@ -743,12 +743,19 @@ pub(crate) fn spawn_job_joinable(s: &Session, id: u64, name: &str, run: impl FnO
     })
 }
 
-fn spawn_thread(name: &str, run: impl FnOnce() + Send + 'static) -> std::io::Result<std::thread::JoinHandle<()>> {
+/// The stack of a job's thread, in place of std's 2 MiB (and of `RUST_MIN_STACK`). Jobs read
+/// documents and render nested sequences, and a thread that runs out of stack ends the whole app,
+/// which no `catch_unwind` stops. It is address space: the system gives the thread memory only for
+/// the part it uses. As upstream craft-libs 873134afdc.
+const JOB_STACK: usize = 16 << 20;
+
+/// Start a job's thread, named `name`.
+pub(crate) fn spawn_thread(name: &str, run: impl FnOnce() + Send + 'static) -> std::io::Result<std::thread::JoinHandle<()>> {
     #[cfg(test)]
     if REFUSE_NEXT_SPAWN.take() {
         return Err(std::io::ErrorKind::WouldBlock.into());
     }
-    std::thread::Builder::new().name(name.into()).spawn(run)
+    std::thread::Builder::new().name(name.into()).stack_size(JOB_STACK).spawn(run)
 }
 
 fn file_name(path: &str) -> String {

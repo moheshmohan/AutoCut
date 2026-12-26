@@ -1437,7 +1437,7 @@ fn start(s: &mut Session, kind: TaskKind, p: &Value) -> Result<Value> {
     });
     s.jobs.push(job);
     lock(&s.autocut.state).job = Some((id, kind));
-    if let Err(e) = std::thread::Builder::new().name("filmcraft-autocut".into()).spawn(run) {
+    if let Err(e) = crate::export_tools::spawn_thread("filmcraft-autocut", run) {
         // no worker: the job ends here, so it never shows as running
         if let Some(j) = s.jobs.iter().find(|j| j.id == id) {
             *lock(&j.progress.error) = Some(e.to_string());
