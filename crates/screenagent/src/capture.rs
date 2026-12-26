@@ -313,8 +313,12 @@ mod tests {
     fn capture_failure_names_the_screen_recording_grant() {
         // bounds work, but the capture itself is denied → the Capture variant with guidance
         let err = capture_window(&FakeShell::capture_denied(), "Google Chrome").unwrap_err();
-        assert!(err.to_string().contains("Screen Recording"), "{err}");
-        assert!(matches!(err, ScreenError::Capture(..)));
+        if cfg!(target_os = "macos") {
+            assert!(err.to_string().contains("Screen Recording"), "{err}");
+            assert!(matches!(err, ScreenError::Capture(..)));
+        } else {
+            assert!(matches!(err, ScreenError::Unsupported(_)), "{err}");
+        }
     }
 
     #[test]
