@@ -10,6 +10,12 @@ cargo xtask fixtures                            # pre-generate the ffmpeg fixtur
 FILMCRAFT_REQUIRE_ORACLES=1 cargo test --workspace   # CI: missing ffmpeg fails instead of skipping
 ```
 
+**The full check without this computer (AutoCut fork).** `.github/workflows/autocut-gate.yml` runs the
+steps of `cargo xtask ci` on GitHub's machines when `freeze-fix` or a `gate/**` branch is pushed to the
+fork (or by hand from the Actions page): clippy on Linux and on macOS, then the tests in three parts
+side by side. Tests that need ffmpeg, a GPU, Metal or VideoToolbox skip there, so those still need a
+run on a Mac. A push cancels the run before it.
+
 **Tests keep off the user's data.** A test binary (cargo builds them into its `deps` folder) has a
 temporary data directory of its own (`autosave::test_data_dir`), so no test sees the models,
 caches, sign-ins or settings downloaded into the real one — with the workspace's features the

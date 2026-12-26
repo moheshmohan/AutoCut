@@ -40,4 +40,4 @@ today's. The maintainer chose it on 26 December: it starts once the checks of th
 - `b07ee0aca3`'s other parts: AutoCut's crates deny panics already, and its speech resampler is its own.
 - Everything else is in the interface framework, drawing, text, fonts and accounts of the other craft apps.
 
-Ids: AV614 is this record, AV615–AV617 the ports. AV618 is kept for the scopes. Free: AV567, AV619 on.
+Ids: AV614 is this record, AV615–AV617 the ports. AV618 is kept for the scopes. AV619 on: [upstream-open-prs-2026-12-26.md](upstream-open-prs-2026-12-26.md).

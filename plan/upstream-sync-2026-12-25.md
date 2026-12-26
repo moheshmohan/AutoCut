@@ -102,6 +102,9 @@ Each is large, or changes a default, or needs a build to develop.
 
 ## Checks still to run
 
+Since 26 December steps 1 to 3 run on GitHub ([how](upstream-open-prs-2026-12-26.md#checks-on-github)). What is left for the
+Mac is what needs its GPU or hardware video, and steps 4 and 5.
+
 On the maintainer's word, in this order. The branch is `freeze-fix`: the fixes AV572–AV579, AV536, AV537 and
 AV544–AV546 of 22 December, then this sync, then what a read through all of it found (AV547, AV554–AV557),
 `audio.enhanceFile` as a job (AV566), and the sync of 26 December (AV615–AV617).
@@ -117,4 +120,4 @@ memory runs short.
    with the scopes open (AV617).
 5. Speed: a second project that uses a transcribed file, with and without the media cache.
 
-Ids AV580–AV613 are used by this sync; AV580 is this record. The review fixes are AV547 and AV554–AV557; AV566 is the audio file job. Free: AV567, AV619 on.
+Ids AV580–AV613 are used by this sync; AV580 is this record. The review fixes are AV547 and AV554–AV557; AV566 is the audio file job. AV619 on: [upstream-open-prs-2026-12-26.md](upstream-open-prs-2026-12-26.md).
