@@ -762,6 +762,12 @@ fn warming_a_frame_asks_for_the_pictures_its_render_asks_for() {
         assert_eq!(warmed, rendered, "at {t:?}, scale {scale}");
         assert_eq!(n, warmed.len(), "at {t:?}");
     }
+    // nor is a track under a clip that fills the frame
+    let (_, it) = p.sequence_mut(seq).unwrap().find_item_mut(top).unwrap();
+    it.effect_mut("motion").unwrap().params.get_mut("scale").unwrap().value = ParamValue::Float(100.0);
+    prefetch::warm_frame(&p, seq, FrameRate::FPS_24.tick_of(15), RenderOptions::default(), &asked);
+    let warmed = take();
+    assert!(!warmed.is_empty() && warmed.iter().all(|(item, _, _)| *item == red), "{warmed:?}");
     // a hidden track is neither rendered nor warmed
     p.sequence_mut(seq).unwrap().video_tracks[1].enabled = false;
     prefetch::warm_frame(&p, seq, FrameRate::FPS_24.tick_of(15), RenderOptions::default(), &asked);

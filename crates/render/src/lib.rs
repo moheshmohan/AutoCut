@@ -180,6 +180,14 @@ pub(crate) enum Layer {
 }
 
 impl Layer {
+    /// Whether every pixel of the output is opaque in this layer.
+    fn is_opaque(&self) -> bool {
+        match self {
+            Layer::Full { image, opaque, .. } => *opaque || image::is_opaque(&image.px, 1.0),
+            Layer::Region { .. } => false,
+        }
+    }
+
     /// The layer as an image the size of the output, with its opacity and blend mode.
     fn into_full(self, w: usize, h: usize) -> (Image, f32, Blend) {
         match self {
@@ -200,6 +208,32 @@ impl Layer {
     }
 }
 
+/// The highest clip that should hide every track under it at `t`, and its track: media without
+/// alpha that fills the frame at full opacity in Normal, with no effect but Color Grading (which
+/// leaves alpha alone) and not through a 360° camera. Only the project is read, so the clip's real
+/// picture can still be missing, transparent or of another size (a proxy): check it before leaving
+/// the tracks under it out.
+pub(crate) fn covering_clip<'a>(project: &Project, seq: &'a Sequence, t: Tick, opts: RenderOptions) -> Option<(usize, &'a TrackItem)> {
+    let output = output_size(seq, opts.scale);
+    seq.video_tracks.iter().enumerate().skip(1).rev().find_map(|(ti, track)| {
+        if !track.enabled || track.transitions.iter().any(|tr| tr.range().contains(t)) {
+            return None;
+        }
+        let item = track.item_at(t).filter(|i| i.enabled && filmcraft_project::vr::reframe_of(i).is_none())?;
+        let (_, media, _) = project.resolve_media(item.item)?;
+        media.info.video.as_ref().filter(|v| !v.has_alpha)?;
+        let mt = item.effect_time_at(t);
+        let graded_only = || item.effects.iter().filter(|e| e.enabled && e.def().is_some_and(|d| !d.intrinsic)).all(|e| e.effect == "lumetri");
+        if opacity_blend(item, mt) != (1.0, Blend::Normal) || item.has_opacity_masks() || (opts.effects && !graded_only()) {
+            return None;
+        }
+        let size = clip_size(project, item)?;
+        let motion = motion_matrix(seq, item, size, clip_par(project, item), mt);
+        let m = Affine::scale(opts.scale as f64, opts.scale as f64).then_apply(&motion);
+        image::fills_output((size.0 as usize, size.1 as usize), &m, output).then_some((ti, item))
+    })
+}
+
 /// Render a sequence, or only its video track `only` (a multi-camera angle; drawn even when the
 /// track's output is off).
 pub(crate) fn render_seq_tracks(project: &Project, seq: &Sequence, t: Tick, opts: RenderOptions, sources: &dyn SourceProvider, only: Option<usize>) -> Image {
@@ -209,7 +243,16 @@ pub(crate) fn render_seq_tracks(project: &Project, seq: &Sequence, t: Tick, opts
         return canvas.into_image();
     }
     let tc = format_time(t, seq.settings.frame_rate, seq.settings.drop_frame, TimeDisplay::Timecode, seq.settings.sample_rate as i64);
-    for (ti, track) in seq.video_tracks.iter().enumerate() {
+    let draw = |item: &TrackItem| item_layer_ex(project, seq, item, t, opts, sources, &tc, true);
+    // The clip that should hide the tracks under it is drawn first. If it does, those tracks are not
+    // even decoded; if not, its layer waits for its turn.
+    let covering = if only.is_some() || filmcraft_media::cancel::cancelled() { None } else { covering_clip(project, seq, t, opts) };
+    let mut top = covering.map(|(ti, item)| (ti, draw(item)));
+    let first = match &top {
+        Some((ti, Some(layer))) if layer.is_opaque() => *ti,
+        _ => 0,
+    };
+    for (ti, track) in seq.video_tracks.iter().enumerate().skip(first) {
         // A cancelled frame job (playback moved on) stops here; its result is discarded.
         if filmcraft_media::cancel::cancelled() {
             return canvas.into_image();
@@ -267,7 +310,11 @@ pub(crate) fn render_seq_tracks(project: &Project, seq: &Sequence, t: Tick, opts
             }
             continue;
         }
-        match item_layer_ex(project, seq, item, t, opts, sources, &tc, true) {
+        let layer = match top.take_if(|(i, _)| *i == ti) {
+            Some((_, layer)) => layer,
+            None => draw(item),
+        };
+        match layer {
             Some(Layer::Full { image, opacity, blend: bl, opaque }) => {
                 if canvas.is_empty() && opaque && opacity == 1.0 && bl == Blend::Normal && (image.w, image.h) == (w, h) {
                     // mixing an opaque layer over transparent black gives the layer itself

@@ -25,11 +25,14 @@ use crate::{RenderOptions, SourceProvider, effects_scale, interpolation_blend, m
 /// Ask the media sources of sequence `seq_id` for the pictures its frame at `t` shows (at the
 /// scale the render asks them for), so they are decoded and cached before the frame is rendered.
 /// Returns how many pictures were asked for. Errors (offline media, a picture that does not
-/// decode) are left for the render to meet.
+/// decode) are left for the render to meet, and so are the tracks under a clip that should hide them.
 pub fn warm_frame(project: &Project, seq_id: filmcraft_project::ItemId, t: Tick, opts: RenderOptions, sources: &dyn SourceProvider) -> usize {
     let Some(seq) = project.sequence(seq_id) else { return 0 };
     let mut asked = 0;
-    for track in seq.video_tracks.iter().filter(|t| t.enabled) {
+    // tracks under a clip that should hide them: the render does without their pictures (or asks for
+    // them itself, when the clip's real picture leaves them showing)
+    let first = crate::covering_clip(project, seq, t, opts).map_or(0, |(ti, _)| ti);
+    for track in seq.video_tracks.iter().skip(first).filter(|t| t.enabled) {
         if filmcraft_media::cancel::cancelled() {
             break;
         }

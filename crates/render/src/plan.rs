@@ -20,7 +20,7 @@
 
 use std::sync::Arc;
 
-use filmcraft_frame::VideoFrame;
+use filmcraft_frame::{PixelData, VideoFrame};
 use filmcraft_geom::Affine;
 use filmcraft_media::FrameRequest;
 use filmcraft_project::{ItemId, ItemKind, Project, Sequence, TrackItem};
@@ -419,11 +419,36 @@ pub(crate) fn layered_at(project: &Project, seq: &Sequence, t: Tick) -> bool {
     true
 }
 
+/// Whether nothing under `layer` shows in a `w`×`h` output. The layer has to be a
+/// [`crate::covering_clip`]'s: at full opacity in Normal, with no effect that changes alpha.
+fn hides_below(layer: &PlanLayer, w: usize, h: usize) -> bool {
+    let opaque = match &layer.frame.data {
+        PixelData::Yuv8 { alpha, .. } => alpha.is_none(),
+        PixelData::Yuv16 { alpha, .. } => alpha.is_none(),
+        // a still, a matte or a decoder that gives RGB
+        PixelData::Rgba8(px) => crate::image::is_opaque(px, 255),
+        // a layer the CPU rendered
+        PixelData::RgbaF32(px) => crate::image::is_opaque(px, 1.0),
+    };
+    let (lw, lh) = layer.size();
+    opaque && crate::image::fills_output((lw as usize, lh as usize), &layer.matrix, (w, h))
+}
+
 /// Push the layers of every video track of `seq` at `t`, bottom track first (`seq` must be
 /// [`layered_at`] `t`). `nest` counts the nested sequences already followed to reach `seq`.
+/// Tracks under a clip that hides them are left out, as the CPU renderer does.
 fn push_tracks(project: &Project, seq: &Sequence, t: Tick, opts: RenderOptions, sources: &dyn SourceProvider, nest: u32, layers: &mut PlanStack) {
     let (w, h) = output_size(seq, opts.scale);
-    for tr in &seq.video_tracks {
+    let mut top = crate::covering_clip(project, seq, t, opts).map(|(ti, item)| {
+        let mut own = PlanStack::default();
+        push_item(project, seq, item, t, opts, sources, 1.0, None, nest, &mut own);
+        (ti, own.into_layers(w, h).unwrap_or_default())
+    });
+    let first = match &top {
+        Some((ti, own)) if own.iter().any(|l| hides_below(l, w, h)) => *ti,
+        _ => 0,
+    };
+    for (ti, tr) in seq.video_tracks.iter().enumerate().skip(first) {
         if layers.exhausted {
             return;
         }
@@ -500,6 +525,10 @@ fn push_tracks(project: &Project, seq: &Sequence, t: Tick, opts: RenderOptions, 
         }
         let Some(item) = tr.item_at(t) else { continue };
         if !item.enabled {
+            continue;
+        }
+        if let Some((_, own)) = top.take_if(|(i, _)| *i == ti) {
+            own.into_iter().for_each(|l| layers.push(l));
             continue;
         }
         push_item(project, seq, item, t, opts, sources, 1.0, None, nest, layers);
