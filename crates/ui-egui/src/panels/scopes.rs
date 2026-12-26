@@ -1,10 +1,11 @@
 //! Lumetri Scopes: Vectorscope YUV / HLS, Histogram, Parade (RGB / YUV / RGB-White) and Waveform
 //! (RGB / Luma / YC / YC no Chroma) of the Program frame, in a grid when several are shown.
 //!
-//! The maths is in `filmcraft-scopes` (count grids from the decimated frame); this module has them
-//! computed on the scope worker (`crate::scope_worker`, never in the UI pass, so open scopes do not
-//! stall playback), turns them into textures (cached per frame and settings) and draws the
-//! graticules, labels and the
+//! The maths is in `filmcraft-scopes` (count grids from the decimated frame). The frame is the
+//! picture the Program monitor shows, copied on the GPU, or one rendered for the scopes
+//! (`crate::program_scopes`). This module has the grids computed on the scope worker
+//! (`crate::scope_worker`, never in the UI pass, so open scopes do not stall playback), turns them
+//! into textures (cached per frame and settings) and draws the graticules, labels and the
 //! panel chrome: the footer (colour space, wrench, Clamp Signal, 8 Bit / Float / HDR) and the
 //! settings menu (wrench or right-click: Presets, the scopes, Waveform / Parade Type, Colour
 //! Space, Brightness, Vectorscope Targets).
@@ -25,6 +26,7 @@ use crate::FilmcraftApp;
 use crate::frames::{FrameKey, Target};
 use crate::icons::{self, Icon};
 use crate::panels::panel_state::{SCOPE_PRESETS, ScopesState};
+use crate::program_scopes::{OWN_SCALE, OWN_SIZE};
 use crate::scope_worker::Done;
 use crate::theme::Tokens;
 
@@ -72,9 +74,13 @@ pub fn worker_signal_pq(app: &FilmcraftApp, slot: &str) -> Option<bool> {
     done.downcast_ref::<SignalOut>().map(|o| o.pq)
 }
 
-/// The active sequence's frame `frame` for the scopes: the monitor picture (¼ resolution, from
-/// the frame workers at priority `prio`) or, for Rec. 2100 scopes of an HDR sequence, a small
-/// working-space render. Both are turned into a signal on the scope worker, never in the UI pass;
+/// The slot of the Lumetri Scopes panel in [`frame_signal`]: the frame at the playhead.
+const PROGRAM: &str = "program";
+
+/// The active sequence's frame `frame` for the scopes: in slot `"program"` the picture the Program
+/// monitor shows ([`follow_program`]), else a monitor picture of their own (¼ resolution, from the
+/// frame workers at priority `prio`) or, for Rec. 2100 scopes of an HDR sequence, a small
+/// working-space render. Each is turned into a signal on the scope worker, never in the UI pass;
 /// until the new frame's signal is there the last one of the same sequence stays (upstream
 /// FilmCraft 2295b6e5d).
 pub fn frame_signal(app: &mut FilmcraftApp, ctx: &egui::Context, slot: &str, frame: i64, st: &ScopesState, prio: u32) -> Option<ScopeFrame> {
@@ -109,10 +115,10 @@ pub fn frame_signal(app: &mut FilmcraftApp, ctx: &egui::Context, slot: &str, fra
                 Some(Arc::new(SignalOut { source, signal, pq: true }) as Done)
             });
         }
-    } else {
-        let fkey = FrameKey { target: Target::Sequence(seq_id), frame, size: 250, revision: rev, draft: false };
+    } else if slot != PROGRAM || !follow_program(app, ctx, &wslot, source, frame) {
+        let fkey = FrameKey { target: Target::Sequence(seq_id), frame, size: OWN_SIZE, revision: rev, draft: false };
         let project = app.session.project.clone();
-        app.frames.request(fkey, rate.tick_of(frame), 0.25, &project, prio);
+        app.frames.request(fkey, rate.tick_of(frame), OWN_SCALE, &project, prio);
         if let Some(img) = app.frames.get(&fkey) {
             app.scope_worker.submit(ctx, &wslot, key, move || {
                 let signal = Arc::new(Signal::from_rgba8(img.w, img.h, &img.px));
@@ -121,6 +127,53 @@ pub fn frame_signal(app: &mut FilmcraftApp, ctx: &egui::Context, slot: &str, fra
         }
     }
     cached
+}
+
+/// Have the scope worker make the signal of the picture the Program monitor shows, from a copy of
+/// its pixels made on the GPU: the frame is not rendered again for the scopes. False when they have
+/// to render `frame` themselves ([`crate::program_scopes`] says when).
+#[cfg(not(target_arch = "wasm32"))]
+fn follow_program(app: &mut FilmcraftApp, ctx: &egui::Context, wslot: &str, source: Source, frame: i64) -> bool {
+    use crate::program_scopes::{Ask, Take};
+    use std::sync::atomic::Ordering;
+    let ask = Ask {
+        pass: ctx.cumulative_pass_nr(),
+        document: source.0,
+        revision: app.session.revision,
+        sequence: filmcraft_project::ItemId(source.1),
+        frame,
+        playing: app.playback.playing,
+    };
+    let Some(g) = app.gpu.as_mut().filter(|g| !g.broken.load(Ordering::Relaxed)) else { return false };
+    let shown = g.last_key;
+    let take = g.scopes.choose(ask, shown);
+    if take == Take::Own {
+        return false;
+    }
+    if g.scopes.again(ask, shown) {
+        ctx.request_repaint();
+    }
+    let Take::Shown(shown) = take else { return true };
+    let key = hash_of((source, shown));
+    if app.scope_worker.wants(wslot, key) {
+        let Some((pixels, failed)) = g.pick_for_scopes() else { return false };
+        app.scope_worker.submit(ctx, wslot, key, move || {
+            let Some((w, h, px)) = pixels.wait() else {
+                log::warn!("the Program picture never reached the scopes, they render their own");
+                failed.store(true, Ordering::Relaxed);
+                return None;
+            };
+            let signal = Arc::new(Signal::from_rgba8(w, h, &px));
+            Some(Arc::new(SignalOut { source, signal, pq: false }) as Done)
+        });
+    }
+    true
+}
+
+/// In a browser the pixels only arrive between tasks and there is no worker thread to wait on.
+#[cfg(target_arch = "wasm32")]
+fn follow_program(_: &mut FilmcraftApp, _: &egui::Context, _: &str, _: Source, _: i64) -> bool {
+    false
 }
 
 /// The Lumetri Scopes panel.
@@ -133,7 +186,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let frame = app.session.state.active_sequence.map(|_| app.session.sequence_rate().frame_at(app.session.playhead()));
     // while playing, scopes come after the Program monitor's prefetch
     let prio = if app.playback.playing { 40 } else { 2 };
-    let sf = frame.and_then(|f| frame_signal(app, &ctx, "program", f, &st, prio));
+    let sf = frame.and_then(|f| frame_signal(app, &ctx, PROGRAM, f, &st, prio));
     match &sf {
         Some(sf) => draw(app, ui, area, &st.shown, sf, &st, "scopes"),
         None => crate::dock::placeholder(ui, area, &t, if app.session.state.active_sequence.is_some() { "…" } else { tl!("(no sequence)") }),
@@ -646,5 +699,59 @@ mod tests {
         // the same sequence id and frame, in another document
         app.session.execute("file.openDemoProject", serde_json::json!({})).unwrap();
         assert!(frame_signal(&mut app, &ctx, "program", 40, &st, 2).is_none());
+    }
+
+    /// While Program shows a GPU picture, the scopes count exactly its pixels and no frame is
+    /// rendered for them.
+    #[test]
+    fn scopes_read_the_picture_program_shows() {
+        use eframe::{egui_wgpu, wgpu};
+        if pollster::block_on(wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default())).is_err() {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        }
+        let rs = egui_kittest::wgpu::create_render_state(egui_kittest::wgpu::default_wgpu_setup(), egui_wgpu::RendererOptions::default());
+        let mut s = filmcraft_engine::Session::default();
+        s.execute("file.openDemoProject", serde_json::json!({})).unwrap();
+        let mut app = FilmcraftApp::new(s);
+        let compositor = filmcraft_gpu::GpuCompositor::new(&rs.device, &rs.queue);
+        let max_texture = rs.device.limits().max_texture_dimension_2d;
+        app.gpu = Some(crate::GpuState::new(rs, compositor, Default::default(), max_texture));
+        let ctx = egui::Context::default();
+        let st = ScopesState::default();
+        let seq = app.session.state.active_sequence.unwrap();
+        let (rate, revision, project) = (app.session.sequence_rate(), app.session.revision, app.session.project.clone());
+        let t0 = std::time::Instant::now();
+        let mut last: Option<Arc<Signal>> = None;
+        for frame in [5, 40] {
+            // what the monitor does with the frame at the playhead
+            let key = FrameKey { target: Target::SequencePlan(seq), frame, size: 500, revision, draft: false };
+            app.frames.request(key, rate.tick_of(frame), 0.5, &project, 0);
+            let plan = loop {
+                if let Some(plan) = app.frames.get_plan(&key) {
+                    break plan;
+                }
+                assert!(t0.elapsed().as_secs() < 120, "no plan of frame {frame}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            app.gpu_present(key, &plan).expect("a GPU picture");
+            let g = app.gpu.as_mut().unwrap();
+            g.scopes.drew(ctx.cumulative_pass_nr(), true);
+            let (w, h, px) = g.compositor.read_output().expect("read-back");
+            let picture = Signal::from_rgba8(w as usize, h as usize, &px);
+            let signal = loop {
+                let now = frame_signal(&mut app, &ctx, PROGRAM, frame, &st, 2).map(|f| f.signal);
+                if let Some(now) = now.filter(|n| last.as_ref().is_none_or(|l| !Arc::ptr_eq(l, n))) {
+                    break now;
+                }
+                assert!(t0.elapsed().as_secs() < 120, "the scopes never got frame {frame}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert_eq!((signal.w, signal.h), (picture.w, picture.h));
+            assert!(signal.rgb == picture.rgb, "frame {frame}: other values than Program's");
+            let own = FrameKey { target: Target::Sequence(seq), size: OWN_SIZE, ..key };
+            assert!(app.frames.get(&own).is_none(), "the scopes rendered frame {frame} themselves");
+            last = Some(signal);
+        }
     }
 }

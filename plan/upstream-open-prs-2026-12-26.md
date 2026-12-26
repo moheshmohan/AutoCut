@@ -66,7 +66,7 @@ GitHub's machines have no usable GPU or hardware video, so Metal, VideoToolbox a
 on a Mac before `main` moves: see "Checks still to run" in
 [upstream-sync-2026-12-25.md](upstream-sync-2026-12-25.md#checks-still-to-run).
 
-Ids: AV619–AV648, with AV620, AV635, AV639 and AV641–AV648 for the check itself and what it found. AV618 is kept for the
+Ids: AV619–AV648, with AV620, AV635, AV639 and AV641–AV648 for the check itself and what it found. AV618 is the
 scopes. Free: AV567, AV649 on.
 
 The first run that reached the tests (commit c3ec17b51): everything compiled on Linux and macOS, 9,244 tests passed and
@@ -82,3 +82,5 @@ The first run that reached the tests (commit c3ec17b51): everything compiled on 
 | AV646 | A photo that fills the frame did not hide the clips under it (AV637) on the CPU renderer |
 | AV647 | Depth effects ran on a GPU that the CPU acts out, slower than on the CPU itself |
 | AV648 | The screen capture test expected the macOS answer everywhere |
+
+With those fixed, every job passed (commit 8edf56492): 9,258 tests passed, none failed, 94 are ignored.

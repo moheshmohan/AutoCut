@@ -37,7 +37,8 @@ about compositing, effects and the on-device models.
 | Nested sequences | plain ones inlined into the GPU plan; others rendered on the CPU as a layer | — | — |
 | Frame blending / optical-flow speed changes | Frame Blending: the two pictures mixed on the CPU (colour managed, a linear-light lerp: as the CPU reference mixes them), the layer — virtual camera, effects, placement — on the **GPU** | Optical Flow's motion interpolation: CPU layer | — |
 | Source monitor, item thumbnails, media browser, multicam grid | CPU (`render_item`: decode and scale one frame) | — | — |
-| Scopes, Reference monitor, Export-mode preview | CPU (`render_sequence` at 250–1000 px) | — | — |
+| The Lumetri Scopes' picture | CPU (every frame rendered again at ¼ size) → **the picture Program shows**, its pixels copied on the GPU (`crates/gpu/src/pick.rs`, `crates/ui-egui/src/program_scopes.rs`; upstream #5390) | Program not on screen or not on the GPU, one channel or the transparency grid, parked on a picture under ¼ size, a failed copy, the web: the CPU's ¼-size frame. HDR scopes: a working-space render on the CPU | `FILMCRAFT_CPU_COMPOSITE=1` |
+| Reference monitor (its scopes too), Export-mode preview | CPU (`render_sequence` at 250–1000 px) | — | — |
 | Scope maths: waveform, parade, histogram, vectorscopes (the Lumetri Scopes panel, `scopes.read`) | CPU → **GPU** (WGSL compute on the export's off-screen device, `crates/scopes/src/gpu.rs`; the CPU's within 0.5 % of the samples a grid) | no adapter, a failed device, NaN / infinite samples, grids too large → that scope on the CPU | — |
 | Audio waveforms, meters, mixing, audio effects | CPU | — | — |
 | Auto Reframe analysis, scene detection, mask tracking, flow fields of flow transitions | CPU | — | — |
@@ -134,8 +135,8 @@ Before the plain frames went back to the CPU, the 1080p range took 7.0–8.3 s.
 - Titles and text are rasterised on the CPU (cached; an animated title re-rasterises per frame).
 - Adjustment layers and HDR / wide-gamut sequences render whole frames on the CPU.
 - Obsolete / legacy transitions; flow transitions need their flow field, computed on the CPU.
-- Thumbnails, the Source monitor, the scopes' picture and the Reference monitor render on the CPU
-  (the scope maths run on the GPU; their trace images are painted on the CPU).
+- Thumbnails, the Source monitor and the Reference monitor render on the CPU. So does the picture of
+  HDR scopes. The scopes' counts come back from the GPU and their trace images are painted on the CPU.
 - Decoded frames are uploaded from CPU memory (no zero-copy from VideoToolbox into wgpu), and the
   GPU export reads every frame back as half floats, converted to f32 and then to 8 bits on the
   CPU, on at most four renderers: the read-back and conversions make one picture without effects

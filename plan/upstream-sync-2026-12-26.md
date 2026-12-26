@@ -21,13 +21,23 @@ out of view. Past 67 million points an `f32` cannot hold that step, so the loop 
 (24,000 points a second) that is any transition more than about 47 minutes away from the part on screen. A Freeform card placed very far away
 did the same to that view's grid. The lint itself (`clippy::while_float`) is not turned on: that needs a clippy run.
 
-## Chosen, to be built after the checks (AV618)
+## Chosen, written after GitHub's check had passed (AV618)
 
 **Scopes drawn on the GPU from the Program picture (#5390).** AutoCut counts its scopes on the GPU already (AV399), but
 from a second, small render of the frame that it reads back and draws again. Upstream samples the picture Program shows,
 so open scopes cost no second render while playing. It is worth having. It needs craft-libs' `craft-scopes` shader or
 our own reading a texture, a view of the compositor's texture kept in `GpuState`, and the traces checked by eye against
-today's. The maintainer chose it on 26 December: it starts once the checks of this branch have passed, as AV618.
+today's. The maintainer chose it on 26 December, to start once the checks of this branch had passed.
+
+As written, it is our own and smaller than upstream's: the 480 × 270 pixels at most that the scopes count are copied
+from Program's picture on the GPU (`crates/gpu/src/pick.rs`), the scope worker fetches them, and our counts and painted
+traces stay as they are. So the second render of every frame is gone, and the traces do not change their look. Upstream
+also draws the traces on the GPU; that part costs little here (480 × 270 samples a scope) and was left out. The rules
+for when the scopes still render their own frame are in `crates/ui-egui/src/program_scopes.rs`.
+
+**Still to check on a Mac:** the traces beside those of the version before, on a parked and a playing sequence; the
+panel before and after Program in the workspace; Program closed or maximised away; and what playback with open scopes
+costs now (`crates/ui-egui/examples/bench/playback.rs` has no scopes, so by eye and Activity Monitor).
 
 ## Not taken
 
@@ -40,4 +50,4 @@ today's. The maintainer chose it on 26 December: it starts once the checks of th
 - `b07ee0aca3`'s other parts: AutoCut's crates deny panics already, and its speech resampler is its own.
 - Everything else is in the interface framework, drawing, text, fonts and accounts of the other craft apps.
 
-Ids: AV614 is this record, AV615–AV617 the ports. AV618 is kept for the scopes. AV619 on: [upstream-open-prs-2026-12-26.md](upstream-open-prs-2026-12-26.md).
+Ids: AV614 is this record, AV615–AV617 the ports, AV618 the scopes. AV619 on: [upstream-open-prs-2026-12-26.md](upstream-open-prs-2026-12-26.md).

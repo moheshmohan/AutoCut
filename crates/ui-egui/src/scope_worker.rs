@@ -32,6 +32,16 @@ struct State {
     stop: bool,
 }
 
+impl State {
+    /// Whether the result for `key` is there, on its way, or known to fail.
+    fn knows(&self, slot: &str, key: u64) -> bool {
+        self.done.get(slot).is_some_and(|d| d.0 == key)
+            || self.running.get(slot) == Some(&key)
+            || self.pending.get(slot).is_some_and(|p| p.0 == key)
+            || self.failed.get(slot) == Some(&key)
+    }
+}
+
 struct Shared {
     state: Mutex<State>,
     cv: Condvar,
@@ -72,11 +82,7 @@ impl ScopeWorker {
     pub fn submit(&self, ctx: &egui::Context, slot: &str, key: u64, job: impl FnOnce() -> Option<Done> + Send + 'static) {
         *self.shared.repaint.lock().unwrap_or_else(PoisonError::into_inner) = Some(ctx.clone());
         let mut st = self.state();
-        if st.done.get(slot).is_some_and(|d| d.0 == key)
-            || st.running.get(slot) == Some(&key)
-            || st.pending.get(slot).is_some_and(|p| p.0 == key)
-            || st.failed.get(slot) == Some(&key)
-        {
+        if st.knows(slot, key) {
             return;
         }
         st.pending.insert(slot.to_string(), (key, Box::new(job)));
@@ -96,6 +102,14 @@ impl ScopeWorker {
     /// Jobs run so far.
     pub fn ran(&self) -> u64 {
         self.state().ran
+    }
+
+    /// Whether [`submit`](Self::submit) would take a job for `key` and could start it soon: `key`
+    /// is new and nothing else is queued or running for `slot`. For work whose first step is made
+    /// before the job (a copy started on the GPU), so none is started for nothing.
+    pub fn wants(&self, slot: &str, key: u64) -> bool {
+        let st = self.state();
+        !st.knows(slot, key) && !st.pending.contains_key(slot) && !st.running.contains_key(slot)
     }
 
     /// Whether work for `slot` is queued or running.
@@ -276,6 +290,26 @@ mod tests {
             assert_eq!(wait(&w, "sig", key).expect("result").downcast_ref::<&str>(), Some(&revision));
         }
         assert_eq!(w.ran(), 2);
+    }
+
+    /// Work started before its job is only started for a new key of a slot at rest.
+    #[test]
+    fn a_slot_wants_a_new_key_only_while_it_rests() {
+        let w = ScopeWorker::new();
+        let ctx = egui::Context::default();
+        assert!(w.wants("sig", 1));
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        w.submit(&ctx, "sig", 1, move || {
+            let _ = rx.recv_timeout(Duration::from_secs(10));
+            Some(Arc::new(1u64) as Done)
+        });
+        assert!(!w.wants("sig", 1), "on its way");
+        assert!(!w.wants("sig", 2), "the slot is busy");
+        assert!(w.wants("other", 2));
+        let _ = tx.send(());
+        assert!(wait(&w, "sig", 1).is_some());
+        assert!(!w.wants("sig", 1), "already there");
+        assert!(w.wants("sig", 2));
     }
 
     /// The worker thread ends with its `ScopeWorker`, and a job that never started goes with it.

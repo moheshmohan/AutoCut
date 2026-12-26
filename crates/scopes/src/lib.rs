@@ -320,6 +320,12 @@ fn steps(w: usize, h: usize, max_w: usize, max_h: usize) -> (usize, usize) {
     (w.div_ceil(max_w.max(1)).max(1), h.div_ceil(max_h.max(1)).max(1))
 }
 
+/// How far apart, across and down, the pixels are that [`Signal::from_rgba8`] takes of a `w` × `h`
+/// picture. A copy of just those pixels gives the same signal.
+pub fn picture_steps(w: usize, h: usize) -> (usize, usize) {
+    steps(w, h, MAX_W, MAX_H)
+}
+
 impl Signal {
     /// From straight RGBA8 (code / 255), decimated to [`MAX_W`] × [`MAX_H`].
     pub fn from_rgba8(w: usize, h: usize, px: &[u8]) -> Signal {

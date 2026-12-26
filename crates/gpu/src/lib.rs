@@ -45,11 +45,13 @@ pub mod export_renderer;
 pub mod fx;
 pub mod lut;
 pub mod mask;
+pub mod pick;
 mod shader_transition;
 mod transition;
 pub use export_renderer::{ExportRenderer, shared_device, shared_device_failed};
 pub use lut::GpuLut;
 pub use mask::GpuMask;
+pub use pick::{PendingPixels, PixelPicker};
 
 /// Output texture format: gamma-encoded RGBA8 (what egui expects of native textures); the resolve
 /// shader applies the sRGB encoding.

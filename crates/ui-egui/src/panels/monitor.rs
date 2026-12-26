@@ -232,16 +232,24 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
         // above it).
         let back = crate::frames::Lookback { frames: app.frames.plan_lookback(key.target, rate.as_f64()), dir };
         let (shown, on_screen) = if use_gpu {
+            let before = app.gpu.as_ref().and_then(|g| g.last_key);
             let found = app
                 .frames
                 .get_plan(&key)
                 .map(|p| (key, p))
                 .or_else(|| app.frames.nearest_plan(key, back))
                 .or_else(|| asked.iter().find_map(|k| app.frames.get_plan(k).map(|p| (*k, p))));
-            match found {
+            let drawn = match found {
                 Some((k, plan)) => (app.gpu_present(k, &plan).map(|(id, _)| id), Some(k)),
                 None => (app.gpu.as_ref().and_then(|g| g.texture), app.gpu.as_ref().and_then(|g| g.last_key)),
+            };
+            if let Some(g) = app.gpu.as_mut() {
+                let new = g.last_key != before;
+                if g.scopes.drew(ctx.cumulative_pass_nr(), new) {
+                    ctx.request_repaint();
+                }
             }
+            drawn
         } else if grid {
             cpu_texture_as(app, &ctx, &tex_name, key, &asked, display, true, back)
         } else {

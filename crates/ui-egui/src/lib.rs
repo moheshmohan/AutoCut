@@ -56,6 +56,7 @@ pub mod panels;
 pub mod perf;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod play_ahead;
+mod program_scopes;
 mod rtl;
 pub mod scope_worker;
 pub mod scrub;
@@ -457,6 +458,40 @@ pub struct GpuState {
     pub broken: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Largest texture side the device accepts.
     pub max_texture: u32,
+    /// The picture of `last_key` itself, for the scopes to read.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    view: Option<eframe::wgpu::TextureView>,
+    /// How the Lumetri Scopes follow that picture.
+    pub(crate) scopes: program_scopes::ProgramScopes,
+}
+
+impl GpuState {
+    fn new(
+        render_state: eframe::egui_wgpu::RenderState,
+        compositor: filmcraft_gpu::GpuCompositor,
+        broken: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        max_texture: u32,
+    ) -> Self {
+        Self {
+            render_state,
+            compositor,
+            texture: None,
+            last_key: None,
+            size: (0, 0),
+            last_ms: 0.0,
+            broken,
+            max_texture,
+            view: None,
+            scopes: Default::default(),
+        }
+    }
+
+    /// Start copying the pixels the scopes take of the picture on screen; with them, the flag to
+    /// raise when they never arrive. `None`: no picture, or the device refuses.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_for_scopes(&mut self) -> Option<(filmcraft_gpu::PendingPixels, std::sync::Arc<std::sync::atomic::AtomicBool>)> {
+        self.scopes.pick(&self.render_state.device, &self.render_state.queue, self.view.as_ref()?, self.size)
+    }
 }
 
 /// Largest texture side a plan needs on the GPU (output and every layer).
@@ -527,7 +562,7 @@ impl FilmcraftApp {
             Ok(compositor) if !broken.load(std::sync::atomic::Ordering::Relaxed) => {
                 let max_texture = rs.device.limits().max_texture_dimension_2d;
                 self.frames.set_raw_16bit(compositor.uploads_raw_16bit());
-                self.gpu = Some(GpuState { render_state: rs, compositor, texture: None, last_key: None, size: (0, 0), last_ms: 0.0, broken, max_texture });
+                self.gpu = Some(GpuState::new(rs, compositor, broken, max_texture));
             }
             _ => log::error!("GPU compositor failed to initialise; compositing on the CPU"),
         }
@@ -583,6 +618,7 @@ impl FilmcraftApp {
         g.texture = Some(id);
         g.last_key = Some(key);
         g.size = size;
+        g.view = Some(view);
         Some((id, size))
     }
 }

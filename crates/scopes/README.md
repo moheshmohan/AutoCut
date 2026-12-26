@@ -13,7 +13,8 @@ fails on run on the CPU (`*_cpu`, the reference). Tolerance against the CPU, tes
 bars and out-of-range values for every matrix and Clamp Signal: at most 0.5 % of a grid's samples
 (at least 2) in another cell, the vectorscope mean within 1e-3, and exact 8-bit codes on exactly
 the CPU's R, G, B rows and bins (`cargo test -p filmcraft-scopes --features gpu`). The trace
-images are still painted on the CPU (`paint`). The capability of craft-libs `23236d1cac`,
+images are still painted on the CPU (`paint`). In the app the samples are the pixels of the picture
+Program shows, copied on the GPU at `picture_steps` (`crates/ui-egui/src/program_scopes.rs`). The capability of craft-libs `23236d1cac`,
 `7a5dde1b16`, `1e162b5d3d` and `2fc4d56348`, written for this crate.
 
 | Item | What |
