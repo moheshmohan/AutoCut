@@ -72,7 +72,20 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: cargo xtask layers && cargo xtask assets && cargo xtask wasm
 
+  # In parts of about the same length side by side: the whole takes as long as the longest, and a
+  # test file that doesn't compile stops its own part only.
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: engine
+            crates: -p filmcraft-engine
+          - part: app
+            crates: -p filmcraft-ui-egui -p filmcraft
+          - part: rest
+            crates: --workspace --exclude filmcraft-engine --exclude filmcraft-ui-egui --exclude filmcraft
+    name: test (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -98,7 +111,9 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.part }}
       - name: Tests
         env:
           CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
-        run: cargo test --workspace --release --no-fail-fast
+        run: cargo test ${{ matrix.crates }} --release --no-fail-fast
