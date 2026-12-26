@@ -543,12 +543,16 @@ pub struct Card {
     pub stack: Option<u64>,
 }
 
+/// A card's position and size. A project file can hold any number here: one that is not finite is
+/// none, and the others are kept where an `f32` still tells neighbouring points apart.
 pub fn parse_pos(v: &str) -> Option<(f32, f32, Option<f32>)> {
-    let mut it = v.split(',').map(|x| x.trim().parse::<f32>().ok());
+    /// The farthest a card lies from the corner.
+    const FAR: f32 = 1_000_000.0;
+    let mut it = v.split(',').map(|x| x.trim().parse::<f32>().ok().filter(|x| x.is_finite()));
     let x = it.next()??;
     let y = it.next()??;
     let s = it.next().flatten();
-    Some((x, y, s))
+    Some((x.clamp(-FAR, FAR), y.clamp(-FAR, FAR), s.map(|s| s.clamp(1.0, 4096.0))))
 }
 
 fn fmt_pos(x: f32, y: f32, size: Option<f32>) -> String {

@@ -480,3 +480,15 @@ fn explicit_metadata_rejects_invalid_keys_atomically() {
     assert!(s.execute("metadata.set", json!({"item": id.0, "field": format!("metadata:{FREEFORM_POS}"), "value": "x"})).is_err());
     assert!(s.execute("metadata.set", json!({"item": u64::MAX, "field": "metadata:Name", "value": "x"})).is_err());
 }
+
+/// A project file can hold any number as a card's place: the Freeform view must not be sized or
+/// ruled by one that is not finite, or by one billions of points away.
+#[test]
+fn a_cards_place_is_a_number_the_view_can_hold() {
+    assert_eq!(project_panel::parse_pos("12,8,160"), Some((12.0, 8.0, Some(160.0))));
+    assert_eq!(project_panel::parse_pos("12,8,nan"), Some((12.0, 8.0, None)));
+    for bad in ["inf,8", "12,-inf", "nan,nan", "12"] {
+        assert_eq!(project_panel::parse_pos(bad), None, "{bad}");
+    }
+    assert_eq!(project_panel::parse_pos("1e30,-1e30,1e30"), Some((1_000_000.0, -1_000_000.0, Some(4096.0))));
+}

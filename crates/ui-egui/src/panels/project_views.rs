@@ -1081,15 +1081,14 @@ pub fn freeform_view(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, v: &
         app.auto.add(&format!("{}.freeform", v.prefix), canvas, "Freeform canvas");
         if opts.snap {
             let g = opts.grid.max(4.0);
-            let mut x = canvas.min.x;
-            while x < canvas.max.x {
-                ui.painter().line_segment([pos2(x, canvas.min.y), pos2(x, canvas.max.y)], Stroke::new(0.5, t.separator.gamma_multiply(0.5)));
-                x += g;
+            // only the part on screen: a card can lie any distance away
+            let seen = canvas.intersect(ui.clip_rect());
+            let stroke = Stroke::new(0.5, t.separator.gamma_multiply(0.5));
+            for x in super::steps_in(canvas.min.x, g, seen.min.x, seen.max.x) {
+                ui.painter().line_segment([pos2(x, seen.min.y), pos2(x, seen.max.y)], stroke);
             }
-            let mut y = canvas.min.y;
-            while y < canvas.max.y {
-                ui.painter().line_segment([pos2(canvas.min.x, y), pos2(canvas.max.x, y)], Stroke::new(0.5, t.separator.gamma_multiply(0.5)));
-                y += g;
+            for y in super::steps_in(canvas.min.y, g, seen.min.y, seen.max.y) {
+                ui.painter().line_segment([pos2(seen.min.x, y), pos2(seen.max.x, y)], stroke);
             }
         }
         // stack sizes for the "×N" badge

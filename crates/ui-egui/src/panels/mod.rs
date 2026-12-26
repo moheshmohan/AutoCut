@@ -82,6 +82,21 @@ use crate::FilmcraftApp;
 use crate::dock::PanelKind;
 use crate::theme::Tokens;
 
+/// `start`, `start + step`, `start + 2 · step`, …: those within `lo..hi`, for lines drawn at even
+/// distances. They are counted, not added up: far from 0 an `f32` is so coarse that `x += 4.0` leaves
+/// `x` where it was, and a loop that waits for it to reach `hi` never ends. (Upstream craft-libs
+/// b07ee0aca3 bans loops that count with a float.)
+pub(crate) fn steps_in(start: f32, step: f32, lo: f32, hi: f32) -> impl Iterator<Item = f32> {
+    /// More lines than a panel has room for.
+    const MOST: f64 = 10_000.0;
+    let (start, step) = (f64::from(start), f64::from(step));
+    let first = ((f64::from(lo) - start) / step).ceil().max(0.0);
+    let count = ((f64::from(hi) - start) / step).ceil() - first;
+    // (no step, or a place that is no number: nothing to draw)
+    let count = if step > 0.0 && count > 0.0 { count.min(MOST) as u32 } else { 0 };
+    (0..count).map(move |i| (start + (first + f64::from(i)) * step) as f32)
+}
+
 /// ` · 2:05 left`: the time a job has left, as it follows a percentage.
 pub fn left_text(d: std::time::Duration) -> String {
     tlf!(" · {time} left", time = filmcraft_engine::export::format_eta(d))
@@ -418,3 +433,29 @@ pub mod custom_colors;
 pub mod marker_properties;
 pub mod markers_panel;
 pub mod palette_manager;
+
+#[cfg(test)]
+mod tests {
+    use super::steps_in;
+
+    #[test]
+    fn steps_are_those_in_view() {
+        assert_eq!(steps_in(0.0, 4.0, 0.0, 12.0).collect::<Vec<_>>(), [0.0, 4.0, 8.0]);
+        assert_eq!(steps_in(1.0, 4.0, 6.0, 14.0).collect::<Vec<_>>(), [9.0, 13.0], "none before the view");
+        assert_eq!(steps_in(5.0, 4.0, -100.0, 10.0).collect::<Vec<_>>(), [5.0, 9.0], "none before the start");
+        assert_eq!(steps_in(20.0, 4.0, 0.0, 10.0).count(), 0);
+    }
+
+    /// Where an `f32` is too coarse for the step, and on what is no number, it still ends.
+    #[test]
+    fn steps_end_wherever_they_start() {
+        assert_eq!(steps_in(72_000_000.0, 4.0, 72_000_000.0, 72_000_400.0).count(), 100);
+        assert_eq!(steps_in(-1e12, 4.0, 0.0, 400.0).count(), 100);
+        assert!(steps_in(0.0, 4.0, 0.0, f32::INFINITY).count() <= 10_000);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(steps_in(bad, 4.0, 0.0, 400.0).count(), 0, "from {bad}");
+            assert_eq!(steps_in(0.0, bad, 1.0, 400.0).count(), 0, "by {bad}");
+        }
+        assert_eq!(steps_in(0.0, 0.0, 0.0, 400.0).count(), 0);
+    }
+}

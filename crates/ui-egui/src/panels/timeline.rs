@@ -1593,13 +1593,21 @@ pub(crate) fn request_peaks(app: &mut FilmcraftApp, item: ItemId, stream: usize)
 
 /// 45° hatching over `r` (transitions, and the empty end of a nested sequence clip).
 fn paint_hatch(p: &egui::Painter, r: Rect) {
-    let cp = p.with_clip_rect(r.intersect(p.clip_rect()));
-    let step = 4.0;
-    let mut x = r.min.x - r.height();
-    while x < r.max.x {
-        cp.line_segment([pos2(x, r.max.y), pos2(x + r.height(), r.min.y)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(0xd9, 0xd9, 0xd9, 110)));
-        x += step;
+    let seen = r.intersect(p.clip_rect());
+    if !seen.is_positive() {
+        return;
     }
+    let cp = p.with_clip_rect(seen);
+    for x in hatch_lines(r, seen) {
+        cp.line_segment([pos2(x, r.max.y), pos2(x + r.height(), r.min.y)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(0xd9, 0xd9, 0xd9, 110)));
+    }
+}
+
+/// Where the lines of [`paint_hatch`] over `r` start, on its lower edge: those that cross `seen`.
+/// Zoomed in, `r` can be millions of points wide and begin as far away, so only what shows is drawn.
+fn hatch_lines(r: Rect, seen: Rect) -> impl Iterator<Item = f32> {
+    let h = r.height();
+    super::steps_in(r.min.x - h, 4.0, seen.min.x - h, seen.max.x)
 }
 
 fn draw_transition(p: &egui::Painter, r: Rect, trn: &filmcraft_project::Transition, selected: bool, t: &Tokens) {
@@ -3783,6 +3791,27 @@ fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence, layout: &
         }
     }
     app.auto.add("timeline.tracks", layout.content, "tracks");
+}
+
+#[cfg(test)]
+mod hatch_tests {
+    use super::*;
+
+    /// Zoomed in fully (24,000 points a second), a transition 50 minutes into the sequence begins
+    /// 72 million points to the right, where adding 4 to an `f32` can leave it as it was: hatching
+    /// it never ended, and the app hung.
+    #[test]
+    fn hatching_far_off_ends_and_draws_only_what_shows() {
+        let seen = Rect::from_min_max(pos2(0.0, 10.0), pos2(1000.0, 50.0));
+        let far = Rect::from_min_max(pos2(72_000_000.0, 10.0), pos2(72_024_000.0, 50.0));
+        assert!(!far.intersect(seen).is_positive(), "out of view: nothing to draw");
+        assert!(hatch_lines(far, far).count() <= 10_000);
+        // the hour-long empty end of a nest, seen in its middle
+        let long = Rect::from_min_max(pos2(-40_000_000.0, 10.0), pos2(46_400_000.0, 50.0));
+        let lines: Vec<f32> = hatch_lines(long, seen).collect();
+        assert_eq!(lines.len(), 260);
+        assert!(lines.iter().all(|x| (-40.0..1000.0).contains(x)), "{lines:?}");
+    }
 }
 
 /// #374: trimming an audio clip must cut its waveform off at the moving edge, not squeeze the whole
