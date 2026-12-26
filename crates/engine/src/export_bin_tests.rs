@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use filmcraft_export::{SampleFormat, write_wav};
+use filmcraft_export::{SampleFormat, image_sequence_path, write_wav};
 use filmcraft_time::Tick;
 use serde_json::{Value, json};
 
@@ -107,7 +107,9 @@ fn a_bin_exports_the_bins_inside_it_and_its_sequences_between_their_marks() {
     assert_eq!(of_sequence["sourceItem"], Value::Null);
     let red = |j: &Value| {
         assert_eq!(j["status"], "done", "{j}");
-        let image = image::open(j["result"]["path"].as_str().unwrap()).unwrap().to_rgb8();
+        // numbered pictures, the first one
+        let first = image_sequence_path(j["result"]["path"].as_str().unwrap(), 0, j["result"]["frames"].as_u64().unwrap());
+        let image = image::open(first).unwrap().to_rgb8();
         assert_eq!(image.dimensions(), (64, 36), "the clip's own size");
         image.get_pixel(32, 18)[0]
     };

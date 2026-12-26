@@ -69,20 +69,6 @@ pub fn find(id: &str) -> Option<&'static CommandSpec> {
     index.get(id).copied()
 }
 
-#[cfg(test)]
-mod lookup_tests {
-    use super::{command_specs, find};
-
-    #[test]
-    fn indexed_commands_match_the_first_registry_entry() {
-        for spec in command_specs() {
-            let first = command_specs().iter().find(|c| c.id == spec.id);
-            assert!(find(spec.id).zip(first).is_some_and(|(actual, expected)| std::ptr::eq(actual, expected)), "{}", spec.id);
-        }
-        assert!(find("not.a.registered.command").is_none());
-    }
-}
-
 // ---------- enablement ----------
 
 pub(crate) fn always(_: &Session) -> std::result::Result<(), String> {
@@ -5944,4 +5930,18 @@ pub(crate) fn auto_save_dir(s: &Session) -> std::path::PathBuf {
 
 pub(crate) fn auto_save_name(s: &Session) -> String {
     s.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.project.name.clone())
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::{command_specs, find};
+
+    #[test]
+    fn indexed_commands_match_the_first_registry_entry() {
+        for spec in command_specs() {
+            let first = command_specs().iter().find(|c| c.id == spec.id);
+            assert!(find(spec.id).zip(first).is_some_and(|(actual, expected)| std::ptr::eq(actual, expected)), "{}", spec.id);
+        }
+        assert!(find("not.a.registered.command").is_none());
+    }
 }

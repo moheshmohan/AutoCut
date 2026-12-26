@@ -1,4 +1,5 @@
-//! Pictures with a side longer than a sequence frame may have (screenshots of web pages, panoramas).
+//! Pictures with a side longer than a sequence frame may have. A still is scaled down as it is read
+//! ([`filmcraft_media::still::MAX_STILL_SIDE`]), so what comes in that long is raw video.
 
 use serde_json::json;
 
@@ -9,7 +10,8 @@ use crate::media_test_util::tmp_dir;
 fn import(s: &mut Session, file: &std::path::Path, w: u32, h: u32) -> u64 {
     if file.extension().is_some_and(|e| e == "y4m") {
         let mut data = format!("YUV4MPEG2 W{w} H{h} F24:1 Ip A1:1 Cmono\nFRAME\n").into_bytes();
-        data.resize(data.len() + (w * h) as usize, 235);
+        let row: Vec<u8> = (0..w).map(|x| if x < w / 2 { 235 } else { 16 }).collect();
+        data.extend(row.repeat(h as usize));
         std::fs::write(file, data).unwrap();
     } else {
         image::GrayImage::from_fn(w, h, |x, _| image::Luma([if x < w / 2 { 255 } else { 0 }])).save(file).unwrap();
@@ -28,7 +30,7 @@ fn saved_and_opened(s: &mut Session, dir: &std::path::Path) -> Session {
 /// The project opens again with the picture in it, and shows, thumbnails and exports it as before.
 #[test]
 fn a_project_with_a_very_long_picture_opens_again() {
-    for (name, w, h) in [("wide.png", 33_000, 16), ("tall.png", 16, 33_000), ("wide.y4m", 33_000, 16)] {
+    for (name, w, h) in [("wide.y4m", 33_000, 16), ("tall.y4m", 16, 33_000), ("wide.png", 33_000, 16)] {
         let dir = tmp_dir("long-still");
         let mut s = Session::default();
         s.execute("file.newSequence", json!({"width": 640, "height": 360})).unwrap();
@@ -39,6 +41,7 @@ fn a_project_with_a_very_long_picture_opens_again() {
         let mut t = saved_and_opened(&mut s, &dir);
 
         let video = t.project.item(filmcraft_project::ItemId(item)).unwrap().as_media().unwrap().info.video.clone().unwrap();
+        let (w, h) = if name == "wide.png" { filmcraft_media::still::capped_size(w, h) } else { (w, h) };
         assert_eq!((video.width, video.height), (w, h), "{name}");
         let picture = |s: &mut Session, out: &str| {
             let out = dir.join(out);
@@ -47,7 +50,7 @@ fn a_project_with_a_very_long_picture_opens_again() {
         };
         let (before, after) = (picture(&mut s, "before.png"), picture(&mut t, "after.png"));
         assert!(before.get_pixel(316, 180).0[0] > 200, "{name} is in the picture");
-        assert!(name == "wide.y4m" || before.get_pixel(324, 180).0[0] < 50, "{name}: its middle is in the middle");
+        assert!(before.get_pixel(324, 180).0[0] < 50, "{name}: its middle is in the middle");
         assert_eq!(before, after, "{name}");
         let thumbnail = filmcraft_render::render_item(
             &t.project,
@@ -73,7 +76,7 @@ fn a_project_with_a_very_long_picture_opens_again() {
 fn a_sequence_is_not_made_in_the_size_of_a_very_long_picture() {
     let dir = tmp_dir("long-still");
     let mut s = Session::default();
-    let item = import(&mut s, &dir.join("wide.png"), 40_000, 10);
+    let item = import(&mut s, &dir.join("wide.y4m"), 40_000, 10);
     let sound = dir.join("sound.wav");
     crate::media_test_util::write_wav(&sound, 1.0);
     let sound = s.execute("file.import", json!({"paths": [sound.to_string_lossy()]})).unwrap()["items"][0].clone();
@@ -102,7 +105,7 @@ fn a_project_with_a_very_long_picture_is_recovered() {
     };
     let mut s = Session::default();
     start(&mut s);
-    let item = import(&mut s, &dir.join("wide.png"), 40_000, 1000);
+    let item = import(&mut s, &dir.join("wide.y4m"), 40_000, 1000);
     let t0 = std::time::Instant::now();
     while s.persistence.as_ref().unwrap().status.journaled_revision != s.revision {
         assert!(t0.elapsed().as_secs() < 10, "the recovery file is not written");
