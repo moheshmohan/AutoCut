@@ -95,6 +95,7 @@ fn full_size_layer(p: &Project, seq: ItemId, clip: ClipId, m: &SourceMap) -> Ima
         px_scale: 1.0,
         mask_scale: 1.0,
         seconds: 0.0,
+        before_start: 0.0,
         timecode: "",
         clip_name: "",
         project: Some(p),

@@ -22,6 +22,7 @@ fn ctx(seconds: f64, px_scale: f32) -> FxCtx<'static> {
         px_scale,
         mask_scale: px_scale,
         seconds,
+        before_start: 0.0,
         timecode: "",
         clip_name: "",
         project: None,
