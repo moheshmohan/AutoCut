@@ -404,11 +404,14 @@ impl VideoFrame {
                             let y = (oy * n + dy).min(h - 1);
                             for dx in 0..n {
                                 let x = (ox * n + dx).min(w - 1);
-                                let s = &d[(y * w + x) * 4..(y * w + x) * 4 + 4];
-                                let a = s[3] as f32 / 255.0;
-                                acc[0] += lut[s[0] as usize] * a;
-                                acc[1] += lut[s[1] as usize] * a;
-                                acc[2] += lut[s[2] as usize] * a;
+                                // pixels a short picture does not hold are transparent
+                                let Some(&[r, g, b, a]) = d.get((y * w + x) * 4..).and_then(|s| s.first_chunk::<4>()) else {
+                                    continue;
+                                };
+                                let a = f32::from(a) / 255.0;
+                                acc[0] += lut[usize::from(r)] * a;
+                                acc[1] += lut[usize::from(g)] * a;
+                                acc[2] += lut[usize::from(b)] * a;
                                 acc[3] += a;
                             }
                         }
@@ -438,10 +441,13 @@ impl VideoFrame {
                             for dx in 0..n {
                                 let x = (ox * n + dx).min(w - 1);
                                 let cx = x >> sx;
-                                let yy = ytab[planes[0][y * w + x] as usize];
-                                let u = ctab[planes[1][cy * cw + cx] as usize];
-                                let v = ctab[planes[2][cy * cw + cx] as usize];
-                                let a = alpha.as_ref().map_or(1.0, |al| al[y * w + x] as f32 / 255.0);
+                                // samples a short plane does not hold are transparent, as in `convert_full`
+                                let (Some(&ys), Some(&us), Some(&vs)) = (planes[0].get(y * w + x), planes[1].get(cy * cw + cx), planes[2].get(cy * cw + cx))
+                                else {
+                                    continue;
+                                };
+                                let (yy, u, v) = (ytab[usize::from(ys)], ctab[usize::from(us)], ctab[usize::from(vs)]);
+                                let a = alpha.as_ref().map_or(1.0, |al| al.get(y * w + x).map_or(0.0, |&s| f32::from(s) / 255.0));
                                 acc[0] += q(yy + cr_r * v) * a;
                                 acc[1] += q(yy - cr_g * v - cb_g * u) * a;
                                 acc[2] += q(yy + cb_b * u) * a;
@@ -480,11 +486,13 @@ impl VideoFrame {
                             for dx in 0..n {
                                 let x = (ox * n + dx).min(w - 1);
                                 let cx = x >> sx;
-                                let yy = code(&ytab, planes[0][y * w + x]);
-                                let u = code(&ctab, planes[1][cy * cw + cx]);
-                                let v = code(&ctab, planes[2][cy * cw + cx]);
+                                let (Some(&ys), Some(&us), Some(&vs)) = (planes[0].get(y * w + x), planes[1].get(cy * cw + cx), planes[2].get(cy * cw + cx))
+                                else {
+                                    continue;
+                                };
+                                let (yy, u, v) = (code(&ytab, ys), code(&ctab, us), code(&ctab, vs));
                                 let rgb = [yy + cr_r * v, yy - cr_g * v - cb_g * u, yy + cb_b * u];
-                                let a = alpha.as_ref().map_or(1.0, |al| al[y * w + x] as f32 / amax);
+                                let a = alpha.as_ref().map_or(1.0, |al| al.get(y * w + x).map_or(0.0, |&s| f32::from(s) / amax));
                                 acc[0] += q(rgb[0]) * a;
                                 acc[1] += q(rgb[1]) * a;
                                 acc[2] += q(rgb[2]) * a;
@@ -905,6 +913,36 @@ fn rotate_chroma<T: Copy + Default + Send + Sync>(planes: &[Arc<Vec<T>>; 3], chr
 
 #[cfg(test)]
 mod tests {
+
+    /// The box-decimated conversion of a picture with short planes (a damaged file) does not panic:
+    /// the output pixels that have all their samples come out as usual, the others are transparent
+    /// (upstream FilmCraft #6763).
+    #[test]
+    fn a_decimated_picture_with_short_planes_converts_without_panicking() {
+        let short8 = PixelData::Yuv8 {
+            planes: [Arc::new(vec![235; 28]), Arc::new(vec![128; 8]), Arc::new(vec![128; 8])],
+            chroma: Chroma::C420,
+            alpha: Some(Arc::new(vec![255; 40])),
+        };
+        let short16 = PixelData::Yuv16 {
+            planes: [Arc::new(vec![940; 28]), Arc::new(vec![512; 8]), Arc::new(vec![512; 8])],
+            chroma: Chroma::C420,
+            bits: 10,
+            alpha: Some(Arc::new(vec![1023; 40])),
+        };
+        let short_rgba = PixelData::Rgba8(Arc::new(vec![255; 28 * 4 + 2]));
+        for data in [short8, short16, short_rgba] {
+            let f = VideoFrame { data, color: ColorInfo::REC709, ..VideoFrame::rgba8(8, 8, vec![0; 256]) };
+            for n in [2, 4] {
+                let (w, h, px) = f.to_linear_f32_decimated(n);
+                assert_eq!(px.len(), w * h * 4);
+                assert!(px.iter().all(|v| v.is_finite()), "n={n}");
+                let last = &px[(h - 1) * w * 4..];
+                assert!(n == 4 || last.iter().all(|v| *v == 0.0), "n={n}: the last row has no luma, so it is transparent: {last:?}");
+                assert!(px[3] > 0.0, "n={n}: the first pixel has its samples");
+            }
+        }
+    }
 
     #[test]
     fn cropping_cuts_every_plane_at_the_same_place() {
