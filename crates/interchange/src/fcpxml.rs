@@ -36,7 +36,7 @@ use crate::common::{
     Builder, MAX_IMPORTED_TRACKS, MediaSpec, base_item, db_to_gain, empty_sequence, file_name, gain_to_db, generator_of, item_media, item_path, kind_from_ext,
     param, param_modified, path_to_file_url, resolve_path, resolve_url, scaled, set_param, settings_for, standard_effects, transition_effect, transition_name,
 };
-use crate::xml::{bounded, child, children, elements, finite, num};
+use crate::xml::{bounded, child, children, elements, finite, num, number};
 use crate::{Error, ExportOptions, Format, ImportOptions, Imported, Report, Result};
 
 // ---------------------------------------------------------------------------------------------
@@ -1092,7 +1092,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                 },
                 ("adjust-transform", TrackKind::Video) => {
                     let to_px = move |v: &str| {
-                        let (x, y) = pair(v);
+                        let (x, y) = pair(v, finite);
                         Vec2::new(bounded(fw / 2.0 + x * fh / 100.0), bounded(fh / 2.0 - y * fh / 100.0))
                     };
                     if let Some(p) = self.kparam(a, "position", &kt, |v| ParamValue::Vec2(to_px(v)))
@@ -1102,7 +1102,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                     }
                     let mut nonuniform = false;
                     if let Some(p) = self.kparam(a, "scale", &kt, |v| {
-                        let (x, y) = pair(v);
+                        let (x, y) = pair(v, number);
                         nonuniform |= (x - y).abs() > 1e-9;
                         ParamValue::Float(bounded(x * 100.0))
                     }) {
@@ -1111,7 +1111,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                     if nonuniform {
                         self.report.warn("non-uniform scale was imported as uniform scale");
                     }
-                    if let Some(p) = self.kparam(a, "rotation", &kt, |v| ParamValue::Float(-finite(v).unwrap_or(0.0))) {
+                    if let Some(p) = self.kparam(a, "rotation", &kt, |v| ParamValue::Float(-number(v).unwrap_or(0.0))) {
                         set_param(ti, "motion", "rotation", p);
                     }
                     if let Some(p) = self.kparam(a, "anchor", &kt, |v| ParamValue::Vec2(to_px(v)))
@@ -1121,7 +1121,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                     }
                 }
                 ("adjust-blend", TrackKind::Video) => {
-                    if let Some(p) = self.kparam(a, "amount", &kt, |v| ParamValue::Float(bounded(finite(v).unwrap_or(1.0) * 100.0))) {
+                    if let Some(p) = self.kparam(a, "amount", &kt, |v| ParamValue::Float(bounded(number(v).unwrap_or(1.0) * 100.0))) {
                         set_param(ti, "opacity", "opacity", p);
                     }
                 }
@@ -1234,18 +1234,20 @@ fn report_audio_adjustments(element: Node, effects: &HashMap<String, String>, re
     }
 }
 
-/// Two numbers ("x y", or one for both); `NaN` and infinities are no numbers here ([`finite`]).
-fn pair(v: &str) -> (f64, f64) {
-    let mut it = v.split_whitespace().filter_map(finite);
+/// Two numbers ("x y", or one for both), each read by `read`: [`finite`], where `NaN` and
+/// infinities are no numbers (a point's `NaN` would say "auto"), or [`number`].
+fn pair(v: &str, read: fn(&str) -> Option<f64>) -> (f64, f64) {
+    let mut it = v.split_whitespace().filter_map(read);
     let x = it.next().unwrap_or(0.0);
     (x, it.next().unwrap_or(x))
 }
 
-/// A level in dB ("-6dB"); `NaN` or an infinity reads as 0 dB, like text that is no number.
+/// A level in dB ("-6dB"); text that is no number reads as 0 dB, `NaN` or an infinity as `NaN`
+/// ([`number`]).
 fn parse_db(v: &str) -> f64 {
     let s = v.trim();
     let s = s.strip_suffix("dB").or_else(|| s.strip_suffix("db")).unwrap_or(s);
-    finite(s).unwrap_or(0.0)
+    number(s).unwrap_or(0.0)
 }
 
 /// Whether a retimed element's sound keeps its pitch: `timeMap`'s `preservesPitch` (1 when absent,

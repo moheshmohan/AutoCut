@@ -142,15 +142,27 @@ pub(crate) fn finite(text: &str) -> Option<f64> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// The number of a parameter, as [`finite`], but one that is not finite reads as `NaN` rather than
+/// as no number: the end of the import then gives the parameter its own default and says so
+/// (`replace_non_finite`). Read as 0, a scale or an opacity of `NaN` made the clip invisible.
+pub(crate) fn number(text: &str) -> Option<f64> {
+    text.trim().parse::<f64>().ok().map(|v| if v.is_finite() { v } else { f64::NAN })
+}
+
 /// `v` within the finite range: a finite number from a document can still overflow once scaled
 /// (a pan of `1e307` is `1e309` percent). Infinities become the largest finite value of their
-/// sign; `NaN` (which no finite input scaled by a finite factor gives) becomes 0.
+/// sign; the `NaN` of a [`number`] stays.
 pub(crate) fn bounded(v: f64) -> f64 {
-    if v.is_nan() { 0.0 } else { v.clamp(-f64::MAX, f64::MAX) }
+    v.clamp(-f64::MAX, f64::MAX)
 }
 
 pub(crate) fn child_f64(n: Node<'_, '_>, name: &str) -> Option<f64> {
     child_text(n, name).and_then(finite)
+}
+
+/// The [`number`] of a parameter in the child element `name`.
+pub(crate) fn child_number(n: Node<'_, '_>, name: &str) -> Option<f64> {
+    child_text(n, name).and_then(number)
 }
 
 pub(crate) fn child_bool(n: Node<'_, '_>, name: &str) -> Option<bool> {
@@ -328,7 +340,13 @@ mod tests {
         for name in ["nan", "inf", "neg", "big", "word", "missing"] {
             assert_eq!(child_f64(a, name), None, "{name}");
         }
-        assert_eq!((bounded(f64::INFINITY), bounded(f64::NEG_INFINITY), bounded(f64::NAN), bounded(-2.5)), (f64::MAX, -f64::MAX, 0.0, -2.5));
+        // a parameter's number says that it was not a finite one
+        assert_eq!((child_number(a, "n"), child_number(a, "word"), child_number(a, "missing")), (Some(1.5), None, None));
+        for name in ["nan", "inf", "neg", "big"] {
+            assert!(child_number(a, name).is_some_and(f64::is_nan), "{name}");
+        }
+        assert_eq!((bounded(f64::INFINITY), bounded(f64::NEG_INFINITY), bounded(-2.5)), (f64::MAX, -f64::MAX, -2.5));
+        assert!(bounded(f64::NAN).is_nan());
     }
 
     #[test]

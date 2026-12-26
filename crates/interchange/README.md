@@ -171,4 +171,6 @@ OMF carries no video at all.
   `tests/fcpxml.rs` (`adjustment_values_that_are_not_finite_do_not_reach_the_project`): numbers read from FCP7 XML
   and FCPXML adjustments are finite or absent. `NaN`, `inf` and `1e309` parse as numbers, so an FCP7 Time Remap speed
   of `NaN` gave the clip a NaN speed and the saved project could not be opened again. A finite value that overflows
-  once scaled (a pan of `1e307`, a colour channel of `1e300`) stays finite too (AV482).
+  once scaled (a pan of `1e307`, a colour channel of `1e300`) stays finite too (AV482). A parameter's value that is
+  not finite takes the parameter's own default and the report says so: read as 0, a scale of `NaN` made the clip
+  invisible (AV641).

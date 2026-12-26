@@ -408,7 +408,8 @@ fn a_project_saved_after_importing_a_colour_that_is_not_finite_opens_again() {
     for (name, doc, color, bad) in [
         ("cut.xml", xml("NaN", "255"), [0.0, 1.0, 0.0, 1.0], true),
         ("cut.xml", xml("1e999", "inf"), [0.0, 1.0, 0.0, 1.0], true),
-        ("cut.xml", xml("1e200", "255"), [0.0, 1.0, 0.0, 1.0], true),
+        // (a finite channel over the range is its largest value)
+        ("cut.xml", xml("1e200", "255"), [1.0, 1.0, 0.0, 1.0], false),
         ("cut.xml", xml("255", "0"), [1.0, 1.0, 0.0, 0.0], false),
         ("cut.otio", matte(json!([1e39, 0.5, 0.25, -1e39])), [0.0, 0.5, 0.25, 1.0], true),
         ("cut.otio", matte(json!([2.0, 0.5, 0.25, 0.75])), [2.0, 0.5, 0.25, 0.75], false),

@@ -1168,7 +1168,7 @@ fn numbers_that_are_not_finite_do_not_reach_the_project() {
     let s = imp.project.sequence(only_seq(&imp)).unwrap();
     assert_eq!(s.video_tracks[0].items.iter().map(|c| c.speed).collect::<Vec<_>>(), [1.0, 1.0], "{rep}");
     let tint = s.video_tracks[0].items[0].effect("tint").unwrap();
-    assert_eq!(tint.param("amount").unwrap().value, ParamValue::Float(0.0), "{rep}");
+    assert_eq!(tint.param("amount").unwrap().value, ParamValue::Float(100.0), "the effect's own default: {rep}");
     assert_eq!(tint.param("black").unwrap().value, ParamValue::Color([1.0, 0.0, 0.0, 1.0]), "{rep}");
     let balance = s.audio_tracks[0].items[0].effect("panner").unwrap().param("balance").unwrap().value.as_f64().unwrap();
     assert!(balance.is_finite(), "{balance}");
