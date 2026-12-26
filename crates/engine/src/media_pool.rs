@@ -809,16 +809,16 @@ impl MediaSource for SlateSource {
         let v = self.info.video.as_ref().ok_or(MediaError::NoStream("video"))?;
         let s = req.scale.clamp(1.0 / 64.0, 1.0);
         let (w, h) = (((v.width as f32 * s).round() as u32).max(2), ((v.height as f32 * s).round() as u32).max(2));
-        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(f) = last.as_ref()
-            && f.width == w
-            && f.height == h
-        {
-            return Ok(Arc::new((**f).clone().with_pts(req.time)));
+        let last = self.last.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(f) = last.filter(|f| f.width == w && f.height == h) {
+            return Ok(Arc::new((*f).clone().with_pts(req.time)));
         }
+        // Drawn without the lock: a rayon worker waiting for its part of the drawing can pick up
+        // another frame of the same job, which asks for this slate too, and an export with offline
+        // media then waited for itself for good. Frames that miss together each draw it.
         let px = filmcraft_render::offline::slate_rgba8(w as usize, h as usize, &self.name, self.reason);
         let f = Arc::new(VideoFrame::rgba8(w, h, px));
-        *last = Some(f.clone());
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(f.clone());
         Ok(Arc::new((*f).clone().with_pts(req.time)))
     }
     fn audio(&self, _start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
@@ -1199,6 +1199,43 @@ mod tests {
         fn reader(&self, _path: &str) -> Option<std::io::Result<filmcraft_media::SharedReader>> {
             Some(Ok(Arc::new(filmcraft_media::reader::MemReader(self.0.clone()))))
         }
+    }
+
+    /// Runs `frame` as an export renders a batch (several frames at once on a rayon pool) in many
+    /// rounds, and says whether they all came back.
+    fn batches_finish<T: Send + Sync + 'static>(source: impl Fn() -> T + Send + 'static, frame: impl Fn(&T) + Send + Sync + 'static) -> bool {
+        let (tx, rx) = std::sync::mpsc::channel();
+        // left behind when the frames wait for each other, so the test fails instead of hanging
+        std::thread::spawn(move || {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+            for _ in 0..64 {
+                let source = source();
+                pool.in_place_scope(|scope| {
+                    for _ in 0..16 {
+                        scope.spawn(|_| frame(&source));
+                    }
+                });
+            }
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(120)).is_ok()
+    }
+
+    /// The slate of offline media is drawn on several threads: a job's frames that ask for it at the
+    /// same moment never wait for each other for good (upstream FilmCraft #7166).
+    #[test]
+    fn frames_rendered_together_all_show_the_slate() {
+        let mut info =
+            GeneratorSource::new(filmcraft_media::Generator::ColorMatte { color: [0.0; 4] }, 640, 360, Default::default(), filmcraft_time::Tick(100))
+                .info()
+                .clone();
+        info.name = "a.mov".into();
+        let slate = move || SlateSource::new(info.clone(), "a.mov", OfflineReason::Missing);
+        let finished = batches_finish(slate, |slate| {
+            let f = slate.video_frame(FrameRequest { time: filmcraft_time::Tick::ZERO, scale: 1.0 }).unwrap();
+            assert_eq!((f.width, f.height), (640, 360));
+        });
+        assert!(finished, "the frames wait for each other");
     }
 
     #[test]
