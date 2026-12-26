@@ -2069,6 +2069,8 @@ struct H264Encoder {
     y16: Vec<u16>,
     u16: Vec<u16>,
     v16: Vec<u16>,
+    /// Pictures given to the encoder.
+    pictures: u64,
 }
 
 impl H264Encoder {
@@ -2093,6 +2095,7 @@ impl VideoEncoder for H264Encoder {
         self.rate.num as u32
     }
     fn encode(&mut self, f: &EncoderFrame) -> Result<Vec<EncodedPacket>> {
+        self.pictures += 1;
         if self.enc.config().bit_depth > 8 {
             let (enc, y, u, v) = (&self.enc, &mut self.y16, &mut self.u16, &mut self.v16);
             enc.install(|| match f.hdr {
@@ -2132,6 +2135,7 @@ impl VideoEncoder for H264Encoder {
         true
     }
     fn encode_yuv420(&mut self, f: &EncoderFrame, y: &[u8], u: &[u8], v: &[u8]) -> Result<Vec<EncodedPacket>> {
+        self.pictures += 1;
         let cw = (f.width as usize).div_ceil(2);
         let frame = filmcraft_h264enc::YuvFrame { y, u, v, y_stride: f.width as usize, uv_stride: cw };
         let ps = self.enc.try_encode(&frame, f.index as i64 * self.rate.den).map_err(|e| ExportError::Encode(e.to_string()))?;
@@ -2142,8 +2146,11 @@ impl VideoEncoder for H264Encoder {
         Ok(self.packets(ps))
     }
     fn media_start(&self) -> Option<i64> {
-        // With B-frames the first DTS is one frame before the first PTS.
-        (self.enc.delay() > 0).then_some(self.rate.den)
+        // With B-frames the first DTS is one frame before the first PTS. A stream of one picture has
+        // nothing to reorder: the encoder gives it equal timestamps, and an offset would skip it. The
+        // file is opened after the first pictures come out of the encoder, or after the last one of a
+        // shorter export.
+        (self.enc.delay() > 0 && self.pictures > 1).then_some(self.rate.den)
     }
     fn pass_stats(&self) -> Option<filmcraft_h264enc::PassStats> {
         self.enc.pass_stats()
@@ -2429,6 +2436,7 @@ fn h264_factory(format: Format, w: u32, h: u32, rate: FrameRate, s: &ExportSetti
                     u16: Vec::new(),
                     v16: Vec::new(),
                     signal: s.signal,
+                    pictures: 0,
                 }) as Box<dyn VideoEncoder>
             })
             .map_err(|e| ExportError::Encode(e.to_string())),
