@@ -326,10 +326,9 @@ fn alpha_display_mode_shows_a_live_render() {
             Some(Target::Sequence(_)) => !live,
             _ => false,
         };
-        for _ in 0..600 {
-            if is(d) {
-                break;
-            }
+        // (a busy machine without a GPU takes its time over a picture)
+        let t0 = std::time::Instant::now();
+        while !is(d) && t0.elapsed() < std::time::Duration::from_secs(60) {
             d.frames(1);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }

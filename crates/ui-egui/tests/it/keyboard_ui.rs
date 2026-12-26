@@ -472,21 +472,26 @@ fn ripple_delete_at_the_playhead_waits_for_open_dialogs() {
 #[test]
 fn ripple_delete_at_the_playhead_ignores_a_held_key_and_a_cut() {
     let mut d = ripple_under_playhead(true);
-    let before = d.app().session.project.clone();
-    let press = |d: &mut Driver, event: egui::Event| {
+    let send = |d: &mut Driver, event: egui::Event| {
         d.harness.input_mut().events.extend([egui::Event::ModifiersChanged(egui::Modifiers::SHIFT), event]);
         d.frames(1);
         d.harness.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
         d.frames(2);
     };
+    // (egui itself says which press is a repeat: one of a key that is still down)
     let delete =
-        |repeat| egui::Event::Key { key: egui::Key::Delete, physical_key: Some(egui::Key::Delete), pressed: true, repeat, modifiers: egui::Modifiers::SHIFT };
-    press(&mut d, delete(true));
-    assert_eq!(*d.app().session.project, *before, "a repeat");
-    press(&mut d, egui::Event::Cut);
-    assert_eq!(*d.app().session.project, *before, "a Cut");
-    press(&mut d, delete(false));
-    assert_ne!(*d.app().session.project, *before, "a fresh press");
+        |pressed| egui::Event::Key { key: egui::Key::Delete, physical_key: Some(egui::Key::Delete), pressed, repeat: false, modifiers: egui::Modifiers::SHIFT };
+    let whole = d.app().session.project.clone();
+    send(&mut d, delete(true));
+    let one_less = d.app().session.project.clone();
+    assert_ne!(*one_less, *whole, "a fresh press");
+    send(&mut d, delete(true));
+    assert_eq!(*d.app().session.project, *one_less, "a repeat");
+    send(&mut d, egui::Event::Cut);
+    assert_eq!(*d.app().session.project, *one_less, "a Cut");
+    send(&mut d, delete(false));
+    send(&mut d, delete(true));
+    assert_ne!(*d.app().session.project, *one_less, "pressed again, it takes the next clip");
 }
 
 #[test]
