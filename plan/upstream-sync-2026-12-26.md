@@ -21,13 +21,13 @@ out of view. Past 67 million points an `f32` cannot hold that step, so the loop 
 (24,000 points a second) that is any transition more than about 47 minutes away from the part on screen. A Freeform card placed very far away
 did the same to that view's grid. The lint itself (`clippy::while_float`) is not turned on: that needs a clippy run.
 
-## Left for the maintainer to choose
+## Chosen, to be built after the checks (AV618)
 
 **Scopes drawn on the GPU from the Program picture (#5390).** AutoCut counts its scopes on the GPU already (AV399), but
 from a second, small render of the frame that it reads back and draws again. Upstream samples the picture Program shows,
 so open scopes cost no second render while playing. It is worth having. It needs craft-libs' `craft-scopes` shader or
 our own reading a texture, a view of the compositor's texture kept in `GpuState`, and the traces checked by eye against
-today's, so it should wait until builds are allowed again.
+today's. The maintainer chose it on 26 December: it starts once the checks of this branch have passed, as AV618.
 
 ## Not taken
 
@@ -40,4 +40,4 @@ today's, so it should wait until builds are allowed again.
 - `b07ee0aca3`'s other parts: AutoCut's crates deny panics already, and its speech resampler is its own.
 - Everything else is in the interface framework, drawing, text, fonts and accounts of the other craft apps.
 
-Ids: AV614 is this record, AV615–AV617 the ports. Free: AV567, AV618 on.
+Ids: AV614 is this record, AV615–AV617 the ports. AV618 is kept for the scopes. Free: AV567, AV619 on.

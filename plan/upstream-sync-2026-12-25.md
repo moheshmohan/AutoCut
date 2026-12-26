@@ -105,6 +105,8 @@ Each is large, or changes a default, or needs a build to develop.
 On the maintainer's word, in this order. The branch is `freeze-fix`: the fixes AV572–AV579, AV536, AV537 and
 AV544–AV546 of 22 December, then this sync, then what a read through all of it found (AV547, AV554–AV557),
 `audio.enhanceFile` as a job (AV566), and the sync of 26 December (AV615–AV617).
+The computer is needed for other work, so they run at the lowest priority with few jobs, one at a time, and stop when
+memory runs short.
 
 1. Compile and `clippy -D warnings` the changed crates and their dependents (AV581–AV613, the five review fixes, AV566 and AV615–AV617 were never compiled).
 2. The new tests: about 175, none of which has run except those of AV572–AV574.
@@ -115,4 +117,4 @@ AV544–AV546 of 22 December, then this sync, then what a read through all of it
    with the scopes open (AV617).
 5. Speed: a second project that uses a transcribed file, with and without the media cache.
 
-Ids AV580–AV613 are used by this sync; AV580 is this record. The review fixes are AV547 and AV554–AV557; AV566 is the audio file job. Free: AV567, AV618 on.
+Ids AV580–AV613 are used by this sync; AV580 is this record. The review fixes are AV547 and AV554–AV557; AV566 is the audio file job. Free: AV567, AV619 on.
