@@ -96,6 +96,37 @@ impl Rgba {
     }
 }
 
+/// `image`, averaged down by a whole number when a side is over `max`, the most a texture may have:
+/// egui panics on a larger one. (A thumbnail of a very tall picture is far taller than its tile.)
+pub fn within_a_texture(image: egui::ColorImage, max: usize) -> egui::ColorImage {
+    let [w, h] = image.size;
+    let max = max.max(1);
+    let by = w.max(h).div_ceil(max);
+    if by <= 1 {
+        return image;
+    }
+    let (nw, nh) = (w.div_ceil(by), h.div_ceil(by));
+    let mut pixels = Vec::with_capacity(nw.saturating_mul(nh));
+    for y in 0..nh {
+        for x in 0..nw {
+            let (mut sum, mut n) = ([0u64; 4], 0u64);
+            for sy in (y * by..h).take(by) {
+                let row = sy * w + x * by;
+                for p in image.pixels.get(row..row + by.min(w - x * by)).unwrap_or_default() {
+                    for (s, v) in sum.iter_mut().zip(p.to_array()) {
+                        *s += u64::from(v);
+                    }
+                    n += 1;
+                }
+            }
+            // (the mean of bytes is a byte)
+            let [r, g, b, a] = sum.map(|s| ((s + n / 2) / n.max(1)) as u8);
+            pixels.push(egui::Color32::from_rgba_premultiplied(r, g, b, a));
+        }
+    }
+    egui::ColorImage::new([nw, nh], pixels)
+}
+
 /// A frame pixel (sRGB of the linear color premultiplied by alpha) as egui's color, which is the
 /// sRGB of the straight color multiplied by alpha.
 fn gamma_premultiplied([r, g, b, a]: [u8; 4]) -> egui::Color32 {
@@ -1363,6 +1394,32 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    /// A picture over the largest side of a texture is shown smaller: egui panics on such a texture
+    /// (upstream FilmCraft #7130).
+    #[test]
+    fn a_picture_longer_than_a_texture_may_be_is_shown_smaller() {
+        let ctx = egui::Context::default();
+        let max = ctx.input(|i| i.max_texture_side);
+        let mut app = crate::FilmcraftApp::new(filmcraft_engine::Session::default());
+        let key = |frame| FrameKey { target: Target::Item(ItemId(1)), frame, size: 1000, revision: 0, draft: false };
+        for (w, h, size) in [(max * 2 + 2, 6, (max * 2 + 2).div_ceil(3)), (4, max, 4), (6, max * 2, 3)] {
+            let img = super::Rgba { w, h, px: [9, 8, 7, 255].repeat(w * h) };
+            for frame in 0..2 {
+                for id in [
+                    app.texture_for(&ctx, "plain", key(frame), &img),
+                    app.texture_for_mapped(&ctx, "mapped", key(frame), &img, |i| super::Rgba { w: i.w, h: i.h, px: i.px.clone() }),
+                ] {
+                    let [tw, th] = ctx.tex_manager().read().meta(id).unwrap().size;
+                    assert_eq!((tw, th <= max), (size, true), "{w}x{h}: {tw}x{th}");
+                }
+            }
+            app.textures.clear();
+        }
+        // a line one pixel wide, as in a screenshot's text, is still there
+        let mut line = egui::ColorImage::filled([max * 2, 1], egui::Color32::BLACK);
+        line.pixels[101] = egui::Color32::WHITE;
+        assert_eq!(super::within_a_texture(line, max).pixels[50], egui::Color32::from_gray(128));
+    }
     #[test]
     fn a_request_replaces_only_its_own_views_older_frame() {
         let key = |frame, size| FrameKey { target: Target::Item(ItemId(1)), frame, size, revision: 0, draft: false };

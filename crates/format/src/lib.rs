@@ -336,7 +336,7 @@ pub fn decode(bytes: &[u8]) -> Result<Loaded, FormatError> {
     validate_loaded(env.loaded(found))
 }
 
-/// Refuse only values that would overflow or exhaust memory later (`Sequence::check_bounds`);
+/// Refuse only values that would overflow or exhaust memory later (`ProjectItem::check_bounds`);
 /// structural rules such as overlaps are left to the editor, so projects that open today still open.
 fn validate_loaded(mut loaded: Loaded) -> Result<Loaded, FormatError> {
     // Embedded LUT text is rendered on the hot path. Drop oversize entries at load time so a
@@ -358,11 +358,6 @@ fn validate_loaded(mut loaded: Loaded) -> Result<Loaded, FormatError> {
         let name = item.name.clone();
         match &mut item.kind {
             filmcraft_project::ItemKind::Media(m) => {
-                if let Some(video) = &m.info.video
-                    && (video.width, video.height) != (0, 0)
-                {
-                    filmcraft_project::validate_frame_size(video.width, video.height).map_err(|e| FormatError::Corrupt(format!("media `{name}`: {e}")))?;
-                }
                 if m.info.audio_streams.len() > max {
                     log::warn!("media `{name}`: {} audio streams, keeping the first {max}", m.info.audio_streams.len());
                     m.info.audio_streams.truncate(max);
@@ -395,15 +390,8 @@ fn validate_loaded(mut loaded: Loaded) -> Result<Loaded, FormatError> {
     for track in loaded.project.motion_tracks.values_mut() {
         std::sync::Arc::make_mut(track).sanitize();
     }
-    for item in loaded.project.sequences() {
-        if let filmcraft_project::ItemKind::Sequence(sequence) = &item.kind {
-            sequence.check_bounds().map_err(|e| FormatError::Corrupt(format!("sequence `{}`: {e}", item.name)))?;
-        }
-    }
     for item in loaded.project.items.values() {
-        if let filmcraft_project::ItemKind::Script(doc) = &item.kind {
-            doc.validate().map_err(|e| FormatError::Corrupt(format!("script `{}`: {e}", item.name)))?;
-        }
+        item.check_bounds().map_err(FormatError::Corrupt)?;
     }
     // A missing linked clip must not make an otherwise sound project impossible to open.
     let valid_take_sources: std::collections::HashSet<_> = loaded

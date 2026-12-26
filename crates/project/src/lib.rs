@@ -458,6 +458,22 @@ impl ItemKind {
 }
 
 impl ProjectItem {
+    /// Refuse an item a project file can't be opened with: only values that would overflow or
+    /// exhaust memory later. Media may have the size (0, 0), one that is not known.
+    pub fn check_bounds(&self) -> Result<(), String> {
+        let name = &self.name;
+        match &self.kind {
+            ItemKind::Media(media) => match &media.info.video {
+                Some(video) if (video.width, video.height) != (0, 0) => {
+                    validate_media_size(video.width, video.height).map_err(|e| format!("media `{name}`: {e}"))
+                }
+                _ => Ok(()),
+            },
+            ItemKind::Sequence(sequence) => sequence.check_bounds().map_err(|e| format!("sequence `{name}`: {e}")),
+            ItemKind::Script(doc) => doc.validate().map_err(|e| format!("script `{name}`: {e}")),
+            ItemKind::Subclip { .. } | ItemKind::Graphic { .. } | ItemKind::AdjustmentLayer { .. } => Ok(()),
+        }
+    }
     pub fn as_media(&self) -> Option<&MediaClip> {
         match &self.kind {
             ItemKind::Media(m) => Some(m),
@@ -1132,6 +1148,16 @@ pub const MAX_FRAME_PIXELS: u64 = 268_435_456;
 pub fn validate_frame_size(width: u32, height: u32) -> Result<(), String> {
     if width == 0 || height == 0 || width > MAX_FRAME_SIDE || height > MAX_FRAME_SIDE || u64::from(width) * u64::from(height) > MAX_FRAME_PIXELS {
         return Err(format!("frame size must be positive, at most {MAX_FRAME_SIDE} pixels per side and {MAX_FRAME_PIXELS} pixels total"));
+    }
+    Ok(())
+}
+
+/// Bound the size a media item gives for its file. Only the area counts, which bounds what is
+/// allocated for it: a file may be longer than a sequence frame (a screenshot of a web page, a
+/// panorama).
+pub fn validate_media_size(width: u32, height: u32) -> Result<(), String> {
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_FRAME_PIXELS {
+        return Err(format!("frame size must be positive and at most {MAX_FRAME_PIXELS} pixels total"));
     }
     Ok(())
 }
@@ -2556,6 +2582,12 @@ mod tests {
         }
         assert!(validate_frame_size(32768, 16384).is_err());
         assert!(validate_frame_size(65536, 1).is_err());
+        for (width, height) in [(1, 1), (40_000, 1000), (1000, 40_000), (268_435_456, 1)] {
+            assert!(validate_media_size(width, height).is_ok(), "{width}x{height}");
+        }
+        for (width, height) in [(0, 1), (1, 0), (32768, 16384), (u32::MAX, u32::MAX)] {
+            assert!(validate_media_size(width, height).is_err(), "{width}x{height}");
+        }
     }
 
     #[test]

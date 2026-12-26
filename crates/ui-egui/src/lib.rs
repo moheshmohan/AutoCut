@@ -1565,7 +1565,7 @@ impl FilmcraftApp {
     }
 
     fn upload_frame(&mut self, ctx: &egui::Context, name: &str, key: FrameKey, img: &frames::Rgba, alpha: bool) -> egui::TextureId {
-        let image = || img.color_image(alpha);
+        let image = || frames::within_a_texture(img.color_image(alpha), ctx.input(|i| i.max_texture_side));
         if let Some((k, tex)) = self.textures.get_mut(name) {
             if *k != key {
                 tex.set(image(), TextureOptions::LINEAR);
@@ -1588,16 +1588,18 @@ impl FilmcraftApp {
         img: &frames::Rgba,
         map: impl FnOnce(&frames::Rgba) -> frames::Rgba,
     ) -> egui::TextureId {
+        let image = || {
+            let m = map(img);
+            frames::within_a_texture(egui::ColorImage::from_rgba_unmultiplied([m.w, m.h], &m.px), ctx.input(|i| i.max_texture_side))
+        };
         if let Some((k, tex)) = self.textures.get_mut(name) {
             if *k != key {
-                let m = map(img);
-                tex.set(egui::ColorImage::from_rgba_unmultiplied([m.w, m.h], &m.px), TextureOptions::LINEAR);
+                tex.set(image(), TextureOptions::LINEAR);
                 *k = key;
             }
             return tex.id();
         }
-        let m = map(img);
-        let tex = ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([m.w, m.h], &m.px), TextureOptions::LINEAR);
+        let tex = ctx.load_texture(name, image(), TextureOptions::LINEAR);
         let id = tex.id();
         self.textures.insert(name.to_string(), (key, tex));
         id

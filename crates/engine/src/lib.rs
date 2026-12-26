@@ -2049,6 +2049,8 @@ mod linked_trim_tests;
 #[cfg(test)]
 mod locked_clip_edits_tests;
 #[cfg(test)]
+mod long_still_tests;
+#[cfg(test)]
 mod loudness_tests;
 #[cfg(test)]
 mod marker_find_tests;
