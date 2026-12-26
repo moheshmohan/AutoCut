@@ -602,6 +602,42 @@ fn consolidate_duplicates_preserves_distinct_start_timecodes() {
     assert_eq!(clip(&s, matching_clip).item, matching);
 }
 
+/// What the project keeps by an item's id (a transcript, the script of a narration, the layers of a source graphic) goes
+/// with the item, so the saved project holds no words of a clip it no longer has. Undo brings them back.
+#[test]
+fn a_removed_item_takes_its_transcript_its_script_and_its_layers_along() {
+    let mut s = demo();
+    let text = s.execute("graphics.newText", json!({"text": "Title"})).unwrap()["clip"].as_u64().unwrap();
+    let title = s.execute("graphics.upgradeToSourceGraphic", json!({"clip": text})).unwrap()["item"].as_u64().unwrap();
+    let unused = item_named(&s, "Bars and Tone");
+    let words = json!({"language": "en", "words": [{"text": "hello", "start": 0, "end": TICKS_PER_SECOND}]});
+    s.execute("transcript.set", json!({"item": unused.0, "transcript": words})).unwrap();
+    let script = filmcraft_project::Narration {
+        text: "Hello.".into(),
+        language: "en-US".into(),
+        voice: "voice".into(),
+        pitch: Default::default(),
+        pace: 1.0,
+        delivery: Default::default(),
+        take: 0,
+        numbers: Default::default(),
+        temperature: None,
+        emphasis: None,
+        speed: None,
+        expressiveness: None,
+        speech_duration: Tick(TICKS_PER_SECOND),
+    };
+    std::sync::Arc::make_mut(&mut s.project).narrations.insert(unused, script);
+    let kept = |s: &Session| (s.project.transcripts.len(), s.project.narrations.len(), s.project.source_graphics.len());
+    assert_eq!(kept(&s), (1, 1, 1), "setup");
+    for (remove, params, left) in [("edit.removeUnused", json!({}), (0, 0, 1)), ("project.delete", json!({"items": [unused.0, title]}), (0, 0, 0))] {
+        s.execute(remove, params).unwrap();
+        assert_eq!(kept(&s), left, "{remove}");
+        s.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(kept(&s), (1, 1, 1), "Undo of {remove}");
+    }
+}
+
 #[test]
 fn script_take_sources_survive_remove_unused_and_duplicate_consolidation() {
     let mut s = demo();
@@ -1894,4 +1930,46 @@ fn volumes_of_several_clips_are_one_step() {
     assert_eq!(level(&s, clips[0]), -6.0, "a refused call changes no clip");
     s.execute("edit.undo", json!({})).unwrap();
     assert_eq!((level(&s, clips[0]), level(&s, clips[1])), (before, -1.0));
+}
+
+/// What the project keeps by an item's id goes with a copy of the item: the layers of a source graphic, a transcript
+/// and the script of a narration.
+#[test]
+fn a_duplicate_has_the_layers_the_transcript_and_the_script_of_its_source() {
+    let duplicate = |s: &mut Session, id: ItemId| {
+        s.execute("project.select", json!({"items": [id.0]})).unwrap();
+        ItemId(s.execute("edit.duplicate", json!({})).unwrap()["items"][0].as_u64().unwrap())
+    };
+    let mut s = demo();
+    let text = s.execute("graphics.newText", json!({"text": "Title"})).unwrap()["clip"].as_u64().unwrap();
+    let title = ItemId(s.execute("graphics.upgradeToSourceGraphic", json!({"clip": text})).unwrap()["item"].as_u64().unwrap());
+    let copy = duplicate(&mut s, title);
+    assert!(crate::project_panel::listed(&s.project, s.project.item(copy).unwrap()), "the copy is in the Project panel");
+    assert_eq!(s.project.source_graphics[&copy], s.project.source_graphics[&title]);
+    let r = s.execute("timeline.place", json!({"item": copy.0, "track": "V1", "seconds": 700})).unwrap();
+    let placed = clip(&s, r["clips"][0].as_u64().unwrap());
+    assert_eq!(filmcraft_project::graphic::layer_indices(&placed.effects).len(), 1, "a clip of the copy has the text");
+
+    let ocean = item_named(&s, "Ocean_Sunset.mp4");
+    let words = json!({"language": "en", "words": [{"text": "hello", "start": 0, "end": TICKS_PER_SECOND}]});
+    s.execute("transcript.set", json!({"item": ocean.0, "transcript": words})).unwrap();
+    let script = filmcraft_project::Narration {
+        text: "Hello.".into(),
+        language: "en-US".into(),
+        voice: "voice".into(),
+        pitch: Default::default(),
+        pace: 1.0,
+        delivery: Default::default(),
+        take: 0,
+        numbers: Default::default(),
+        temperature: None,
+        emphasis: None,
+        speed: None,
+        expressiveness: None,
+        speech_duration: Tick(TICKS_PER_SECOND),
+    };
+    std::sync::Arc::make_mut(&mut s.project).narrations.insert(ocean, script.clone());
+    let copy = duplicate(&mut s, ocean);
+    assert_eq!(s.project.transcripts.get(&copy).map(|t| t.text()), Some("hello".to_string()));
+    assert_eq!(s.project.narrations.get(&copy), Some(&script));
 }

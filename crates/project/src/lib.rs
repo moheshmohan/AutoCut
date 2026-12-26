@@ -1789,7 +1789,8 @@ impl Project {
             }
         }
         self.search_bins.iter().for_each(|b| see(b.id.0));
-        // deleting an item leaves these entries behind: a new item taking that id would inherit them
+        // a project saved before `remove_item` took these entries along can have them without their item:
+        // a new item taking that id would inherit them
         self.transcripts.keys().chain(self.source_graphics.keys()).chain(self.narrations.keys()).for_each(|i| see(i.0));
         // AutoCut's analyses are kept by item the same way; motion tracks are ids of their own and
         // name the clip they follow
@@ -1866,14 +1867,26 @@ impl Project {
     }
 
     /// Copy item `id` whole into the bin that holds it: its content, name, label, metadata, split
-    /// marks and every other field. Only its id, its place in the creation order and the ids inside
-    /// it ([`ItemKind::reassign_ids`]) are its own: an id shared with the source would let a
-    /// selection or edit meant for one reach the other. None when the project has no item `id`.
+    /// marks and every other field, and what the project keeps by its id (its transcript, what was
+    /// found in its speech and scenes, the layers of a source graphic, the script of a narration).
+    /// Only its id, its place in the creation order and the ids inside it
+    /// ([`ItemKind::reassign_ids`]) are its own: an id shared with the source would let a selection or
+    /// edit meant for one reach the other. None when the project has no item `id`.
     pub fn duplicate_item(&mut self, id: ItemId) -> Option<&mut ProjectItem> {
+        fn copy_entry<T: Clone>(by_item: &mut BTreeMap<ItemId, T>, from: ItemId, to: ItemId) {
+            if let Some(entry) = by_item.get(&from).cloned() {
+                by_item.insert(to, entry);
+            }
+        }
         let mut copy = self.items.get(&id)?.clone();
         copy.kind.reassign_ids(&mut || self.alloc_id());
         let bin = self.root.parent_of(id);
         let copy_id = self.insert_new_item(bin, |id| ProjectItem { id, created: id.0, ..copy });
+        copy_entry(&mut self.transcripts, id, copy_id);
+        copy_entry(&mut self.speech, id, copy_id);
+        copy_entry(&mut self.scenes, id, copy_id);
+        copy_entry(&mut self.source_graphics, id, copy_id);
+        copy_entry(&mut self.narrations, id, copy_id);
         self.items.get_mut(&copy_id)
     }
 
@@ -1888,6 +1901,20 @@ impl Project {
             self.root.children.push(BinEntry::Item(id));
         }
         id
+    }
+
+    /// Take item `id` out of its bin and the project, with what the project keeps by its id: its
+    /// transcript, what was found in its speech and scenes, the layers of a source graphic and the
+    /// script of a narration.
+    pub fn remove_item(&mut self, id: ItemId) {
+        self.root.remove_item(id);
+        self.items.remove(&id);
+        self.transcripts.remove(&id);
+        self.speech.remove(&id);
+        self.scenes.remove(&id);
+        self.source_graphics.remove(&id);
+        self.narrations.remove(&id);
+        self.saved_media_paths.remove(&id);
     }
 
     pub fn add_bin(&mut self, name: &str, parent: Option<BinId>) -> BinId {

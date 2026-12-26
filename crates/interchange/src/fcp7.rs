@@ -935,8 +935,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
             self.b.p.items.values().filter_map(|i| i.as_sequence()).flat_map(|s| s.all_tracks().flat_map(|t| t.items.iter().map(|ti| ti.item))).collect();
         for id in placeholders.difference(&referenced) {
             if self.b.p.item(*id).and_then(|i| i.as_media()).is_some_and(|m| m.offline) {
-                self.b.p.items.remove(id);
-                self.b.p.root.remove_item(*id);
+                self.b.p.remove_item(*id);
             }
         }
         self.report.warn(format!("{used} clips left out at the nesting limit use their nested sequence, imported higher up in the document"));

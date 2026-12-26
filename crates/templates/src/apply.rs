@@ -1301,8 +1301,7 @@ pub fn swap_item(p: &mut Project, seq_id: ItemId, from: ItemId, to: ItemId) -> R
         _ => false,
     });
     if !used {
-        p.items.remove(&from);
-        p.root.remove_item(from);
+        p.remove_item(from);
     }
     Ok(n)
 }
