@@ -12,6 +12,7 @@ took the smaller upstream features that earlier syncs had left open.
   [upstream-sync-2026-12-25-craft-libs.tsv](upstream-sync-2026-12-25-craft-libs.tsv).
 
 **The next upstream review starts at `f34bf1353`; the next craft-libs review starts at `0c561ca9c9`.**
+(Done: [upstream-sync-2026-12-26.md](upstream-sync-2026-12-26.md) says where the one after starts.)
 
 ## Taken
 
@@ -102,13 +103,16 @@ Each is large, or changes a default, or needs a build to develop.
 ## Checks still to run
 
 On the maintainer's word, in this order. The branch is `freeze-fix`: the fixes AV572–AV579, AV536, AV537 and
-AV544–AV546 of 22 December, then this sync, then what a read through all of it found (AV547, AV554–AV557) and `audio.enhanceFile` as a job (AV566).
+AV544–AV546 of 22 December, then this sync, then what a read through all of it found (AV547, AV554–AV557),
+`audio.enhanceFile` as a job (AV566), and the sync of 26 December (AV615–AV617).
 
-1. Compile and `clippy -D warnings` the changed crates and their dependents (AV581–AV613, the five review fixes and AV566 were never compiled).
-2. The new tests: about 170, none of which has run except those of AV572–AV574.
+1. Compile and `clippy -D warnings` the changed crates and their dependents (AV581–AV613, the five review fixes, AV566 and AV615–AV617 were never compiled).
+2. The new tests: about 175, none of which has run except those of AV572–AV574.
 3. One full `cargo xtask ci`, which also covers wasm, layers and assets (new AVIF fixtures).
 4. In a separate copy of the app with the demo project: the eight tools that froze the window, Find Marker, the Text
-   panel's Search tab, Edit Metadata, the outline controls, the centering grids, and an export with Upscale.
+   panel's Search tab, Edit Metadata, the outline controls, the centering grids, and an export with Upscale. Also: in a
+   sequence with a transition after the first hour, zoom in fully at the start (AV615); switch sequences and projects
+   with the scopes open (AV617).
 5. Speed: a second project that uses a transcribed file, with and without the media cache.
 
-Ids AV580–AV613 are used by this sync; AV580 is this record. The review fixes are AV547 and AV554–AV557; AV566 is the audio file job. Free: AV567, AV614 on.
+Ids AV580–AV613 are used by this sync; AV580 is this record. The review fixes are AV547 and AV554–AV557; AV566 is the audio file job. Free: AV567, AV618 on.
