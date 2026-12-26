@@ -543,8 +543,8 @@ fn push_item(
     if out.exhausted {
         return;
     }
-    // frame time (`ft`) vs. effect time (`mt`): they differ inside a frame hold without Hold Filters
-    let ft = item.source_time_at(t);
+    // a nested sequence's frame time (`ft`, below) vs. effect time (`mt`): they differ inside a
+    // frame hold without Hold Filters
     let mt = item.effect_time_at(t);
     let (op, own) = crate::opacity_blend(item, mt);
     let bl = blend.unwrap_or(own);
@@ -557,6 +557,7 @@ fn push_item(
         && (nested.settings.width, nested.settings.height) == (seq.settings.width, seq.settings.height)
         && near_identity(&motion_matrix(seq, item, (nested.settings.width, nested.settings.height), Some(nested.settings.par), mt))
         && let Some(tr) = nested.angle_video_track_index(angle).and_then(|i| nested.video_tracks.get(i))
+        && let ft = crate::nested_time(item, t, nested)
         && !tr.transitions.iter().any(|x| x.range().contains(ft))
         && tr.item_at(ft).is_none_or(|i| crate::opacity_blend(i, i.effect_time_at(ft)).1 != Blend::Dissolve)
     {
@@ -578,6 +579,7 @@ fn push_item(
         && bl == Blend::Normal
         && extra_opacity * op >= 1.0 - 1e-6
         && near_identity(&motion_matrix(seq, item, (nested.settings.width, nested.settings.height), Some(nested.settings.par), mt))
+        && let ft = crate::nested_time(item, t, nested)
         && nest_is_plain(project, seq, nested, ft)
     {
         push_tracks(project, nested, ft, opts, sources, nest + 1, out);
