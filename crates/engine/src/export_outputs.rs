@@ -74,7 +74,8 @@ impl Writes {
         let resolved = q.map(|q| settings.resolve(q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.sample_rate));
         let stills = settings.is_image_sequence().then(|| {
             let range = filmcraft_export::export_range(project, seq, settings).ok();
-            let (f0, f1) = resolved.as_ref().zip(range).map_or((0, 1), |(r, range)| filmcraft_export::frame_span(r.rate, range));
+            let seq_rate = q.map(|q| q.settings.frame_rate).unwrap_or_default();
+            let (f0, f1) = resolved.as_ref().zip(range).map_or((0, 1), |(r, range)| filmcraft_export::frame_span(r.rate, seq_rate, range));
             u64::try_from(f1.saturating_sub(f0)).unwrap_or(1).max(1)
         });
         let sound_files =

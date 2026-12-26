@@ -2473,20 +2473,25 @@ pub fn validate_range(range: TimeRange) -> Result<()> {
     Ok(())
 }
 
-/// Output frames `[f0, f1)` of `range` at `rate` (frame `f` is at `rate.tick_of(f)`).
-pub fn frame_span(rate: FrameRate, range: TimeRange) -> (i64, i64) {
+/// Output frames `[f0, f1)` of `range` at `rate` (frame `f` is at `rate.tick_of(f)`), of a sequence
+/// at `seq_rate`. The first is the one `range` starts in. At another rate than the sequence's that
+/// frame can fall on a sequence frame before the range, the last one of the shot before an In point
+/// on a cut: the export then starts with the frame after it, if the range has one.
+pub fn frame_span(rate: FrameRate, seq_rate: FrameRate, range: TimeRange) -> (i64, i64) {
     let f0 = rate.frame_at(range.start);
     let f1 = rate.frame_at(range.end() - Tick(1)) + 1;
+    let early = seq_rate.frame_at(rate.tick_of(f0)) < seq_rate.frame_at(range.start);
+    let f0 = if early && f0 + 1 < f1 { f0 + 1 } else { f0 };
     (f0, f1.max(f0))
 }
 
-/// The part of the sequence the sound of a picture export covers (EXP-2): from the start of the
-/// frame `range` starts in, which the first exported frame shows ([`frame_span`]), to the end of
-/// the range. Sound from `range.start` itself would lead the picture by up to a frame when the
-/// range does not start on a frame of the output `rate`.
-pub(crate) fn sound_span(rate: FrameRate, range: TimeRange) -> TimeRange {
-    // (min then max: `clamp` would panic on a negative start, which `export_range` refuses anyway)
-    let start = rate.snap(range.start).min(range.start).max(Tick::ZERO);
+/// The part of the sequence the sound of a picture export covers (EXP-2): from the start of its
+/// first frame `f0` ([`frame_span`]) to the end of the range. Sound from `range.start` itself would
+/// be out of step with the picture by up to a frame when the range does not start on a frame of the
+/// output `rate`.
+pub(crate) fn sound_span(rate: FrameRate, f0: i64, range: TimeRange) -> TimeRange {
+    // (min then max: `clamp` would panic on a negative end, which `export_range` refuses anyway)
+    let start = rate.tick_of(f0).min(range.end()).max(Tick::ZERO);
     TimeRange::new(start, Tick(range.end().0.saturating_sub(start.0)))
 }
 
@@ -2705,7 +2710,7 @@ fn export_here(project: &Arc<Project>, seq: ItemId, settings: &ExportSettings, s
             let pipe = pipeline::Pipeline::new(project.clone(), seq, settings, false)?.with_working_output(exr && !settings.sdr);
             let chromaticities = raster::chromaticities(pipe.linear_gamut());
             let batch = pipe.render_batch_limit(batch);
-            let (f0, f1) = frame_span(pipe.rate, range);
+            let (f0, f1) = frame_span(pipe.rate, pipe.seq_rate, range);
             let count = (f1 - f0) as u64;
             let (w, h) = (pipe.w, pipe.h);
             if !settings.part_of_batch {

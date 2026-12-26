@@ -594,18 +594,21 @@ fn write_sidecar(s: &Session, project: &Project, seq: ItemId, settings: &ExportS
         .ok_or_else(|| bad(CMD, format!("caption sidecar `{kind}`: srt | vtt | scc | mcc | stl | ttml | dfxp | ass")))?;
     let range = filmcraft_export::export_range(project, seq, settings).map_err(|e| EngineError::Other(e.to_string()))?;
     let mut opts = filmcraft_captions::WriteOptions { drop_frame: q.settings.drop_frame, rate: Some(q.settings.frame_rate), ..Default::default() };
-    // cues count from the export's start; SCC / MCC time codes from the timecode of its first frame
+    let rate = settings.resolve(q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.sample_rate).rate;
+    let (f0, f1) = filmcraft_export::frame_span(rate, q.settings.frame_rate, range);
+    // Cues count from where the file starts: its first frame, with which the sound starts too (a
+    // sound-only export starts exactly at the range). SCC / MCC cues are time codes, which keep the
+    // sequence's: they count from the timecode of the range's first frame.
     let first = q.settings.frame_rate.frame_at(range.start).saturating_add(q.start_timecode);
     let mut start_timecode = filmcraft_captions::label_time(first, q.settings.frame_rate, q.settings.drop_frame);
-    let mut offset = range.start;
+    let timecoded = matches!(format, filmcraft_captions::Format::Scc | filmcraft_captions::Format::Mcc);
+    let mut offset = if timecoded || settings.format.is_audio_only() { range.start } else { rate.tick_of(f0) };
     if settings.caption_sidecar_every_frame {
         // one packet per frame the export writes, at the rate it writes them (MCC's 29.97 fps,
         // which the export must be too), from its first frame `f0`: the range may start inside a
         // frame, so count the frames written, not the range's length (upstream FilmCraft
         // d7e1c1605, f29b15245). The writer pads from the document's time zero, so the cues count
         // from that frame, which is labelled with its master time code.
-        let rate = settings.resolve(q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.sample_rate).rate;
-        let (f0, f1) = filmcraft_export::frame_span(rate, range);
         let span = rate.tick_of(f1.saturating_sub(f0));
         opts.every_frame_until = Some(crate::captions::every_frame_until(CMD, "captionSidecarEveryFrame", format, rate, span)?);
         offset = rate.tick_of(f0);
@@ -615,8 +618,9 @@ fn write_sidecar(s: &Session, project: &Project, seq: ItemId, settings: &ExportS
         start_timecode = filmcraft_captions::label_time(frames, mcc, opts.drop_frame);
     }
     let mut doc = track.map_or_else(filmcraft_captions::Document::default, |track| filmcraft_captions::document_from_track(track, offset));
-    let end = range.end() - offset;
+    let (first, end) = ((range.start - offset).max(Tick::ZERO), range.end() - offset);
     doc.cues.retain_mut(|cue| {
+        cue.start = cue.start.max(first);
         cue.end = cue.end.min(end);
         cue.start < cue.end
     });
@@ -1469,7 +1473,7 @@ fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
     let range = filmcraft_export::export_range(&project, seq, &settings).map_err(|e| EngineError::Other(e.to_string()))?;
     let (w, h, rate, sr) = (q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.sample_rate);
     let r = settings.resolve(w, h, rate, sr);
-    let (f0, f1) = filmcraft_export::frame_span(r.rate, range);
+    let (f0, f1) = filmcraft_export::frame_span(r.rate, rate, range);
     let summary = settings.summary(w, h, rate, sr, range.duration);
     Ok(json!({
         "preset": preset.map(|x| x.name),
