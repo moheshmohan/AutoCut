@@ -41,7 +41,12 @@ pub struct ScopeFrame {
     /// PQ code values of a working-space render (levels in cd/m²).
     pub pq: bool,
     pub space: ColorSpace,
+    source: Source,
 }
+
+/// The document (`Session::document_epoch`) and the sequence a scope shows. A result of another
+/// one is never shown: only an earlier frame of the same sequence stays until the new one is there.
+type Source = (u64, u64);
 
 fn hash_of(v: impl Hash) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -55,6 +60,7 @@ const HDR_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// A scope signal the worker made, and whether it holds PQ code values.
 struct SignalOut {
+    source: Source,
     signal: Arc<Signal>,
     pq: bool,
 }
@@ -69,7 +75,8 @@ pub fn worker_signal_pq(app: &FilmcraftApp, slot: &str) -> Option<bool> {
 /// The active sequence's frame `frame` for the scopes: the monitor picture (¼ resolution, from
 /// the frame workers at priority `prio`) or, for Rec. 2100 scopes of an HDR sequence, a small
 /// working-space render. Both are turned into a signal on the scope worker, never in the UI pass;
-/// until the new frame's signal is there the last one stays.
+/// until the new frame's signal is there the last one of the same sequence stays (upstream
+/// FilmCraft 2295b6e5d).
 pub fn frame_signal(app: &mut FilmcraftApp, ctx: &egui::Context, slot: &str, frame: i64, st: &ScopesState, prio: u32) -> Option<ScopeFrame> {
     let seq_id = app.session.state.active_sequence?;
     let q = app.session.active_sequence()?;
@@ -78,22 +85,16 @@ pub fn frame_signal(app: &mut FilmcraftApp, ctx: &egui::Context, slot: &str, fra
     let pq = hdr_seq && space == ColorSpace::Rec2100;
     let rate = q.settings.frame_rate;
     let rev = app.session.revision;
-    let id = egui::Id::new(("scope-signal", slot));
-    let mut cached: Option<(u64, Arc<Signal>, bool)> = ctx.data(|d| d.get_temp(id));
-    let key = hash_of((seq_id.0, frame, rev, pq));
+    let source: Source = (app.session.document_epoch(), seq_id.0);
+    let key = hash_of((source, frame, rev, pq));
     // the newest signal the worker finished for this slot (while playing, an earlier frame's)
     let wslot = format!("signal-{slot}");
-    if let Some((k, done)) = app.scope_worker.result(&wslot)
-        && cached.as_ref().is_none_or(|c| c.0 != k)
-        && let Some(out) = done.downcast_ref::<SignalOut>()
-    {
-        cached = Some((k, out.signal.clone(), out.pq));
-        ctx.data_mut(|d| d.insert_temp(id, (k, out.signal.clone(), out.pq)));
-    }
-    if let Some((k, s, p)) = &cached
-        && *k == key
-    {
-        return Some(ScopeFrame { signal: s.clone(), key, pq: *p, space });
+    let cached = app.scope_worker.result(&wslot).and_then(|(key, done)| {
+        let out = done.downcast_ref::<SignalOut>()?;
+        (out.source == source && out.pq == pq).then(|| ScopeFrame { signal: out.signal.clone(), key, pq, space, source })
+    });
+    if cached.as_ref().is_some_and(|c| c.key == key) {
+        return cached;
     }
     if pq {
         let at = egui::Id::new(("scope-signal-at", slot));
@@ -105,7 +106,7 @@ pub fn frame_signal(app: &mut FilmcraftApp, ctx: &egui::Context, slot: &str, fra
             app.scope_worker.submit(ctx, &wslot, key, move || {
                 let provider = pool.provider(project.clone(), services);
                 let signal = Arc::new(filmcraft_engine::scopes::scope_signal_of(&project, seq_id, &provider, t, 0.125, true));
-                Some(Arc::new(SignalOut { signal, pq: true }) as Done)
+                Some(Arc::new(SignalOut { source, signal, pq: true }) as Done)
             });
         }
     } else {
@@ -113,11 +114,13 @@ pub fn frame_signal(app: &mut FilmcraftApp, ctx: &egui::Context, slot: &str, fra
         let project = app.session.project.clone();
         app.frames.request(fkey, rate.tick_of(frame), 0.25, &project, prio);
         if let Some(img) = app.frames.get(&fkey) {
-            app.scope_worker
-                .submit(ctx, &wslot, key, move || Some(Arc::new(SignalOut { signal: Arc::new(Signal::from_rgba8(img.w, img.h, &img.px)), pq: false }) as Done));
+            app.scope_worker.submit(ctx, &wslot, key, move || {
+                let signal = Arc::new(Signal::from_rgba8(img.w, img.h, &img.px));
+                Some(Arc::new(SignalOut { source, signal, pq: false }) as Done)
+            });
         }
     }
-    cached.filter(|c| c.2 == pq).map(|(k, s, p)| ScopeFrame { signal: s, key: k, pq: p, space })
+    cached
 }
 
 /// The Lumetri Scopes panel.
@@ -352,12 +355,29 @@ fn plotted(st: &ScopesState, sf: &ScopeFrame) -> Arc<Signal> {
 /// A scope image the worker made: width, height, premultiplied RGBA.
 type ImageOut = (usize, usize, Vec<u8>);
 
+/// The [`ImageOut`] of a frame of `source`, as the worker keeps it.
+struct SourceImage {
+    source: Source,
+    image: ImageOut,
+}
+
+/// A texture on screen: its key, what it shows and the picture.
+type Shown = (u64, Source, TextureHandle);
+
 /// A texture computed from (frame, settings, scope), kept until either changes. `make` runs on the
-/// scope worker; until its image is there the slot's last texture stays (none at first).
-fn cached_texture(app: &FilmcraftApp, ctx: &egui::Context, slot: String, key: u64, make: impl FnOnce() -> ImageOut + Send + 'static) -> Option<TextureHandle> {
+/// scope worker; until its image is there the slot's last texture of the same sequence stays (none
+/// at first).
+fn cached_texture(
+    app: &FilmcraftApp,
+    ctx: &egui::Context,
+    slot: String,
+    source: Source,
+    key: u64,
+    make: impl FnOnce() -> ImageOut + Send + 'static,
+) -> Option<TextureHandle> {
     let id = egui::Id::new(("scope-tex", slot.clone()));
-    let mut cached: Option<(u64, TextureHandle)> = ctx.data(|d| d.get_temp::<(u64, TextureHandle)>(id));
-    if let Some((k, tex)) = &cached
+    let mut cached: Option<Shown> = ctx.data(|d| d.get_temp::<Shown>(id)).filter(|c| c.1 == source);
+    if let Some((k, _, tex)) = &cached
         && *k == key
     {
         return Some(tex.clone());
@@ -365,20 +385,21 @@ fn cached_texture(app: &FilmcraftApp, ctx: &egui::Context, slot: String, key: u6
     let wslot = format!("texture-{slot}");
     if let Some((k, done)) = app.scope_worker.result(&wslot)
         && cached.as_ref().is_none_or(|c| c.0 != k)
-        && let Some((w, h, px)) = done.downcast_ref::<ImageOut>()
+        && let Some(SourceImage { source: of, image: (w, h, px) }) = done.downcast_ref::<SourceImage>()
+        && *of == source
         && *w > 0
         && *h > 0
         && px.len() == w.saturating_mul(*h).saturating_mul(4)
     {
         let tex = ctx.load_texture(slot, egui::ColorImage::from_rgba_premultiplied([*w, *h], px), TextureOptions::LINEAR);
-        ctx.data_mut(|d| d.insert_temp(id, (k, tex.clone())));
+        ctx.data_mut(|d| d.insert_temp(id, (k, source, tex.clone())));
         if k == key {
             return Some(tex);
         }
-        cached = Some((k, tex));
+        cached = Some((k, source, tex));
     }
-    app.scope_worker.submit(ctx, &wslot, key, move || Some(Arc::new(make()) as Done));
-    cached.map(|c| c.1)
+    app.scope_worker.submit(ctx, &wslot, key, move || Some(Arc::new(SourceImage { source, image: make() }) as Done));
+    cached.map(|c| c.2)
 }
 
 fn settings_key(st: &ScopesState) -> u64 {
@@ -417,7 +438,7 @@ fn draw_one(app: &mut FilmcraftApp, ui: &mut egui::Ui, cell: Rect, k: ScopeKind,
                 return;
             }
             let (st2, sf2) = (st.clone(), sf.clone());
-            let tex = cached_texture(app, &ctx, slot, key, move || {
+            let tex = cached_texture(app, &ctx, slot, sf.source, key, move || {
                 let sig = plotted(&st2, &sf2);
                 if k == ScopeKind::Waveform {
                     let w = sc::waveform(&sig, st2.waveform_type, &p);
@@ -457,7 +478,7 @@ fn draw_one(app: &mut FilmcraftApp, ui: &mut egui::Ui, cell: Rect, k: ScopeKind,
                 return;
             }
             let (st2, sf2) = (st.clone(), sf.clone());
-            let tex = cached_texture(app, &ctx, slot, key, move || histogram_image(&sc::histogram(&plotted(&st2, &sf2), &p), gain));
+            let tex = cached_texture(app, &ctx, slot, sf.source, key, move || histogram_image(&sc::histogram(&plotted(&st2, &sf2), &p), gain));
             level_graticule(ui, plot, st, sf, (0.0, 1.0));
             if let Some(tex) = tex {
                 ui.painter().image(tex.id(), plot, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -472,7 +493,7 @@ fn draw_one(app: &mut FilmcraftApp, ui: &mut egui::Ui, cell: Rect, k: ScopeKind,
             let sq = Rect::from_center_size(cell.center(), vec2(side, side));
             let hls = k == ScopeKind::VectorscopeHls;
             let signal = sf.signal.clone();
-            let tex = cached_texture(app, &ctx, slot, key, move || {
+            let tex = cached_texture(app, &ctx, slot, sf.source, key, move || {
                 let v = if hls { sc::vectorscope_hls(&signal, &p) } else { sc::vectorscope_yuv(&signal, &p) };
                 sc::paint::vectorscope(&v, WHITE, gain, true)
             });
@@ -596,5 +617,34 @@ fn vector_graticule(ui: &egui::Ui, sq: Rect, space: ColorSpace, targets: Targets
                 painter.text(p + off, Align2::CENTER_CENTER, tg.name, Tokens::ui(10.0), col);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// While a project's first picture is made, the scopes show nothing rather than the last one of
+    /// the project before it. Within a sequence the last frame stays until the next is there.
+    #[test]
+    fn scopes_never_show_another_projects_picture() {
+        let mut s = filmcraft_engine::Session::default();
+        s.execute("file.openDemoProject", serde_json::json!({})).unwrap();
+        let mut app = FilmcraftApp::new(s);
+        let ctx = egui::Context::default();
+        let st = ScopesState::default();
+        let t0 = std::time::Instant::now();
+        let first = loop {
+            if let Some(f) = frame_signal(&mut app, &ctx, "program", 5, &st, 2) {
+                break f;
+            }
+            assert!(t0.elapsed().as_secs() < 120, "the scope worker made nothing");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let kept = frame_signal(&mut app, &ctx, "program", 40, &st, 2).expect("the last frame stays");
+        assert!(Arc::ptr_eq(&kept.signal, &first.signal));
+        // the same sequence id and frame, in another document
+        app.session.execute("file.openDemoProject", serde_json::json!({})).unwrap();
+        assert!(frame_signal(&mut app, &ctx, "program", 40, &st, 2).is_none());
     }
 }
