@@ -50,6 +50,8 @@ filmcraft-ac3 = { workspace = true, features = ["synth"] }
 filmcraft-testkit = { workspace = true }
 # frames that borrow from the one before, for the audio pre-roll tests
 filmcraft-mp3enc = { workspace = true }
+# H.264 with B-frames, for the picture order tests
+filmcraft-h264enc = { workspace = true }
 # synthetic DNG frames for the CinemaDNG-in-MXF tests
 filmcraft-dng = { workspace = true, features = ["writer"] }
 serde_json = { workspace = true }

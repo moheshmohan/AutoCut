@@ -98,27 +98,30 @@ struct Mp4Audio {
 struct HeldVideo {
     /// How many, in decode order: the track ends after them.
     count: usize,
-    /// When the file lost samples: the ones it holds in presentation order, which the frame
-    /// lookup goes by instead of the track's own order (that one lists the lost samples too).
-    cut_order: Option<Vec<usize>>,
+    /// When the file lost samples, or its pictures were put in order
+    /// ([`crate::picture_order::order_pictures`]): the ones it holds in presentation order, which the
+    /// frame lookup goes by instead of the track's own order (that one lists the lost samples too,
+    /// and has the times the file gave).
+    order: Option<Vec<usize>>,
 }
 
 impl HeldVideo {
-    /// The first `count` samples of `t`, in presentation order when the track lost samples.
-    fn of(t: &filmcraft_isobmff::Track, count: usize) -> Self {
-        let cut_order = (count < t.samples.len()).then(|| {
+    /// The first `count` samples of `t`, in presentation order when the track lost samples or its
+    /// pictures were `reordered`.
+    fn of(t: &filmcraft_isobmff::Track, count: usize, reordered: bool) -> Self {
+        let order = (reordered || count < t.samples.len()).then(|| {
             let mut order: Vec<usize> = (0..count).collect();
             order.sort_by_key(|&k| (t.samples.get(k).map_or(i64::MAX, |s| s.pts), k));
             order
         });
-        Self { count, cut_order }
+        Self { count, order }
     }
 }
 
 pub struct Mp4Source {
     info: MediaInfo,
     bytes: crate::Src,
-    file: Mp4File,
+    pub(crate) file: Mp4File,
     vtrack: Option<usize>,
     video: GopCache,
     /// The video samples the file holds: a track cut short ends at the cut.
@@ -378,6 +381,11 @@ impl Mp4Source {
         if vtrack.is_none() && atracks.is_empty() {
             return Err(CodecError::Unsupported("no playable tracks".into()));
         }
+        // (a camera's second lens comes from the camera, which writes the offsets)
+        let reordered = match vtrack.and_then(|i| Some((file.tracks.get_mut(i)?, *held.get(i)?))) {
+            Some((t, n)) => crate::picture_order::order_pictures(t, n, &bytes, crate::picture_order::ORDER_SPAN)?,
+            None => false,
+        };
         let mut color = ColorInfo::REC709;
         let mut explicit_color = None;
         // display rotation from the track matrix (portrait phone video is stored landscape)
@@ -569,10 +577,10 @@ impl Mp4Source {
         {
             info.duration = info.duration.min(end);
         }
-        let lens2 = lens2.map(|(j, t, n)| (j, GopCache::new(explicit_color).with_rotation(rotation).with_crop(aperture), HeldVideo::of(t, n)));
+        let lens2 = lens2.map(|(j, t, n)| (j, GopCache::new(explicit_color).with_rotation(rotation).with_crop(aperture), HeldVideo::of(t, n, false)));
         let video_held = match vtrack.and_then(|i| file.tracks.get(i)) {
-            Some(t) => HeldVideo::of(t, video_held),
-            None => HeldVideo { count: 0, cut_order: None },
+            Some(t) => HeldVideo::of(t, video_held, reordered),
+            None => HeldVideo { count: 0, order: None },
         };
         let reel = timecode_reel(&file);
         let horizon = (insta.is_some() && spherical.as_ref().is_some_and(|s| !s.is_equirect())).then(std::sync::OnceLock::new);
@@ -690,7 +698,7 @@ impl VideoSamples for Mp4Video<'_> {
     }
     fn sample_at(&self, t: i64) -> Option<usize> {
         let track = &self.src.file.tracks[self.track];
-        let Some(order) = &self.held.cut_order else { return track.sample_at_presentation_time(t) };
+        let Some(order) = &self.held.order else { return track.sample_at_presentation_time(t) };
         // as the track's own lookup, over the samples the file holds: the last presented at or
         // before `t`, else the first
         let pts = t.saturating_sub(track.edit_offset);

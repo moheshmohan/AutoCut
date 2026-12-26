@@ -39,6 +39,7 @@ pub mod mp4;
 pub mod mpeg;
 pub mod mxf;
 pub mod ogg;
+mod picture_order;
 mod stream_color;
 pub use stream_color::MAX_SAMPLE_BYTES;
 pub mod video;
@@ -244,6 +245,8 @@ mod audio_preroll_tests;
 mod audio_timing_tests;
 #[cfg(test)]
 mod avi_tests;
+#[cfg(test)]
+mod picture_order_tests;
 #[cfg(test)]
 mod rounded_pts_tests;
 #[cfg(test)]
