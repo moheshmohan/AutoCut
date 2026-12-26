@@ -678,13 +678,16 @@ fn transcript(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
 
     // ---- toolbar: search, extract / lift selection, remove fillers / pauses, captions
     let bar = Rect::from_min_size(rect.min + vec2(10.0, 2.0), vec2(rect.width() - 20.0, 26.0));
-    // the search gives way to the five buttons in a narrow panel
-    let sw = 170.0f32.min(bar.width() * 0.4).min((bar.width() - 10.0 - 5.0 * 28.0).max(48.0));
+    // the search gives way to the five buttons in a narrow panel; in one too narrow for both, the
+    // buttons take the rows below it
+    let beside = bar.width() - 10.0 - 5.0 * 28.0;
+    let wraps = beside < 48.0;
+    let sw = if wraps { bar.width().max(0.0) } else { 170.0f32.min(bar.width() * 0.4).min(beside) };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(bar.min, vec2(sw, 24.0))));
     let sresp = crate::widgets::search_field(&mut child, &mut app.ui.transcript_search, tl!("Search"), sw, &t);
     app.auto.add("text.transcript.search", sresp.rect, "Search transcript");
     let highlights = app.transcript_cache.highlights(&app.ui.transcript_search);
-    let mut x = bar.min.x + sw + 10.0;
+    let (mut x, mut y) = if wraps { (bar.min.x, bar.min.y + 28.0) } else { (bar.min.x + sw + 10.0, bar.min.y) };
     let range = sel.map(|(a, b)| json!({"from": a.min(b), "to": a.max(b)}));
     let tools: [(Icon, &str, &str, bool, &str, Value); 5] = [
         (Icon::Razor, "text.transcript.extract", tl!("Extract selected text"), sel.is_some(), "transcript.extract", range.clone().unwrap_or_default()),
@@ -694,10 +697,10 @@ fn transcript(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         (Icon::Captions, "text.transcript.createCaptions", tl!("Create captions"), true, "transcript.createCaptions", json!({})),
     ];
     for (icon, id, label, enabled, cmd, params) in tools {
-        let r = Rect::from_min_size(pos2(x, bar.min.y), vec2(24.0, 24.0));
-        if r.max.x > rect.max.x {
-            break;
+        if x + 24.0 > bar.max.x && x > bar.min.x {
+            (x, y) = (bar.min.x, y + 28.0);
         }
+        let r = Rect::from_min_size(pos2(x, y), vec2(24.0, 24.0));
         if tool_button(app, ui, r, icon, id, label, enabled) {
             if cmd.ends_with("extract") || cmd.ends_with("lift") {
                 app.ui.transcript_sel = None;
@@ -708,7 +711,7 @@ fn transcript(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     }
 
     // ---- paragraphs of words
-    let list = Rect::from_min_max(pos2(rect.min.x + 6.0, bar.max.y + 8.0), pos2(rect.max.x - 6.0, rect.max.y - 4.0));
+    let list = Rect::from_min_max(pos2(rect.min.x + 6.0, y + bar.height() + 8.0), pos2(rect.max.x - 6.0, rect.max.y - 4.0));
     ui.painter().rect_filled(list, 3.0, t.app_bg);
     let ph = app.session.playhead();
     let current = content.word_at(ph);
