@@ -180,11 +180,13 @@ pub(crate) enum Layer {
 }
 
 impl Layer {
-    /// Whether every pixel of the output is opaque in this layer.
-    fn is_opaque(&self) -> bool {
+    /// Whether every pixel of a `w`×`h` output is opaque in this layer.
+    fn is_opaque(&self, w: usize, h: usize) -> bool {
         match self {
             Layer::Full { image, opaque, .. } => *opaque || image::is_opaque(&image.px, 1.0),
-            Layer::Region { .. } => false,
+            // a still is stored with an alpha value for every pixel, so it comes as the region where
+            // it is not transparent: all of the output for a photo that fills it
+            Layer::Region { image, x, y, .. } => (*x, *y, image.w, image.h) == (0, 0, w, h) && image::is_opaque(&image.px, 1.0),
         }
     }
 
@@ -249,7 +251,7 @@ pub(crate) fn render_seq_tracks(project: &Project, seq: &Sequence, t: Tick, opts
     let covering = if only.is_some() || filmcraft_media::cancel::cancelled() { None } else { covering_clip(project, seq, t, opts) };
     let mut top = covering.map(|(ti, item)| (ti, draw(item)));
     let first = match &top {
-        Some((ti, Some(layer))) if layer.is_opaque() => *ti,
+        Some((ti, Some(layer))) if layer.is_opaque(w, h) => *ti,
         _ => 0,
     };
     for (ti, track) in seq.video_tracks.iter().enumerate().skip(first) {
