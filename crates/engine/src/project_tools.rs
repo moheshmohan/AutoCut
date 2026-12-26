@@ -699,7 +699,9 @@ fn save_as_template(s: &mut Session, p: &Value) -> Result<Value> {
     proj.name = name.clone();
     proj.root.name = name.clone();
     let stored = crate::doc_path::project_for_document(&proj, Some(&path), |p| s.media.follow(p));
-    s.services.write_file(&path, &filmcraft_format::encode(&stored, false)).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    let bytes = filmcraft_format::encode(&stored, false);
+    filmcraft_format::check_project_size(bytes.len()).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    s.services.write_file(&path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     Ok(json!({"path": path, "name": name}))
 }
 
@@ -877,7 +879,9 @@ fn export_selection(s: &mut Session, p: &Value) -> Result<Value> {
     sub.name = name.clone();
     sub.root.name = name;
     let stored = crate::doc_path::project_for_document(&sub, Some(&path), |p| s.media.follow(p));
-    s.services.write_file(&path, &filmcraft_format::encode(&stored, false)).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    let bytes = filmcraft_format::encode(&stored, false);
+    filmcraft_format::check_project_size(bytes.len()).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    s.services.write_file(&path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     Ok(json!({"path": path, "items": keep.iter().map(|i| i.0).collect::<Vec<_>>()}))
 }
 

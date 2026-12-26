@@ -77,6 +77,7 @@ fn snapshot(s: &mut Session) -> std::result::Result<Option<String>, String> {
     // stored paths are relative to the file holding them, as in the worker's own versions (#3067)
     let dst = dir.join(filmcraft_format::autosave::auto_save_name(&name, now, offset));
     let bytes = filmcraft_format::encode(&crate::doc_path::project_for_document(&s.project, dst.to_str(), |p| s.media.follow(p)), false);
+    filmcraft_format::check_project_size(bytes.len()).map_err(|e| format!("a copy of the unsaved changes could not be written: {e}"))?;
     let max = usize::try_from(s.prefs.auto_save.max_versions).unwrap_or(usize::MAX).max(1);
     // With a short version limit the worker's rotation can still remove a version just written:
     // look, and write it again a few times before giving up.

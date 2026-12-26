@@ -1336,6 +1336,11 @@ impl Worker {
         let _ = self.events.send(WorkerEvent::Error(e));
     }
 
+    /// The bytes of a project file, or why they are not written (too large to be opened again).
+    fn storable(bytes: &[u8]) -> io::Result<()> {
+        filmcraft_format::check_project_size(bytes.len()).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    }
+
     fn write_journal(&mut self) {
         let Some(s) = &self.latest else { return };
         let t0 = Instant::now();
@@ -1354,7 +1359,8 @@ impl Worker {
         meta.based_on = s.based_on.clone();
         meta.bytes = bytes.len();
         // Snapshot first, then the meta that makes it a candidate.
-        let r = filmcraft_format::atomic_write(&self.session_dir.join(SNAPSHOT), &bytes)
+        let r = Self::storable(&bytes)
+            .and_then(|()| filmcraft_format::atomic_write(&self.session_dir.join(SNAPSHOT), &bytes))
             .and_then(|_| filmcraft_format::atomic_write(&self.session_dir.join(META), &serde_json::to_vec_pretty(&meta).unwrap_or_default()));
         let write_ms = t1.elapsed().as_secs_f64() * 1000.0;
         match r {
@@ -1405,7 +1411,7 @@ impl Worker {
             }
             return;
         }
-        match filmcraft_format::atomic_write(Path::new(path), &bytes) {
+        match Self::storable(&bytes).and_then(|()| filmcraft_format::atomic_write(Path::new(path), &bytes)) {
             Ok(()) => {
                 self.changed_told = false;
                 // later journals of this state build on the file just written
@@ -1448,7 +1454,8 @@ impl Worker {
         let bytes = filmcraft_format::encode(&stored, false);
         let serialize_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = Instant::now();
-        let r = names::write_auto_save(&dir, &name, unix, (self.local_offset)(unix), &bytes, self.prefs.max_versions as usize);
+        let r = Self::storable(&bytes)
+            .and_then(|()| names::write_auto_save(&dir, &name, unix, (self.local_offset)(unix), &bytes, self.prefs.max_versions as usize));
         let write_ms = t1.elapsed().as_secs_f64() * 1000.0;
         match r {
             Ok(path) => {

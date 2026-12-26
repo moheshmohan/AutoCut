@@ -298,6 +298,19 @@ fn probe_version(p: &Probe) -> Result<u32, FormatError> {
     Err(FormatError::NotAProject("no `schema_version` and not a legacy project".into()))
 }
 
+/// Refuse to write `len` bytes when they are over `limit`: such a file would save, then fail to open.
+pub fn check_size_within(len: usize, limit: u64) -> Result<(), String> {
+    if len as u64 > limit {
+        return Err(format!("the project is {len} bytes, over the {limit} byte limit for a project file, so it could not be opened again"));
+    }
+    Ok(())
+}
+
+/// [`check_size_within`] for [`MAX_PROJECT_BYTES`], the limit [`decode`] enforces.
+pub fn check_project_size(len: usize) -> Result<(), String> {
+    check_size_within(len, MAX_PROJECT_BYTES)
+}
+
 /// Read a project file (any supported schema).
 pub fn decode(bytes: &[u8]) -> Result<Loaded, FormatError> {
     if bytes.len() as u64 > MAX_PROJECT_BYTES {
@@ -579,6 +592,17 @@ fn v20_to_v21(doc: Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Upstream FilmCraft #6783: a project over the read limit saved, and then never opened again.
+    #[test]
+    fn size_check_refuses_only_over_the_limit() {
+        assert!(check_size_within(10, 10).is_ok());
+        let e = check_size_within(11, 10).unwrap_err();
+        assert!(e.contains("11 bytes") && e.contains("10 byte limit"), "{e}");
+        assert!(check_project_size(0).is_ok());
+        let limit = usize::try_from(MAX_PROJECT_BYTES).unwrap();
+        assert!(check_project_size(limit).is_ok() && check_project_size(limit + 1).is_err(), "the limit `decode` has");
+    }
 
     #[test]
     fn schema_version_matches_table() {

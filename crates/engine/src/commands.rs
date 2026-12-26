@@ -5741,6 +5741,8 @@ fn write_project(s: &mut Session, path: &str, adopt: bool, overwrite: bool) -> R
     let written = filmcraft_format::schema_for(&stored);
     let mut backup = None;
     let saved = (|| -> Result<()> {
+        // a file over the read limit would save, then never open: keep the old file instead
+        filmcraft_format::check_project_size(bytes.len()).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
         if adopt && s.path.as_deref() == Some(path) && s.loaded_schema < written {
             let b = schema_backup_path(path, s.loaded_schema);
             if s.services.read_file(&b).is_err()
