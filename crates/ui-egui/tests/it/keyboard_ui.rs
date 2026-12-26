@@ -474,10 +474,9 @@ fn ripple_delete_at_the_playhead_ignores_a_held_key_and_a_cut() {
     let mut d = ripple_under_playhead(true);
     let before = d.app().session.project.clone();
     let press = |d: &mut Driver, event: egui::Event| {
-        d.harness.input_mut().modifiers = egui::Modifiers::SHIFT;
-        d.harness.input_mut().events.push(event);
+        d.harness.input_mut().events.extend([egui::Event::ModifiersChanged(egui::Modifiers::SHIFT), event]);
         d.frames(1);
-        d.harness.input_mut().modifiers = egui::Modifiers::NONE;
+        d.harness.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
         d.frames(2);
     };
     let delete =

@@ -373,7 +373,7 @@ pub fn probe_source(path: &str, bytes: u64, src: &dyn filmcraft_media::MediaSour
     let video = info.video.as_ref().map(|v| {
         let fps = v.frame_rate.as_f64();
         // the file's rate when the track's is unknown
-        let file_kbps = (seconds > 0.0).then(|| (bytes as f64 * 8.0 / seconds / 1000.0) as u64);
+        let file_kbps = (seconds > 0.0).then_some((bytes as f64 * 8.0 / seconds / 1000.0) as u64);
         VideoFacts {
             codec: v.codec.clone(),
             width: v.width,

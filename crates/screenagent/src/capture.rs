@@ -5,6 +5,7 @@
 //! framework linkage, and a clean `Result` when the privacy prompt hasn't been granted.
 //! macOS only for now; other platforms get [`ScreenError::Unsupported`].
 
+#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ScreenError;
@@ -101,6 +102,7 @@ impl Capture {
     }
 }
 
+#[cfg(target_os = "macos")]
 static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// AppleScript quoting: escape backslashes and quotes; refuse control characters (they
@@ -184,8 +186,8 @@ pub fn capture_window(shell: &dyn Shell, app: &str) -> Result<Capture, ScreenErr
 pub fn capture_window_max(shell: &dyn Shell, app: &str, max_side: u32) -> Result<Capture, ScreenError> {
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (shell, app);
-        return Err(ScreenError::Unsupported(std::env::consts::OS.into()));
+        let _ = (shell, app, max_side);
+        Err(ScreenError::Unsupported(std::env::consts::OS.into()))
     }
     #[cfg(target_os = "macos")]
     {
@@ -219,6 +221,7 @@ pub(crate) fn decode_and_scale(png: Vec<u8>, rect: WindowRect) -> Result<Capture
 }
 
 /// [`decode_and_scale`] to at most `max_side` (clamped to 64–8192).
+#[cfg(any(test, target_os = "macos"))]
 pub(crate) fn decode_scaled(png: Vec<u8>, rect: WindowRect, max_side: u32) -> Result<Capture, ScreenError> {
     let max_side = max_side.clamp(64, 8192);
     let img = image::load_from_memory(&png).map_err(|e| ScreenError::Capture("the target".into(), format!("the screenshot is not a decodable image: {e}")))?;

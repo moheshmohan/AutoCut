@@ -107,7 +107,7 @@ fn chars(s: &str, n: usize) -> String {
 pub fn aspect_ratio(aspect: &str) -> Option<f64> {
     let (w, h) = aspect.split_once(':')?;
     let (w, h) = (w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?);
-    (w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).then(|| w / h).filter(|r| (0.1..=10.0).contains(r))
+    (w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).then_some(w / h).filter(|r| (0.1..=10.0).contains(r))
 }
 
 // ---------------------------------------------------------------------------------------------

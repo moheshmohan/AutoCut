@@ -462,11 +462,8 @@ mod tests {
     /// bf16-stored weights (the GPU's) are widened: f32 arithmetic, f32 output, on every device.
     #[test]
     fn bf16_weights_compute_in_f32() {
-        let mut devs = vec![Device::Cpu];
-        #[cfg(target_os = "macos")]
-        if let Ok(d) = Device::new_metal(0) {
-            devs.push(d);
-        }
+        let gpu = if cfg!(target_os = "macos") { Device::new_metal(0).ok() } else { None };
+        let devs: Vec<Device> = std::iter::once(Device::Cpu).chain(gpu).collect();
         for dev in devs {
             // 1 + 2⁻⁷ is exact in bf16; the input's low bits must survive (no bf16 activations)
             let w = Tensor::from_vec(vec![1.0078125f32, 0.25], (1, 2), &dev).unwrap().to_dtype(DType::BF16).unwrap();

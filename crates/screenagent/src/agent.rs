@@ -1952,10 +1952,7 @@ fn pick_items<A: Act, G: Ground>(
 
 fn spend(summary: &mut Summary, plan: &Plan) -> Result<bool, ScreenError> {
     summary.actions += 1;
-    if summary.actions > plan.max_actions {
-        return Ok(true);
-    }
-    Ok(false)
+    Ok(summary.actions > plan.max_actions)
 }
 
 fn budget(summary: &Summary) -> ScreenError {

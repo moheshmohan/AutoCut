@@ -470,7 +470,7 @@ fn analyse(
     cuts.extend(jumps);
     cuts.sort_by_key(|c| c.0);
     cuts.dedup_by_key(|c| c.0);
-    let motion_mean = (motion_n > 0).then(|| motion_sum / motion_n as f64);
+    let motion_mean = (motion_n > 0).then_some(motion_sum / motion_n as f64);
     // ---- the sound, for the analysed windows only
     let span = to.0.saturating_sub(from.0).max(1);
     let bucket = (span / MAX_BUCKETS as i64).max(TICKS_PER_SECOND);
@@ -703,7 +703,7 @@ fn blur_of(a: &Analysis, shots: &[Shot], motion: &[Option<f64>]) -> (Option<f64>
         weight += w;
         n += 1;
     }
-    ((weight > 0.0).then(|| sum / weight), n)
+    ((weight > 0.0).then_some(sum / weight), n)
 }
 
 /// The values of `buckets` (each `bucket` long from the start of a `span`) at [`CURVE_POINTS`]
@@ -893,7 +893,7 @@ fn report(a: &Analysis, summary: bool) -> Value {
     let mut settled_sorted = settled.clone();
     settled_sorted.sort_by(f64::total_cmp);
     let settle_p75 = quantile(&settled_sorted, 0.75);
-    let cut_on_move = (moves > 0).then(|| on_move as f64 / moves as f64);
+    let cut_on_move = (moves > 0).then_some(on_move as f64 / moves as f64);
     let (blur, blur_shots) = blur_of(a, &shots, &motion);
     // ---- the palette and the look
     let mut bins: Vec<&(u64, [u64; 3])> = a.palette.iter().filter(|b| b.0 > 0).collect();

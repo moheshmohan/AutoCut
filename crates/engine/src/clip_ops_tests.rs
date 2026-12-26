@@ -1902,7 +1902,9 @@ fn volumes_of_several_clips_are_one_step() {
     s.execute("file.openDemoProject", json!({})).unwrap();
     let clips: Vec<u64> = s.active_sequence().unwrap().audio_tracks.iter().flat_map(|t| &t.items).map(|i| i.id.0).take(2).collect();
     s.execute("effects.setParam", json!({"clip": clips[1], "effect": "volume", "param": "level", "value": -1.0, "keyframe": true})).unwrap();
-    let param = |s: &Session, c: u64| s.active_sequence().unwrap().find_item(ClipId(c)).unwrap().1.effect("volume").unwrap().param("level").unwrap().clone();
+    let param = |s: &Session, c: u64| {
+        s.active_sequence().unwrap().find_item(filmcraft_project::ClipId(c)).unwrap().1.effect("volume").unwrap().param("level").unwrap().clone()
+    };
     let level = |s: &Session, c: u64| {
         let p = param(s, c);
         p.keyframes.first().map_or(p.value.clone(), |k| k.value.clone()).as_f64().unwrap()

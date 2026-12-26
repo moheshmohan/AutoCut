@@ -29,119 +29,6 @@ fn bounded_overlay_dimensions(w: usize, h: usize) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod overlay_budget_tests {
-    use image::ImageEncoder;
-
-    use super::*;
-
-    #[test]
-    fn overlay_pixel_budget_is_checked_without_overflow() {
-        assert!(bounded_overlay_dimensions(4096, 4096).is_ok());
-        assert!(bounded_overlay_dimensions(4097, 4096).is_err());
-        assert!(bounded_overlay_dimensions(usize::MAX, 2).is_err());
-    }
-
-    #[test]
-    fn overlay_stored_sideways_is_drawn_upright() {
-        let dir = std::env::temp_dir().join(format!("fc-export-overlay-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let load = |name: &str, exif: Option<Vec<u8>>, width: f32| {
-            let path = dir.join(name);
-            std::fs::write(&path, wide_png(exif)).unwrap();
-            load_overlay(&path.to_string_lossy(), width).unwrap()
-        };
-        let stored = load("stored.png", None, 3.0);
-        // Orientation 6: the stored picture is the upright one turned a quarter turn, so its
-        // bottom-left pixel is the upright picture's top-left.
-        let upright = load("sideways.png", Some(orientation_exif(6)), 2.0);
-
-        assert_eq!((stored.w, stored.h), (3, 2));
-        assert_eq!((upright.w, upright.h), (stored.h, stored.w));
-        assert_eq!(upright.px[..4], stored.px[stored.w * 4..stored.w * 4 + 4]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn jpeg_overlay_stored_sideways_is_drawn_upright() {
-        // Stored 16 x 8, dark left half and bright right half, one 8 x 8 block each.
-        let pixels: Vec<u8> = (0..8).flat_map(|_| (0..16).map(|x| if x < 8 { 20 } else { 230 })).collect();
-        let jpeg = |exif: Option<Vec<u8>>| {
-            let mut out = Vec::new();
-            let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut out);
-            if let Some(exif) = exif {
-                enc.set_exif_metadata(exif).unwrap();
-            }
-            enc.write_image(&pixels, 16, 8, image::ExtendedColorType::L8).unwrap();
-            out
-        };
-        let dir = std::env::temp_dir().join(format!("fc-export-overlay-jpeg-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let load = |name: &str, bytes: Vec<u8>, width: f32| {
-            let path = dir.join(name);
-            std::fs::write(&path, bytes).unwrap();
-            load_overlay(&path.to_string_lossy(), width).unwrap()
-        };
-        let stored = load("stored.jpg", jpeg(None), 16.0);
-        // Orientation 6: the stored left edge is the upright picture's top edge.
-        let upright = load("sideways.jpg", jpeg(Some(orientation_exif(6))), 8.0);
-
-        assert_eq!((upright.w, upright.h), (stored.h, stored.w));
-        let (top, bottom) = (upright.px[0], upright.px[(upright.h - 1) * upright.w * 4]);
-        assert!(top < bottom, "the dark stored left half is on top: {top} < {bottom}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn overlay_decode_keeps_its_side_and_allocation_limits() {
-        let grey = |w: u32, h: u32| {
-            let mut out = Vec::new();
-            let mut enc = image::codecs::png::PngEncoder::new(&mut out);
-            enc.set_exif_metadata(orientation_exif(6)).unwrap();
-            enc.write_image(&vec![0; w as usize * h as usize], w, h, image::ExtendedColorType::L8).unwrap();
-            out
-        };
-        let limits = overlay_limits();
-        let widest = limits.max_image_width.unwrap();
-        // The widest strip decodes, and is turned; one pixel wider is refused.
-        let turned = decode_overlay(grey(widest, 1)).unwrap();
-        assert_eq!((turned.width(), turned.height()), (1, widest));
-        assert!(decode_overlay(grey(widest + 1, 1)).is_err());
-        // Inside the side limits, a picture one row past the allocation limit is refused before
-        // its pixels are decoded.
-        let rows = (limits.max_alloc.unwrap() / u64::from(widest)) as u32;
-        assert!(rows < limits.max_image_height.unwrap());
-        assert!(decode_overlay(grey(widest, rows + 1)).is_err());
-    }
-
-    /// A 3 x 2 PNG whose six pixels all differ, carrying `exif` in an eXIf chunk.
-    fn wide_png(exif: Option<Vec<u8>>) -> Vec<u8> {
-        let pixels: Vec<u8> = (0..6u8).flat_map(|i| [40 * i, 255 - 40 * i, 90]).collect();
-        let mut out = Vec::new();
-        let mut enc = image::codecs::png::PngEncoder::new(&mut out);
-        if let Some(exif) = exif {
-            enc.set_exif_metadata(exif).unwrap();
-        }
-        enc.write_image(&pixels, 3, 2, image::ExtendedColorType::Rgb8).unwrap();
-        out
-    }
-
-    /// A little-endian EXIF block (TIFF header, one IFD) holding only Orientation `o`
-    /// (tag 0x0112, SHORT, count 1).
-    fn orientation_exif(o: u16) -> Vec<u8> {
-        let mut out = b"II*\0".to_vec();
-        out.extend(8u32.to_le_bytes());
-        out.extend(1u16.to_le_bytes());
-        out.extend(0x0112u16.to_le_bytes());
-        out.extend(3u16.to_le_bytes());
-        out.extend(1u32.to_le_bytes());
-        out.extend(o.to_le_bytes());
-        out.extend([0, 0]);
-        out.extend(0u32.to_le_bytes());
-        out
-    }
-}
-
 /// Where the rendered picture lands in the output frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Geometry {
@@ -831,4 +718,117 @@ fn limit_px(c: &mut [f32; 3], lo: f32, hi: f32) {
         c.iter_mut().for_each(|v| *v += d);
     }
     c.iter_mut().for_each(|v| *v = v.clamp(0.0, hi.max(lo)));
+}
+
+#[cfg(test)]
+mod overlay_budget_tests {
+    use image::ImageEncoder;
+
+    use super::*;
+
+    #[test]
+    fn overlay_pixel_budget_is_checked_without_overflow() {
+        assert!(bounded_overlay_dimensions(4096, 4096).is_ok());
+        assert!(bounded_overlay_dimensions(4097, 4096).is_err());
+        assert!(bounded_overlay_dimensions(usize::MAX, 2).is_err());
+    }
+
+    #[test]
+    fn overlay_stored_sideways_is_drawn_upright() {
+        let dir = std::env::temp_dir().join(format!("fc-export-overlay-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |name: &str, exif: Option<Vec<u8>>, width: f32| {
+            let path = dir.join(name);
+            std::fs::write(&path, wide_png(exif)).unwrap();
+            load_overlay(&path.to_string_lossy(), width).unwrap()
+        };
+        let stored = load("stored.png", None, 3.0);
+        // Orientation 6: the stored picture is the upright one turned a quarter turn, so its
+        // bottom-left pixel is the upright picture's top-left.
+        let upright = load("sideways.png", Some(orientation_exif(6)), 2.0);
+
+        assert_eq!((stored.w, stored.h), (3, 2));
+        assert_eq!((upright.w, upright.h), (stored.h, stored.w));
+        assert_eq!(upright.px[..4], stored.px[stored.w * 4..stored.w * 4 + 4]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn jpeg_overlay_stored_sideways_is_drawn_upright() {
+        // Stored 16 x 8, dark left half and bright right half, one 8 x 8 block each.
+        let pixels: Vec<u8> = (0..8).flat_map(|_| (0..16).map(|x| if x < 8 { 20 } else { 230 })).collect();
+        let jpeg = |exif: Option<Vec<u8>>| {
+            let mut out = Vec::new();
+            let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut out);
+            if let Some(exif) = exif {
+                enc.set_exif_metadata(exif).unwrap();
+            }
+            enc.write_image(&pixels, 16, 8, image::ExtendedColorType::L8).unwrap();
+            out
+        };
+        let dir = std::env::temp_dir().join(format!("fc-export-overlay-jpeg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |name: &str, bytes: Vec<u8>, width: f32| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            load_overlay(&path.to_string_lossy(), width).unwrap()
+        };
+        let stored = load("stored.jpg", jpeg(None), 16.0);
+        // Orientation 6: the stored left edge is the upright picture's top edge.
+        let upright = load("sideways.jpg", jpeg(Some(orientation_exif(6))), 8.0);
+
+        assert_eq!((upright.w, upright.h), (stored.h, stored.w));
+        let (top, bottom) = (upright.px[0], upright.px[(upright.h - 1) * upright.w * 4]);
+        assert!(top < bottom, "the dark stored left half is on top: {top} < {bottom}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn overlay_decode_keeps_its_side_and_allocation_limits() {
+        let grey = |w: u32, h: u32| {
+            let mut out = Vec::new();
+            let mut enc = image::codecs::png::PngEncoder::new(&mut out);
+            enc.set_exif_metadata(orientation_exif(6)).unwrap();
+            enc.write_image(&vec![0; w as usize * h as usize], w, h, image::ExtendedColorType::L8).unwrap();
+            out
+        };
+        let limits = overlay_limits();
+        let widest = limits.max_image_width.unwrap();
+        // The widest strip decodes, and is turned; one pixel wider is refused.
+        let turned = decode_overlay(grey(widest, 1)).unwrap();
+        assert_eq!((turned.width(), turned.height()), (1, widest));
+        assert!(decode_overlay(grey(widest + 1, 1)).is_err());
+        // Inside the side limits, a picture one row past the allocation limit is refused before
+        // its pixels are decoded.
+        let rows = (limits.max_alloc.unwrap() / u64::from(widest)) as u32;
+        assert!(rows < limits.max_image_height.unwrap());
+        assert!(decode_overlay(grey(widest, rows + 1)).is_err());
+    }
+
+    /// A 3 x 2 PNG whose six pixels all differ, carrying `exif` in an eXIf chunk.
+    fn wide_png(exif: Option<Vec<u8>>) -> Vec<u8> {
+        let pixels: Vec<u8> = (0..6u8).flat_map(|i| [40 * i, 255 - 40 * i, 90]).collect();
+        let mut out = Vec::new();
+        let mut enc = image::codecs::png::PngEncoder::new(&mut out);
+        if let Some(exif) = exif {
+            enc.set_exif_metadata(exif).unwrap();
+        }
+        enc.write_image(&pixels, 3, 2, image::ExtendedColorType::Rgb8).unwrap();
+        out
+    }
+
+    /// A little-endian EXIF block (TIFF header, one IFD) holding only Orientation `o`
+    /// (tag 0x0112, SHORT, count 1).
+    fn orientation_exif(o: u16) -> Vec<u8> {
+        let mut out = b"II*\0".to_vec();
+        out.extend(8u32.to_le_bytes());
+        out.extend(1u16.to_le_bytes());
+        out.extend(0x0112u16.to_le_bytes());
+        out.extend(3u16.to_le_bytes());
+        out.extend(1u32.to_le_bytes());
+        out.extend(o.to_le_bytes());
+        out.extend([0, 0]);
+        out.extend(0u32.to_le_bytes());
+        out
+    }
 }
