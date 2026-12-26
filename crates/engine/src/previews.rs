@@ -127,8 +127,26 @@ fn parse_video_name(name: &str) -> Option<(&str, i64, i64)> {
     if it.next().is_some() || !is_hash(hash) {
         return None;
     }
-    let (off, len) = (off.parse::<u32>().ok()?, len.parse::<u32>().ok()?);
+    let (off, len) = (number::<u32>(off)?, number::<u32>(len)?);
     (len > 0).then_some((hash, i64::from(off), i64::from(len)))
+}
+
+/// A number as a cache file's name has it: digits only, where `parse` also takes a `+`.
+pub(crate) fn number<T: std::str::FromStr>(s: &str) -> Option<T> {
+    s.bytes().all(|b| b.is_ascii_digit()).then(|| s.parse().ok()).flatten()
+}
+
+/// `<process>-<count>`, which names the temporary file of one write.
+pub(crate) fn is_job_name(s: &str) -> bool {
+    s.split_once('-').is_some_and(|(process, count)| number::<u32>(process).is_some() && number::<u64>(count).is_some())
+}
+
+/// Whether a render makes files of this name: a preview, or the `.part` file it is written to
+/// (`<preview>.part`, for audio `<hash>.wav.<process>-<count>.part`).
+pub(crate) fn is_preview_name(name: &str) -> bool {
+    let is_wav = |name: &str| name.strip_suffix(".wav").is_some_and(is_hash);
+    let Some(whole) = name.strip_suffix(".part") else { return parse_video_name(name).is_some() || is_wav(name) };
+    parse_video_name(whole).is_some() || whole.rsplit_once('.').is_some_and(|(wav, job)| is_wav(wav) && is_job_name(job))
 }
 
 /// The parts of `[a, b)` not covered by the sorted, merged intervals `cov`.

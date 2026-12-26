@@ -60,6 +60,23 @@ fn digest(v: &Value) -> Result<String> {
 /// nanosecond and two seconds), so a file changed this recently is hashed again next time.
 const SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 const MEMO: &str = "source-digests.json";
+/// The folder in the media cache that keeps finished renders.
+pub(crate) const FOLDER: &str = "render-cache-v1";
+/// What the folder of one render holds.
+pub(crate) const ENTRY_FILES: [&str; 2] = ["artifact", "manifest.json"];
+fn is_key(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+/// Whether this names a file kept beside the renders: what sources hash to, or a key's lock.
+pub(crate) fn is_side_file(name: &str) -> bool {
+    name == MEMO || name.strip_suffix(".lock").is_some_and(is_key)
+}
+/// Whether this names the folder of a render: a finished one, one being written, or a damaged one.
+pub(crate) fn is_entry_folder(name: &str) -> bool {
+    let (key, state) = name.split_once('.').map_or((name, None), |(key, state)| (key, Some(state)));
+    let numbered = |s: &str| s.strip_prefix("pending-").or_else(|| s.strip_prefix("corrupt-")).is_some_and(|n| crate::previews::number::<u64>(n).is_some());
+    is_key(key) && state.is_none_or(numbered)
+}
 const MEMO_FORMAT: &str = "autocut.sourceDigests";
 const MEMO_MAX: usize = 20000;
 /// What tells one state of a file from the next without reading it, and when it last changed
@@ -340,10 +357,7 @@ fn plan(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 fn key<'a>(p: &'a Value, cmd: &str) -> Result<&'a str> {
-    p["key"]
-        .as_str()
-        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
-        .ok_or_else(|| bad(cmd, "key must be lowercase SHA-256"))
+    p["key"].as_str().filter(|s| is_key(s)).ok_or_else(|| bad(cmd, "key must be lowercase SHA-256"))
 }
 pub(crate) fn cache_root(s: &Session) -> Option<PathBuf> {
     // Headless CLI sessions intentionally do not install a writable preferences path. Their
@@ -351,7 +365,7 @@ pub(crate) fn cache_root(s: &Session) -> Option<PathBuf> {
     s.media_cache_dir().or_else(|| s.tts_disk.as_ref().and_then(|c| c.dir().parent()).map(|p| p.join("Media Cache")))
 }
 fn dir(s: &Session) -> Option<PathBuf> {
-    cache_root(s).map(|p| p.join("render-cache-v1"))
+    cache_root(s).map(|p| p.join(FOLDER))
 }
 fn read(path: &Path) -> std::result::Result<Value, String> {
     let f = filmcraft_media::reader::open_regular_file(path).map_err(|e| e.to_string())?;

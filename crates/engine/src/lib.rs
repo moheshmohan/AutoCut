@@ -21,6 +21,7 @@ pub mod auto_duck;
 pub mod autocut;
 pub mod autosave;
 pub mod beat_pulse;
+mod cache_files;
 pub mod captions;
 pub mod carry_check;
 pub mod catalog_edit;

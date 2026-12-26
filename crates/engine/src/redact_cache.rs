@@ -45,6 +45,16 @@ const MAX_SCAN: usize = 100_000;
 const STALE_TMP: Duration = Duration::from_secs(3600);
 const EXT: &str = "json";
 
+/// Whether a [`RedactCache`] makes files of this name: an entry, or the temporary file it is written
+/// to.
+pub(crate) fn is_entry_name(name: &str) -> bool {
+    let is_hash = |s: &str| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    match name.strip_prefix('.').and_then(|s| s.strip_suffix(".tmp")) {
+        Some(tmp) => tmp.split_once('.').is_some_and(|(entry, job)| is_hash(entry) && crate::previews::is_job_name(job)),
+        None => name.strip_suffix(EXT).and_then(|s| s.strip_suffix('.')).is_some_and(is_hash),
+    }
+}
+
 /// Unique temporary names within this process.
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 

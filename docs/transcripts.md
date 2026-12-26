@@ -55,7 +55,7 @@ transcribed again in another. With *In the project* nothing is read or written t
   disk until the project reads it again, and not an item without a recorded identity (linking the
   file records it).
 - `transcript.set`, renamed speakers and `media.understandSpeech` are not kept there.
-- Media Cache ▸ Delete… and the automatic deletion policy clear the folder with the rest of the
+- Media Cache ▸ Delete… and the automatic deletion policy clear its entries with the rest of the
   cache. An entry is at most 64 MiB; a damaged one is transcribed again.
 
 ### Search every transcript

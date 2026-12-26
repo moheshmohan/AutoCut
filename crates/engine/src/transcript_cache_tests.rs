@@ -45,6 +45,7 @@ fn write_tone(path: &Path, pitch: f32) -> String {
 fn project(cache: &Path, model: &str) -> (Session, Arc<Counting>) {
     let mut s = Session::default();
     s.execute("prefs.set", json!({"values": {"mediaCache.location": cache.to_string_lossy(), "mediaAnalysis.autoTranscribe": false}})).unwrap();
+    assert_eq!(s.media_cache_dir().unwrap(), cache);
     let rec = Arc::new(Counting { id: model.into(), runs: AtomicUsize::new(0) });
     s.transcriber = Some(rec.clone());
     (s, rec)
@@ -78,7 +79,7 @@ fn replace_tone(path: &Path) {
 #[test]
 fn another_project_reuses_the_transcript_without_running_the_recogniser() {
     let dir = tmp_dir("transcript-cache-reuse");
-    let cache = dir.join("cache");
+    let cache = dir.join(crate::settings::CUSTOM_CACHE_FOLDER);
     let file = write_tone(&dir.join("Interview.wav"), 440.0);
     let (mut first, rec) = project(&cache, "whisper-base");
     let item = import(&mut first, &file);
@@ -107,7 +108,7 @@ fn another_project_reuses_the_transcript_without_running_the_recogniser() {
 #[test]
 fn another_model_language_option_or_content_is_transcribed_again() {
     let dir = tmp_dir("transcript-cache-miss");
-    let cache = dir.join("cache");
+    let cache = dir.join(crate::settings::CUSTOM_CACHE_FOLDER);
     let path = dir.join("Take.wav");
     let file = write_tone(&path, 440.0);
     let runs = |model: &str, extra: Value| {
@@ -134,7 +135,7 @@ fn another_model_language_option_or_content_is_transcribed_again() {
 #[test]
 fn in_the_project_neither_reads_nor_writes_the_cache() {
     let dir = tmp_dir("transcript-cache-project");
-    let cache = dir.join("cache");
+    let cache = dir.join(crate::settings::CUSTOM_CACHE_FOLDER);
     let file = write_tone(&dir.join("Take.wav"), 440.0);
     for _ in 0..2 {
         let (mut s, rec) = project(&cache, "whisper-base");
@@ -150,7 +151,7 @@ fn in_the_project_neither_reads_nor_writes_the_cache() {
 #[test]
 fn a_damaged_entry_is_transcribed_again_and_delete_clears_the_cache() {
     let dir = tmp_dir("transcript-cache-damaged");
-    let cache = dir.join("cache");
+    let cache = dir.join(crate::settings::CUSTOM_CACHE_FOLDER);
     let file = write_tone(&dir.join("Take.wav"), 440.0);
     let fresh_runs = || {
         let (mut s, rec) = project(&cache, "whisper-base");
@@ -194,7 +195,7 @@ fn a_damaged_entry_is_transcribed_again_and_delete_clears_the_cache() {
 #[test]
 fn a_changed_file_is_kept_only_once_the_project_reads_it_again() {
     let dir = tmp_dir("transcript-cache-changed");
-    let cache = dir.join("cache");
+    let cache = dir.join(crate::settings::CUSTOM_CACHE_FOLDER);
     let path = dir.join("Take.wav");
     let file = write_tone(&path, 440.0);
     let (mut s, rec) = project(&cache, "whisper-base");
@@ -216,7 +217,7 @@ fn a_changed_file_is_kept_only_once_the_project_reads_it_again() {
 fn a_proxys_transcript_is_not_the_originals() {
     use filmcraft_media::DemoScene;
     let dir = tmp_dir("transcript-cache-proxy");
-    let cache = dir.join("cache");
+    let cache = dir.join(crate::settings::CUSTOM_CACHE_FOLDER);
     let (original, proxy) = (dir.join("a.mov"), dir.join("a-proxy.mov"));
     crate::media_test_util::make_movie(&original, DemoScene::Aurora, 64, 36, 48);
     crate::media_test_util::make_movie(&proxy, DemoScene::Plasma, 32, 18, 48);

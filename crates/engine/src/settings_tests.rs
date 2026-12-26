@@ -459,9 +459,13 @@ fn media_cache_location_policy_and_clean() {
     // unsaved projects keep their previews in the media cache
     assert!(s.previews.dir().unwrap().starts_with(cache.join("Previews")), "{:?}", s.previews.dir());
     // a custom location moves them
-    let custom = dir.join("cache2");
-    set(&mut s, "mediaCache.location", json!(custom.to_string_lossy()));
-    assert_eq!(s.media_cache_dir().unwrap(), custom);
+    let chosen = dir.join("cache2");
+    set(&mut s, "mediaCache.location", json!(chosen.to_string_lossy()));
+    // into a folder of the cache's own: the chosen one can be the home folder (upstream #2772)
+    let custom = s.media_cache_dir().unwrap();
+    assert_eq!(custom, chosen.join(settings::CUSTOM_CACHE_FOLDER));
+    let same = settings::MediaCachePrefs { location: custom.to_string_lossy().into_owned(), ..Default::default() };
+    assert_eq!(settings::media_cache_dir(&same, None).unwrap(), custom, "the cache's own folder, chosen");
     assert!(s.previews.dir().unwrap().starts_with(custom.join("Previews")));
     // stale files from earlier sessions
     let stale = custom.join("Previews").join("untitled-1-old");
@@ -493,6 +497,105 @@ fn media_cache_location_policy_and_clean() {
     let r = s.execute("mediaCache.clean", json!({"all": true})).unwrap();
     assert_eq!(r["files"], 1);
     s.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Cleaning the media cache deletes, and counts, only what FilmCraft writes there: never the files of
+/// the folder the user chose for it, nor a project saved inside the cache (upstream FilmCraft #2772
+/// and #7065).
+#[test]
+fn media_cache_cleaning_keeps_every_file_that_is_not_the_caches() {
+    let _hw = crate::HW_SWITCH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tmp_dir("prefs-cache-foreign");
+    let mut s = Session::default();
+    s.start_autosave(crate::autosave::AutosaveConfig::new(dir.join("data"))).unwrap();
+    let chosen = dir.join("Movies");
+    set(&mut s, "mediaCache.location", json!(chosen.to_string_lossy()));
+    let cache = s.media_cache_dir().unwrap();
+    let previews = cache.join("Previews").join("untitled-1-a");
+    let (hash, key) = ("0a".repeat(16), "0b".repeat(32));
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(10 * 86_400);
+    let write = |path: std::path::PathBuf, bytes: &[u8]| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
+        path
+    };
+    let transcripts = crate::transcript_cache::dir(&cache);
+    let renders = cache.join(crate::render_cache::FOLDER);
+    let checks = cache.join(crate::narration::CHECKS_FOLDER);
+    let entry = format!("{0}-{0}.json", "0c".repeat(8));
+    let foreign = [
+        // the user's own files, in the folder they chose
+        write(chosen.join("holiday.mov"), b"a film"),
+        write(chosen.join("Film").join("Film.fcproj"), b"{}"),
+        // and inside the cache's folder
+        write(cache.join("notes.txt"), b"notes"),
+        write(previews.join("Film.fcproj"), b"{}"),
+        write(previews.join(format!("{hash}-cut.mov")), b"a cut"),
+        write(previews.join(format!("{hash}-+3-5.mov")), b"a cut"),
+        write(cache.join("Previews").join("Film").join(format!("{hash}.mov")), b"a saved project's"),
+        write(transcripts.join("interview.json"), b"{}"),
+        write(renders.join("artifact"), b"beside the renders"),
+        write(renders.join(&key).join("Film.fcproj"), b"{}"),
+        // a project under a cache file's name
+        write(previews.join(format!("{}.mov", "0d".repeat(16))), b"{\"schema\":1}"),
+        write(transcripts.join(format!("{0}-{0}.json", "0e".repeat(8))), b" {\"schema\":1}"),
+    ];
+    let ours = || {
+        [
+            write(previews.join(format!("{hash}.mov")), b"0123456789"),
+            write(previews.join(format!("{hash}-3-5.mov.part")), b"0123456789"),
+            write(previews.join(format!("{hash}.wav")), b"0123456789"),
+            write(previews.join(format!("{hash}.wav.12-0.part")), b"0123456789"),
+            write(transcripts.join(&entry), b"{\"version\":1,\"key\":{}}"),
+            write(transcripts.join(format!(".{entry}.12-0.tmp")), b""),
+            write(renders.join("source-digests.json"), b"{}"),
+            write(renders.join(format!("{key}.lock")), b""),
+            write(renders.join(&key).join("artifact"), b"0123456789"),
+            write(renders.join(format!("{key}.pending-7")).join("manifest.json"), b"{}"),
+            write(checks.join("0123456789abcdef.json"), b"{}"),
+        ]
+    };
+    let days = settings::MediaCachePrefs { management: "olderThan".into(), older_than_days: 5, ..Default::default() };
+    let size = settings::MediaCachePrefs { management: "exceedsSize".into(), max_size_gb: 0, ..Default::default() };
+    for how in ["olderThan", "exceedsSize", "Delete…", "all"] {
+        let files = ours();
+        assert_eq!(s.execute("mediaCache.info", json!({})).unwrap()["files"], files.len(), "counted before {how}");
+        let now = std::time::SystemTime::now();
+        let deleted = match how {
+            "olderThan" => settings::enforce_policy(&cache, &days, None, now).0,
+            "exceedsSize" => settings::enforce_policy(&cache, &size, None, now).0,
+            _ => s.execute("mediaCache.clean", json!({"all": how == "all"})).unwrap()["files"].as_u64().unwrap() as usize,
+        };
+        for f in &foreign {
+            assert!(f.is_file(), "{how} deleted {}", f.display());
+        }
+        // (a limit of 0 GB is reached once no bytes are left: empty files can stay)
+        assert!(files.iter().all(|f| !f.exists() || (how == "exceedsSize" && f.metadata().unwrap().len() == 0)), "{how} left cache files");
+        assert!(how == "exceedsSize" || deleted == files.len(), "{how}: {deleted}");
+    }
+    s.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A folder of the cache that became a link leads to files that are not the cache's.
+#[cfg(unix)]
+#[test]
+fn media_cache_cleaning_follows_no_link() {
+    let dir = tmp_dir("prefs-cache-link");
+    let (cache, theirs) = (dir.join("cache"), dir.join("theirs"));
+    let name = format!("{}.mov", "0a".repeat(16));
+    std::fs::create_dir_all(theirs.join("empty")).unwrap();
+    std::fs::write(theirs.join(&name), b"theirs").unwrap();
+    let previews = settings::previews_root(&cache);
+    std::fs::create_dir_all(&previews).unwrap();
+    std::os::unix::fs::symlink(&theirs, previews.join("untitled-1-a")).unwrap();
+    assert_eq!(settings::clean(&cache, None), (0, 0));
+    // the same when it becomes one after its files were listed
+    let listed = [(previews.join("untitled-1-a").join(&name), 6, std::time::SystemTime::now())];
+    assert_eq!(crate::cache_files::remove(&cache, &listed, None), (0, 0));
+    assert!(theirs.join(&name).is_file() && theirs.join("empty").is_dir());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

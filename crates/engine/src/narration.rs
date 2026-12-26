@@ -88,6 +88,8 @@ use filmcraft_tts as tts;
 use crate::commands::{CommandSpec, always, bad, has_seq, str_p, time_p, u64_p};
 use crate::{EngineError, Result, Session};
 
+/// The folder in the media cache that keeps the checks of finished narration.
+pub(crate) const CHECKS_FOLDER: &str = "narration-checks";
 /// Item name prefix of generated narrations.
 const BASE_NAME: &str = "Narration";
 
@@ -1409,7 +1411,7 @@ fn check_clip(s: &mut Session, p: &Value) -> Result<Value> {
         fingerprint.update(sample.to_bits().to_le_bytes());
     }
     let key = format!("{:x}", fingerprint.finalize());
-    let cache = crate::render_cache::cache_root(s).map(|d| crate::redact_cache::RedactCache::new(d.join("narration-checks"), 128 << 20));
+    let cache = crate::render_cache::cache_root(s).map(|d| crate::redact_cache::RedactCache::new(d.join(CHECKS_FOLDER), 128 << 20));
     if let Some(report) = cache.as_ref().and_then(|c| c.load::<Value>(&key)) {
         return Ok(json!({"clip":id.0,"status":report["status"],"report":report,"cached":true,"audioCheckKey":key,"part":part}));
     }
