@@ -12,7 +12,7 @@
 //! a [`DepthMap`]: 0 the farthest, 1 the nearest, by its 1st and 99th percentiles.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use candle_core::{DType, Device, IndexOp, Module, Tensor};
 use candle_nn::{Conv2d, Conv2dConfig, ConvTranspose2d, ConvTranspose2dConfig, LayerNorm, Linear, VarBuilder};
@@ -386,7 +386,7 @@ pub struct DepthEstimator {
     net: Net,
     path: PathBuf,
     /// A copy on the CPU, loaded when the GPU fails a picture.
-    cpu: Mutex<Option<Net>>,
+    cpu: Mutex<Option<Arc<Net>>>,
 }
 
 impl DepthEstimator {
@@ -426,14 +426,17 @@ impl DepthEstimator {
         let raw = match run(&self.net) {
             Ok(v) => v,
             Err(_) if !matches!(self.net.dev, Device::Cpu) => {
-                let mut cpu = self.cpu.lock().unwrap_or_else(PoisonError::into_inner);
-                if cpu.is_none() {
-                    *cpu = Some(Net::load(&self.path, &Device::Cpu)?);
-                }
-                match cpu.as_ref() {
-                    Some(n) => run(n)?,
-                    None => return Err(err("no network")),
-                }
+                // Run without the lock: the network's work is shared out over the threads that render
+                // frames, and one of them can take up another frame meanwhile, which asks for depth
+                // here again and would wait for itself.
+                let net = {
+                    let mut cpu = self.cpu.lock().unwrap_or_else(PoisonError::into_inner);
+                    match cpu.as_ref() {
+                        Some(n) => n.clone(),
+                        None => cpu.insert(Arc::new(Net::load(&self.path, &Device::Cpu)?)).clone(),
+                    }
+                };
+                run(&net)?
             }
             Err(e) => return Err(e),
         };

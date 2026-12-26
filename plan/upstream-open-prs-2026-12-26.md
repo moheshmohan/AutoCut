@@ -52,10 +52,11 @@ seen through its virtual camera doesn't count as hiding what is under it.
 - **Other:** #7126 (new fonts without a restart), #7198 (audio plug-ins, large)
 - **Hardening against hostile files:** #6916, #6917, #6924 to #6926, #7043 to #7050
 
-## Noticed in our own code
+## The same kind of fault in our own code
 
-`crates/vision/src/depth.rs` holds its lock while the CPU network runs, which is only used when the GPU fails. AV628 was a
-deadlock of that kind in the exporter. Whether depth can be asked for from the renderer's threads was not looked into.
+**AV640:** when the GPU fails at measuring depth, the depth effects fall back to the CPU, and that held a lock while its
+work was shared out over the threads that render frames. One of them could take up another frame that needs depth and
+wait for itself, as in AV628. The lock is now let go first. It has no test: the network has to be downloaded for one.
 
 ## Checks on GitHub
 
@@ -65,4 +66,4 @@ GitHub's machines have no usable GPU or hardware video, so Metal, VideoToolbox a
 on a Mac before `main` moves: see "Checks still to run" in
 [upstream-sync-2026-12-25.md](upstream-sync-2026-12-25.md#checks-still-to-run).
 
-Ids: AV619–AV639, with AV620, AV635 and AV639 for the check itself. AV618 is kept for the scopes. Free: AV567, AV640 on.
+Ids: AV619–AV640, with AV620, AV635 and AV639 for the check itself. AV618 is kept for the scopes. Free: AV567, AV641 on.
